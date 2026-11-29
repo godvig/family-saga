@@ -547,8 +547,8 @@ button.status:hover{background:rgba(127,110,80,.12)}
 .link.sp.far{stroke-dasharray:5 4;opacity:.75}
 .link.dot{fill:#7a5a3e;stroke:var(--paper);stroke-width:1.5}
 [data-theme=dark] .link{stroke:#8d7b62}
-[data-theme=dark] .link.sp:not(.fam1,.fam2,.fam3,.fam4,.fam5){stroke:#b59a74}
-[data-theme=dark] .link.dot:not(.fam1,.fam2,.fam3,.fam4,.fam5){fill:#b59a74}
+[data-theme=dark] .link.sp:not(.fam1,.fam2,.fam3,.fam4,.fam5){stroke:#8d7b62}
+[data-theme=dark] .link.dot:not(.fam1,.fam2,.fam3,.fam4,.fam5){fill:#8d7b62}
 /* One colour per family where a person has several, or where families' lines run side by side.
    Each is at least 3:1 against the paper of its theme. */
 :root{--fam1:#8a5a2b;--fam2:#2f7a64;--fam3:#4a62a0;--fam4:#9a3f66;--fam5:#6b6a1e}
