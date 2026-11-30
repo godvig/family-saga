@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=64';
-import { pickImageFor } from './media.js?v=64';
-import { openPersonModal } from './modal.js?v=64';
-import { openCount } from './panel.js?v=64';
-import { printChart } from './print.js?v=64';
-import { relChainSheet, relation } from './relationship.js?v=64';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=64';
-import { linkModal, treeOf, trees } from './start.js?v=64';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=64';
-import { Store } from './store.js?v=64';
-import { themeName } from './theme.js?v=64';
-import { $, esc, toast } from './util.js?v=64';
-import { hideModal } from './views.js?v=64';
-import { Share } from './share.js?v=64';
+import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=65';
+import { pickImageFor } from './media.js?v=65';
+import { openPersonModal } from './modal.js?v=65';
+import { openCount } from './panel.js?v=65';
+import { printChart } from './print.js?v=65';
+import { relChainSheet, relation } from './relationship.js?v=65';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=65';
+import { linkModal, treeOf, trees } from './start.js?v=65';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=65';
+import { Store } from './store.js?v=65';
+import { themeName } from './theme.js?v=65';
+import { $, esc, toast } from './util.js?v=65';
+import { hideModal } from './views.js?v=65';
+import { Share } from './share.js?v=65';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
