@@ -521,6 +521,10 @@ body.simple .morebtn{display:none}
 #treeSvg.small .card .pl{font-size:9.5px}
 #treeSvg.small .ph-slot .ini{font-size:15px}
 #treeSvg.small .gen-label{font-size:11px}
+#treeSvg.compact .card .yr{font-size:10px}
+#treeSvg.compact .ph-slot .ini{font-size:16px}
+#treeSvg.compact .gen-label{font-size:11px}
+#treeSvg.compact .ghost text{font-size:12px}
 .tree-tools .fname{cursor:pointer}
 .tree-tools .fname:hover{text-decoration:underline;text-underline-offset:3px}
 .ctl.chk{display:flex;align-items:center;gap:5px;cursor:pointer}
