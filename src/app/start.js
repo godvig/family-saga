@@ -1,18 +1,18 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=63';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=63';
-import { findDups, mergePersons } from './dups.js?v=63';
-import { confirmBox, modal } from './modal.js?v=63';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=63';
-import { PWA } from './pwa.js?v=63';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=63';
-import { Share } from './share.js?v=63';
-import { renderAll, setFocus } from './router.js?v=63';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=63';
-import { Store } from './store.js?v=63';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=63';
-import { $, clone, esc, toast, yearOf } from './util.js?v=63';
-import { fillNames } from './views.js?v=63';
+import { demoActive } from './demo.js?v=64';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=64';
+import { findDups, mergePersons } from './dups.js?v=64';
+import { confirmBox, modal } from './modal.js?v=64';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=64';
+import { PWA } from './pwa.js?v=64';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=64';
+import { Share } from './share.js?v=64';
+import { renderAll, setFocus } from './router.js?v=64';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=64';
+import { Store } from './store.js?v=64';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=64';
+import { $, clone, esc, toast, yearOf } from './util.js?v=64';
+import { fillNames } from './views.js?v=64';
 
 /* ============ START ============ */
 function heroArt(){
