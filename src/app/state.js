@@ -11,7 +11,7 @@ const cols=o=>Object.fromEntries(COLS.map(c=>[c,(o&&o[c])||{}]));
 const archiveData=()=>Object.fromEntries(COLS.map(c=>[c,ALL[c]]));
 const APP_VERSION='2026-11-27.1';
 const ui={nameMode:(()=>{try{return localStorage.getItem('sa-names')||'full';}catch(e){return 'full';}})(),simple:false,view:'trad',focus:null,sel:null,ancGen:3,descGen:2,kinDeg:2,plFilter:'alla',plSort:'namn',plQuery:'',
-  showPartners:(()=>{try{return localStorage.getItem('sa-partners')==='1';}catch(e){return false;}})(),tlScope:'alla',tlHist:true,mapScope:'alla',mapRoute:true,placing:null,treeKey:null,viewId:null};
+  showPartners:(()=>{try{return localStorage.getItem('sa-partners')==='1';}catch(e){return false;}})(),cardSize:(()=>{try{return localStorage.getItem('sa-cards')||'auto';}catch(e){return 'auto';}})(),tlScope:'alla',tlHist:true,mapScope:'alla',mapRoute:true,placing:null,treeKey:null,viewId:null};
 let HIDDEN=new Set();
 const activeView=()=>(ui.viewId&&ALL.views[ui.viewId])||null;
 /** Bumped whenever the data shown can have changed, so views can skip redrawing when nothing did. */
