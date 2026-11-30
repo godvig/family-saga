@@ -1,11 +1,14 @@
-/** Tree geometry for the layout tests: small cards, as the tests lay the tree out with them. */
+/** Tree geometry for the layout tests: small cards, unless a test lays the tree out with other cards (L.dims). */
 export const CW = 156, CH = 74, CG = 14, ROW = CH + 56;
+const dims = (L) => { const d = L.dims || { CW, CH, CG }; return { ...d, ROW: d.CH + 56 }; };
 
 /** The tree's cards and lines as plain data (runs in the page, where `app` is). */
 export function layoutData(focus, partners) {
   const L = app.treeLayout(app.P(focus), partners);
+  const dims = app.cardDims ? app.cardDims() : null;
   const id = (n) => n && n.data && n.data.p ? n.data.p.id : null;
   return {
+    dims,
     nodes: L.nodes.filter((n) => n.data.p).map((n) => ({ id: id(n), x: n.x, y: n.y })),
     links: L.links.map((l) => l.type === 'cp' ? { type: 'cp', x1: l.x1, x2: l.x2, y: l.y, anc: !!l.anc, fam: l.fam || 0 }
       : l.type === 'arc' ? { type: 'arc', x1: l.x1, x2: l.x2, y: l.y, h: l.h, fam: l.fam || 0, a: l.a, b: l.b }
@@ -15,18 +18,18 @@ export function layoutData(focus, partners) {
 }
 
 /** Lay out the tree around one person in the page and return its cards and lines, plain data. */
-export function layoutIn(page, persons, focus, { anc = 1, kin = 0, desc = 1, partners = true } = {}) {
-  return page.evaluate(async ([persons, focus, anc, kin, desc, partners, fn]) => {
+export function layoutIn(page, persons, focus, { anc = 1, kin = 0, desc = 1, partners = true, cards = 'small' } = {}) {
+  return page.evaluate(async ([persons, focus, anc, kin, desc, partners, cards, fn]) => {
     if (persons) await app.Store.putMany(persons);
-    Object.assign(app.ui, { ancGen: anc, kinDeg: kin, descGen: desc, showPartners: partners, cardSize: 'small' });
+    Object.assign(app.ui, { ancGen: anc, kinDeg: kin, descGen: desc, showPartners: partners, cardSize: cards });
     app.setFocus(focus); location.hash = 'trad'; app.renderAll(true);
-    app.setCardSize(true);
+    app.setCardSize(cards === 'small' ? true : cards);
     return (0, eval)('(' + fn + ')')(focus, partners);
-  }, [persons, focus, anc, kin, desc, partners, layoutData.toString()]);
+  }, [persons, focus, anc, kin, desc, partners, cards, layoutData.toString()]);
 }
 
 /** The straight pieces a line is drawn with (the same path as the tree draws). */
-function pieces(l) {
+function pieces(l, { CH }) {
   if (l.type === 'cp') return [{ h: true, c: l.y, a: Math.min(l.x1, l.x2), b: Math.max(l.x1, l.x2) }];
   if (l.type === 'arc') return [{ h: false, c: l.x1, a: l.h, b: l.y }, { h: true, c: l.h, a: Math.min(l.x1, l.x2), b: Math.max(l.x1, l.x2) }, { h: false, c: l.x2, a: l.h, b: l.y }];
   if (l.type !== 'desc') return [];
@@ -37,7 +40,7 @@ function pieces(l) {
     { h: false, c: l.t.x, a: Math.min(l.my, y2), b: Math.max(l.my, y2) }];
 }
 const famOf = (l, i) => l.type === 'desc' ? l.s.x + '|' + l.s.y : 'cp' + i;
-const segments = (L) => L.links.flatMap((l, i) => pieces(l).map((p) => ({ ...p, i, fam: famOf(l, i), l })));
+const segments = (L) => L.links.flatMap((l, i) => pieces(l, dims(L)).map((p) => ({ ...p, i, fam: famOf(l, i), l })));
 const name = (l) => l.t ? l.t.id : l.type === 'arc' ? 'arc ' + l.a + '–' + l.b : 'couple';
 
 /**
@@ -60,7 +63,7 @@ export function crossings(L) {
 
 /** Cards that a line runs through (a line may only touch the cards it starts or ends at, on their edge). */
 export function underLines(L) {
-  const E = 0.5, out = [];
+  const E = 0.5, out = [], { CW, CH } = dims(L);
   for (const s of segments(L)) for (const n of L.nodes) {
     const x0 = n.x - CW / 2 + E, x1 = n.x + CW / 2 - E, y0 = n.y - CH / 2 + E, y1 = n.y + CH / 2 - E;
     const hit = s.h ? s.c > y0 && s.c < y1 && s.b > x0 && s.a < x1 : s.c > x0 && s.c < x1 && s.b > y0 && s.a < y1;
@@ -71,7 +74,7 @@ export function underLines(L) {
 
 /** Cards on the same row closer than a card's width (they would overlap). */
 export function overlaps(L) {
-  const out = [], rows = {};
+  const out = [], rows = {}, { CW } = dims(L);
   for (const n of L.nodes) (rows[Math.round(n.y)] = rows[Math.round(n.y)] || []).push(n);
   for (const row of Object.values(rows)) { row.sort((a, b) => a.x - b.x);
     for (let i = 1; i < row.length; i++) if (row[i].x - row[i - 1].x < CW - 0.5) out.push(row[i - 1].id + ' / ' + row[i].id); }
@@ -83,7 +86,7 @@ export function overlaps(L) {
  * (exactly in line included: one family's line would seem to go on into the other's).
  */
 export function closeVerticals(L, d = 14) {
-  const out = [], vs = segments(L).filter((s) => !s.h && s.b - s.a > 0.5);
+  const out = [], vs = segments(L).filter((s) => !s.h && s.b - s.a > 0.5), { ROW } = dims(L);
   const gap = (s) => Math.floor(((s.a + s.b) / 2) / ROW);
   for (let i = 0; i < vs.length; i++) for (let j = i + 1; j < vs.length; j++) {
     const p = vs[i], q = vs[j]; if (p.fam === q.fam || gap(p) !== gap(q)) continue;
@@ -93,16 +96,17 @@ export function closeVerticals(L, d = 14) {
 }
 
 /** Lines from a dot that step sideways by less than `t` px on the way down to the child (a short jog). */
-export function jogs(L, t = CW / 3) {
+export function jogs(L, t = Math.round(dims(L).CW / 3)) {
   return L.links.filter((l) => l.type === 'desc' && Math.abs(l.s.x - l.t.x) > 0.5 && Math.abs(l.s.x - l.t.x) < t)
     .map((l) => l.t.id + ' ' + Math.round(Math.abs(l.s.x - l.t.x)));
 }
 
 /** Partner lines (not an ancestor couple, whose cards stand over their own ancestors) longer than the gap between two neighbouring cards. */
 export function longCouples(L) {
+  const { CG } = dims(L);
   return L.links.filter((l) => l.type === 'cp' && !l.anc && Math.abs(l.x2 - l.x1) > CG + 0.5)
     .map((l) => Math.round(Math.abs(l.x2 - l.x1)) + ' px @' + Math.round(l.y));
 }
 
 /** Width of the tree from the outer edge of the leftmost card to the outer edge of the rightmost. */
-export const width = (L) => Math.max(...L.nodes.map((n) => n.x)) - Math.min(...L.nodes.map((n) => n.x)) + CW;
+export const width = (L) => Math.max(...L.nodes.map((n) => n.x)) - Math.min(...L.nodes.map((n) => n.x)) + dims(L).CW;

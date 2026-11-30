@@ -1,29 +1,40 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=63';
-import { pickImageFor } from './media.js?v=63';
-import { openPersonModal } from './modal.js?v=63';
-import { openCount } from './panel.js?v=63';
-import { printChart } from './print.js?v=63';
-import { relChainSheet, relation } from './relationship.js?v=63';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=63';
-import { linkModal, treeOf, trees } from './start.js?v=63';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=63';
-import { Store } from './store.js?v=63';
-import { themeName } from './theme.js?v=63';
-import { $, esc, toast } from './util.js?v=63';
-import { hideModal } from './views.js?v=63';
-import { Share } from './share.js?v=63';
+import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=64';
+import { pickImageFor } from './media.js?v=64';
+import { openPersonModal } from './modal.js?v=64';
+import { openCount } from './panel.js?v=64';
+import { printChart } from './print.js?v=64';
+import { relChainSheet, relation } from './relationship.js?v=64';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=64';
+import { linkModal, treeOf, trees } from './start.js?v=64';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=64';
+import { Store } from './store.js?v=64';
+import { themeName } from './theme.js?v=64';
+import { $, esc, toast } from './util.js?v=64';
+import { hideModal } from './views.js?v=64';
+import { Share } from './share.js?v=64';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
-// Card size (big or small); the left part of a card holds a 3:4 portrait (PW×PH)
-let CW=224,CH=100,PX=12,PY=10,PW=60,PH=80,MAXC=17,SMALL=false;
-function setCardSize(small){SMALL=!!small; [CW,CH,PX,PY,PW,PH,MAXC]=small?[156,74,7,8,42,58,12]:[224,100,12,10,60,80,17];}
+/* Card formats. Big and small cards lie down, with a 3:4 portrait (PW×PH) on the left; compact cards
+   stand up, narrow, with the portrait on top, so wide trees take less room sideways. CG is the gap
+   between partners, SEP between brothers and sisters. */
+const CARD_FORMATS={
+  big:{CW:224,CH:100,PX:12,PY:10,PW:60,PH:80,MAXC:17,CG:14,SEP:20},
+  small:{CW:156,CH:74,PX:7,PY:8,PW:42,PH:58,MAXC:12,CG:14,SEP:20},
+  compact:{CW:104,CH:124,PX:30,PY:12,PW:44,PH:54,MAXC:14,CG:12,SEP:14},
+};
+let CW=224,CH=100,PX=12,PY=10,PW=60,PH=80,MAXC=17,CG=14,SEP=20,SMALL=false,FORMAT='big';
+/** Pick the card format: 'big', 'small' or 'compact' (true and false still mean small and big). */
+function setCardSize(f){FORMAT=f===true?'small':CARD_FORMATS[f]?f:'big'; SMALL=FORMAT==='small'; ({CW,CH,PX,PY,PW,PH,MAXC,CG,SEP}=CARD_FORMATS[FORMAT]);}
+const cardFormat=()=>FORMAT;
+/** The measures of the current format (live; the module's exported numbers are copied into `app` once). */
+const cardDims=()=>({format:FORMAT,CW,CH,CG,SEP});
 
 /* Tree layout: ancestors above, the focus person's row, descendants below, and side
    branches (siblings, cousins …) packed outside the direct line. Couples sit side by side. */
 function treeLayout(F,showSp){
-  const ROW=CH+56, SEP=20, CG=14, STEP=CW+CG, JOG=Math.round(CW/3), NEAR=14, nodes=[], links=[];
+  const ROW=CH+56, STEP=CW+CG, JOG=Math.round(CW/3), NEAR=14, nodes=[], links=[];
   const W=d=>CW+((d&&d.sps)?d.sps.length:0)*STEP+((d&&d.sibs)?d.sibs.length:0)*(CW+SEP);
   // a family is its two parents (or one): every line of it carries the same key
   const famKey=(a,b)=>[a||'',b||''].sort().join('|');
@@ -281,6 +292,37 @@ function treeLayout(F,showSp){
    for(const l of links) l.fam=l.fk&&col.get(l.fk)||0;}
   return {nodes,links,aRoot};
 }
+/* An upright card: the sex as a coloured edge on top, the portrait (or initials) in the middle, the
+   given names and the surname on a line each, then the years. Names are measured, set at 12 px or
+   11.5 px, and cut with an ellipsis only if they still don't fit; the whole name is in the title.
+   Kept apart from the tree so a view of upright cards can use it too. */
+let _measure=null;
+function textWidth(t,size){ if(!_measure) _measure=document.createElement('canvas').getContext('2d');
+  _measure.font=`600 ${size}px "IBM Plex Sans", system-ui, sans-serif`; return _measure.measureText(t).width; }
+function nameLines(p,avail){
+  const nm=fullName(p), sn=(p.surname||'').trim();
+  let lines;
+  if(sn&&nm.endsWith(sn)&&nm.length>sn.length) lines=[nm.slice(0,nm.length-sn.length).trim(),sn];
+  else { const ws=nm.split(' '); lines=[ws[0]]; for(const w of ws.slice(1)){const i=lines.length-1; if(i===0&&textWidth(lines[0]+' '+w,11.5)>avail) lines.push(w); else lines[i]+=' '+w;} }
+  const size=lines.every(l=>textWidth(l,12)<=avail)?12:11.5;
+  const cut=l=>{ if(textWidth(l,size)<=avail) return l; let s=l; while(s.length>1&&textWidth(s+'…',size)>avail) s=s.slice(0,-1); return s.trimEnd()+'…'; };
+  return {nm,size,lines:lines.map(cut)};
+}
+function drawUprightCard(el,p,{w,h,px,py,pw,ph,canEdit}){
+  el.append('rect').attr('x',8).attr('y',0).attr('width',w-16).attr('height',5).attr('rx',2).style('fill',sexColor(p));
+  const av=avatarUrl(p);
+  if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
+    if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
+    else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');}
+  else{const sl=el.append('g').attr('class','ph-slot'+(canEdit?' can':''));
+    sl.append('rect').attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('rx',6);
+    sl.append('text').attr('class','ini').attr('x',px+pw/2).attr('y',py+ph/2+5).attr('text-anchor','middle').text(initials(p));
+    if(canEdit){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }}
+  const {nm,size,lines}=nameLines(p,w-10), y0=py+ph+16, LH=14;
+  const t=el.append('text').attr('class','nm').attr('x',w/2).attr('y',y0).attr('text-anchor','middle').style('font-size',size+'px');
+  lines.forEach((l,i)=>t.append('tspan').attr('x',w/2).attr('dy',i?LH:0).text(l)); t.append('title').text(nm);
+  el.append('text').attr('class','yr').attr('x',w/2).attr('y',y0+(lines.length-1)*LH+16).attr('text-anchor','middle').text(lifespan(p)||'år okänt');
+}
 let treeZoom=null;
 /** Zoom the tree onto a person. If they aren't in the current tree, rebuild it around them (unless locked). */
 /* Locked tree, step 2: someone outside the locked tree was picked (from search, the panel or a link).
@@ -360,7 +402,7 @@ function renderTree(fresh){
         <span class="ctl">Ättlingar <select id="tDesc">${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===ui.descGen?'selected':''}>${n}</option>`).join('')}</select></span>
         <span class="ctl" title="Hur långt ut åt sidan trädet ska visa släktingar">Sidogrenar <select id="tKin">${KIN_LEVELS.map((t,n)=>`<option value="${n}" ${n===ui.kinDeg?'selected':''}>${t}</option>`).join('')}</select></span>
         <label class="ctl chk" title="Visa makar och sambor, och deras barn"><input type="checkbox" id="tSp" ${ui.showPartners!==false?'checked':''}> Partner</label>
-        <span class="ctl" title="Små kort får plats med fler personer">Kort <select id="tSize">${[['auto','Auto'],['big','Stora'],['small','Små']].map(([v,t])=>`<option value="${v}" ${v===(ui.cardSize||'auto')?'selected':''}>${t}</option>`).join('')}</select></span>
+        <span class="ctl" title="Stora kort visar mest. Små kort får plats med fler personer. Kompakta kort är smala och stående, för breda träd. Auto väljer små kort i stora träd.">Kort <select id="tSize">${[['auto','Auto'],['big','Stora'],['small','Små'],['compact','Kompakta']].map(([v,t])=>`<option value="${v}" ${v===(ui.cardSize||'auto')?'selected':''}>${t}</option>`).join('')}</select></span>
         <button class="btn sm" id="tLock"></button>
         <button class="btn sm" id="tMe" title="Zooma in på dig">★ Jag</button>
         <button class="btn sm" id="tSel" title="Zooma in på den markerade personen">⌖ Markerad</button>
@@ -374,7 +416,7 @@ function renderTree(fresh){
     $('#tKin').onchange=e=>{ui.kinDeg=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tFit').onclick=()=>{ui.treeKey=null; ui.treeFitAll=true; renderTree();};
     $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
-    $('#tSize').onchange=e=>{ui.cardSize=e.target.value;ui.treeKey=null;renderTree();};
+    $('#tSize').onchange=e=>{ui.cardSize=e.target.value; try{localStorage.setItem('sa-cards',e.target.value);}catch(err){} ui.treeKey=null;renderTree();};
     $('#tMe').onclick=()=>{const h=homePerson(); if(!h){toast('Välj vem du är under Inställningar eller med ”Det här är jag” på ditt personkort.',5000);return;} treeGoTo(h.id);};
     $('#tSel').onclick=()=>{const id=ui.sel&&ui.sel.type==='person'?ui.sel.id:ui.focus; treeGoTo(id);};
     $('#tfName').onclick=()=>treeGoTo(ui.focus);
@@ -411,11 +453,11 @@ function renderTree(fresh){
     return;
   }
   ui.treeSig=sig;
-  setCardSize(ui.cardSize==='small'); let LY=treeLayout(F,showSp);
-  if((ui.cardSize||'auto')==='auto'&&LY.nodes.length>40){setCardSize(true); LY=treeLayout(F,showSp);}
+  setCardSize(CARD_FORMATS[ui.cardSize]?ui.cardSize:'big'); let LY=treeLayout(F,showSp);
+  if((ui.cardSize||'auto')==='auto'&&LY.nodes.length>40){setCardSize('small'); LY=treeLayout(F,showSp);}
   const {nodes,links,aRoot}=LY;
   svg.select('#avclip rect').attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH);
-  svg.classed('small',SMALL);
+  svg.classed('small',SMALL).classed('compact',FORMAT==='compact');
 
   // links
   const lp=l=>{
@@ -488,14 +530,15 @@ function renderTree(fresh){
     if(d.ghost){
       el.attr('class','ghost');
       el.append('rect').attr('width',CW).attr('height',CH).attr('rx',9);
-      el.append('text').attr('x',CW/2).attr('y',CH/2+4).attr('text-anchor','middle').text('+ Lägg till '+(d.ghost==='father'?'far':'mor'));
+      el.append('text').attr('x',CW/2).attr('y',CH/2+4).attr('text-anchor','middle').text((FORMAT==='compact'?'+ ':'+ Lägg till ')+(d.ghost==='father'?'far':'mor'));
       el.on('click',()=>openPersonModal(null,{rel:d.ghost,of:d.of}));
       return;
     }
     const p=d.p;
     el.attr('class','card'+(n.focus?' focus':'')+(sel===p.id?' sel':'')+(HL&&HL.ids.has(p.id)?' hl'+(p.id===HL.a||p.id===HL.b?' hl-end':''):''));
     el.append('rect').attr('class','bg').attr('width',CW).attr('height',CH).attr('rx',9);
-    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
+    if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,canEdit:Store.canEdit});
+    else {    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
     const av=avatarUrl(p), tx=PX+PW+(SMALL?8:12), maxc=MAXC, LH=SMALL?13:16, Y0=SMALL?20:28;
     if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
       if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
@@ -512,18 +555,19 @@ function renderTree(fresh){
     const yy=Y0+(L.length-1)*LH;
     el.append('text').attr('class','yr').attr('x',tx).attr('y',yy+(SMALL?15:20)).text(lifespan(p)||'år okänt');
     const pl=placeName(p.birthPlace)||p.occupation||''; el.append('text').attr('class','pl').attr('x',tx).attr('y',yy+(SMALL?28:37)).text(pl.length>maxc+3?pl.slice(0,maxc+2)+'…':pl);
-    const nc=(p.citations||[]).length; if(!nc){el.append('circle').attr('cx',CW-11).attr('cy',11).attr('r',3.5).style('fill','var(--warn)').append('title').text('Ingen källa ännu');}
+    }
+    const nc=(p.citations||[]).length; if(!nc){el.append('circle').attr('cx',CW-11).attr('cy',FORMAT==='compact'?14:11).attr('r',3.5).style('fill','var(--warn)').append('title').text('Ingen källa ännu');}
     {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const g=el.append('g').attr('class','newbadge').attr('transform','translate(6,-8)');
       g.append('rect').attr('width',nw==='Ny'?26:46).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
       g.append('title').text(nw==='Ny'?'Ny sedan du var här senast':'Ändrad sedan du var här senast: '+(NEWS.changed[p.id]||[]).join(', '));}}
-    {const oq=openCount(p.id); if(oq){const g=el.append('g').attr('class','qbadge').attr('transform',`translate(${CW-(nc?13:26)},${CH-15})`);
+    {const oq=openCount(p.id); if(oq){const g=el.append('g').attr('class','qbadge').attr('transform',FORMAT==='compact'?'translate(16,18)':`translate(${CW-(nc?13:26)},${CH-15})`);
       g.append('path').attr('d','M-8 -6h16a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-9l-4 3v-3h-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z');
       g.append('text').attr('x',0).attr('y',3).attr('text-anchor','middle').text(oq>9?'9+':oq); g.append('title').text(oq===1?'1 öppen fråga':oq+' öppna frågor');}}
     if(d.more){const t='+'+d.more, w=t.length*6.5+12, mg=el.append('g').attr('class','morebadge').attr('transform',`translate(${(CW-w)/2},${CH-8})`);
       mg.append('rect').attr('width',w).attr('height',15).attr('rx',7.5); mg.append('text').attr('x',w/2).attr('y',11).attr('text-anchor','middle').text(t);
       mg.append('title').text((d.more===1?'1 ättling':d.more+' ättlingar')+' visas inte här. Klicka för att bygga trädet kring '+shortName(p)+'.');
       mg.on('click',ev=>{ev.stopPropagation(); const t0=d3.zoomTransform($('#treeSvg')); ui.treeAnchor={x:t0.applyX(n.x),y:t0.applyY(n.y),k:t0.k}; ui.treeLock=false; setFocus(p.id); ui.treeKey=null; select('person',p.id);});}
-    if(Store.canEdit){const eg=el.append('g').attr('class','eye').attr('transform',`translate(${CW-(SMALL?26:30)},${CH-(SMALL?24:26)})`); eg.append('rect').attr('width',22).attr('height',20).attr('rx',5);
+    if(Store.canEdit){const eg=el.append('g').attr('class','eye').attr('transform',FORMAT==='compact'?`translate(${CW-26},22)`:`translate(${CW-(SMALL?26:30)},${CH-(SMALL?24:26)})`); eg.append('rect').attr('width',22).attr('height',20).attr('rx',5);
       eg.append('path').attr('d','M4 10s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5zM4 4l14 12').attr('transform','translate(0,0)');
       eg.append('title').text('Dölj i vyn…'); eg.on('click',ev=>{ev.stopPropagation(); hideModal(p);});}
     el.on('click',()=>{ if(n.focus){select('person',p.id);} else if(ui.treeLock){ui.treePan=p.id; select('person',p.id);} else { const t=d3.zoomTransform($('#treeSvg')); ui.treeAnchor={x:t.applyX(n.x),y:t.applyY(n.y),k:t.k}; setFocus(p.id); ui.treeKey=null; select('person',p.id);} });
@@ -569,7 +613,7 @@ function renderTree(fresh){
     if(n){const el0=$('#treeSvg'), t=d3.zoomTransform(el0), W=el0.clientWidth, H=el0.clientHeight;
       svg.transition().duration(400).call(treeZoom.transform,d3.zoomIdentity.translate(W/2-n.x*t.k,H/2-n.y*t.k).scale(t.k));}}
   // fit
-  const key=[F.id,ui.ancGen,ui.descGen,ui.kinDeg,showSp,SMALL].join('|');
+  const key=[F.id,ui.ancGen,ui.descGen,ui.kinDeg,showSp,FORMAT].join('|');
   if(ui.treeKey!==key&&ui.treeAnchor){
     ui.treeKey=key; const a=ui.treeAnchor; ui.treeAnchor=null;
     const at=d3.zoomIdentity.translate(a.x-(fNew?fNew.x*a.k:0),a.y-(fNew?fNew.y*a.k:0)).scale(a.k);
@@ -603,4 +647,4 @@ function renderTree(fresh){
   if(ui.treeZoomTo){const id=ui.treeZoomTo; ui.treeZoomTo=null; setTimeout(()=>treeGoTo(id),fresh?0:470);}
 }
 
-export { growLockedTree, reachInLockedTree, KIN_LEVELS, CW, CH, PX, PY, PW, PH, MAXC, SMALL, setCardSize, treeLayout, treeZoom, treeGoTo, renderTree };
+export { growLockedTree, reachInLockedTree, KIN_LEVELS, CW, CH, PX, PY, PW, PH, MAXC, CG, SEP, SMALL, CARD_FORMATS, cardFormat, cardDims, drawUprightCard, setCardSize, treeLayout, treeZoom, treeGoTo, renderTree };
