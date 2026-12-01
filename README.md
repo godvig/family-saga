@@ -160,6 +160,17 @@ Photos are kept in IndexedDB on each device and, in a shared tree, uploaded once
 
 To run your own: create a Supabase project, run the files in `supabase/migrations/` in order in the SQL editor, and put the project URL and publishable key in `src/config.js`. The publishable key is public by design: the tables are closed and only the `kl_*` functions are exposed.
 
+## Privacy
+
+Everything you enter stays in your browser (IndexedDB) until you share it, and then it is encrypted first (see above). Fonts, D3 and the other libraries are served from this site.
+
+The one request to a third party is an anonymous visit count on the presentation page, sent to [GoatCounter](https://www.goatcounter.com) (`src/app/stats.js`):
+
+- It counts only that someone opened the presentation page (path `/`) or the example from a link (path `/exempel`), on släktsagan.se, without an archive in that browser.
+- It never counts inside the app, share links (`#visa-…`, `#dela-…`, `?p=`) or anyone who already has an archive.
+- It sends the fixed path, the referring site's origin and GoatCounter's bot flag. It never sends the address's query or fragment, names, ids or anything from a family tree.
+- No cookie, no local storage, no script from GoatCounter. Set `statsEndpoint` to `''` in `src/config.js` to turn it off in a fork.
+
 ## Roadmap
 
 Done recently: a family book as PDF, undo/redo for every change, a reminder before leaving with unpublished changes, photos dropped straight onto tree cards, backup reminders, GEDCOM import, Swedish source citations, a presentation page for first-time visitors, questions and comments per person, browser tests in CI, the app split into ES modules, a locked tree that grows to include whoever you pick, "On this day", encrypted sharing with publish and merge, version history, photo storage with thumbnails, voice memories, animated tree, kinship path in the tree, archive in IndexedDB, self-hosted fonts, phone layout, installable offline app (PWA).

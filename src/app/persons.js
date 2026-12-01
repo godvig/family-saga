@@ -1,9 +1,9 @@
 /* Släktsagan · persons.js — The person list. */
-import { P, allNames, ancestorsOf, fullName, placeName, sexColor, shortName } from './domain.js?v=65';
-import { emptyState, showPerson } from './router.js?v=65';
-import { DATA_REV, S, ui } from './state.js?v=65';
-import { Store } from './store.js?v=65';
-import { $, dateKey, esc, norm, yearOf } from './util.js?v=65';
+import { P, allNames, ancestorsOf, fullName, placeName, sexColor, shortName } from './domain.js?v=66';
+import { emptyState, showPerson } from './router.js?v=66';
+import { DATA_REV, S, ui } from './state.js?v=66';
+import { Store } from './store.js?v=66';
+import { $, dateKey, esc, norm, yearOf } from './util.js?v=66';
 
 /* ============ PERSONS ============ */
 function renderPersons(fresh){

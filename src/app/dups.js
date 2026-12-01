@@ -1,10 +1,10 @@
 /* Släktsagan · dups.js — Duplicate finder and merging. */
-import { P, children, fullName, partners, placeName } from './domain.js?v=65';
-import { confirmBox } from './modal.js?v=65';
-import { setFocus } from './router.js?v=65';
-import { ALL, S, ui } from './state.js?v=65';
-import { Hist, Store } from './store.js?v=65';
-import { $, clone, dupScore, esc, norm, nrm, toast } from './util.js?v=65';
+import { P, children, fullName, partners, placeName } from './domain.js?v=66';
+import { confirmBox } from './modal.js?v=66';
+import { setFocus } from './router.js?v=66';
+import { ALL, S, ui } from './state.js?v=66';
+import { Hist, Store } from './store.js?v=66';
+import { $, clone, dupScore, esc, norm, nrm, toast } from './util.js?v=66';
 
 /* ============ DUPLICATES ============ */
 function findDups(){

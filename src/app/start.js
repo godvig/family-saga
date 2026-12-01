@@ -1,18 +1,19 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=65';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=65';
-import { findDups, mergePersons } from './dups.js?v=65';
-import { confirmBox, modal } from './modal.js?v=65';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=65';
-import { PWA } from './pwa.js?v=65';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=65';
-import { Share } from './share.js?v=65';
-import { renderAll, setFocus } from './router.js?v=65';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=65';
-import { Store } from './store.js?v=65';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=65';
-import { $, clone, esc, toast, yearOf } from './util.js?v=65';
-import { fillNames } from './views.js?v=65';
+import { demoActive } from './demo.js?v=66';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=66';
+import { findDups, mergePersons } from './dups.js?v=66';
+import { confirmBox, modal } from './modal.js?v=66';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=66';
+import { PWA } from './pwa.js?v=66';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=66';
+import { Share } from './share.js?v=66';
+import { countVisit } from './stats.js?v=66';
+import { renderAll, setFocus } from './router.js?v=66';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=66';
+import { Store } from './store.js?v=66';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=66';
+import { $, clone, esc, toast, yearOf } from './util.js?v=66';
+import { fillNames } from './views.js?v=66';
 
 /* ============ START ============ */
 function heroArt(){
@@ -38,7 +39,7 @@ function landingMore(){
       <video class="lv-video" poster="docs/media/demo-poster.jpg" muted loop playsinline preload="none" aria-label="Kort film: trädet glider mellan personer och släktvägen lyser upp"><source src="docs/media/demo.webm" type="video/webm"><source src="docs/media/demo.mp4" type="video/mp4"></video></section>
     <section class="land-sec"><h2>Det här kan Släktsagan</h2><div class="feat-grid">${F.map(([i,t,d])=>`<div class="feat"><span class="ic">${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
     <section class="land-sec trust"><h2>Din släkt, dina uppgifter</h2><div class="trust-grid">
-      <div><b>Sparas hos dig</b><p>Allt ligger i din webbläsare. Inget konto, ingen reklam, ingen spårning – och appen fungerar utan internet.</p></div>
+      <div><b>Sparas hos dig</b><p>Allt ligger i din webbläsare. Inget konto, ingen reklam och inga kakor – och appen fungerar utan internet. Vi räknar bara anonymt hur många som öppnar den här sidan, aldrig vad du gör i ditt träd.</p></div>
       <div><b>Krypterat när du delar</b><p>Delar du trädet krypteras det på din dator. Servern ser bara oläsbar data – nyckeln finns bara i länken du skickar.</p></div>
       <div><b>Ta med dig allt</b><p>Exportera till GEDCOM, som alla släktprogram läser, eller spara en säkerhetskopia med bilder och röstminnen.</p></div>
     </div></section>
@@ -108,6 +109,7 @@ function renderStart(){
       <button class="choice" onclick="loadDemo()"><span class="ic">👑</span><b>Titta på ett exempel</b><span>Sveriges kungaätter, från Gustav Vasa till Carl XVI Gustaf. Exemplet sparas inte.</span><span class="go">Visa exemplet →</span></button>
     </div>${landingMore()}</div>`;
     bindLanding(v);
+    countVisit('/');
     return;
   }
   const home=homePerson()||P(ui.focus);
