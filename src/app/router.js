@@ -1,22 +1,23 @@
 /* Släktsagan · router.js — Hash routing, renderAll and the empty state. */
-import { renderCard } from './card.js?v=65';
-import { loadDemo, updateDemoBar } from './demo.js?v=65';
-import { P, homePerson } from './domain.js?v=65';
-import { renderDups } from './dups.js?v=65';
-import { renderFan } from './fan.js?v=65';
-import { renderImport } from './importexport.js?v=65';
-import { mapState, renderMap } from './map.js?v=65';
-import { renderPanel } from './panel.js?v=65';
-import { renderPersons } from './persons.js?v=65';
-import { renderSources } from './places.js?v=65';
-import { renderRel } from './relationship.js?v=65';
-import { renderAbout, renderStart } from './start.js?v=65';
-import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=65';
-import { Store, updateUndoBtns } from './store.js?v=65';
-import { renderTimeline } from './timeline.js?v=65';
-import { reachInLockedTree, renderTree } from './tree.js?v=65';
-import { $, esc, toast } from './util.js?v=65';
-import { updateViewBtn } from './views.js?v=65';
+import { renderCard } from './card.js?v=66';
+import { loadDemo, updateDemoBar } from './demo.js?v=66';
+import { P, homePerson } from './domain.js?v=66';
+import { renderDups } from './dups.js?v=66';
+import { renderFan } from './fan.js?v=66';
+import { renderImport } from './importexport.js?v=66';
+import { mapState, renderMap } from './map.js?v=66';
+import { renderPanel } from './panel.js?v=66';
+import { renderPersons } from './persons.js?v=66';
+import { renderSources } from './places.js?v=66';
+import { renderRel } from './relationship.js?v=66';
+import { renderAbout, renderStart } from './start.js?v=66';
+import { countVisit } from './stats.js?v=66';
+import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=66';
+import { Store, updateUndoBtns } from './store.js?v=66';
+import { renderTimeline } from './timeline.js?v=66';
+import { reachInLockedTree, renderTree } from './tree.js?v=66';
+import { $, esc, toast } from './util.js?v=66';
+import { updateViewBtn } from './views.js?v=66';
 
 /* ============ Router ============ */
 const VIEWS={om:renderAbout,start:renderStart,trad:renderTree,solfjader:renderFan,personer:renderPersons,slaktskap:renderRel,personkort:renderCard,dubbletter:renderDups,tidslinje:renderTimeline,karta:renderMap,kallor:renderSources,import:renderImport};
@@ -27,7 +28,7 @@ function route(){const h=location.hash.slice(1); if(h.startsWith('vy-')){ui.pend
 let lastView=null;
 function renderAll(force){
   if(!Store.loaded){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
-  if(ui.pendingDemo){ui.pendingDemo=false; loadDemo(); return;}
+  if(ui.pendingDemo){ui.pendingDemo=false; if(!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(); return;}
   if(ui.pendingView){const pv=Object.values(ALL.views).find(x=>x.slug===ui.pendingView); ui.pendingView=null; if(pv){ui.viewId=pv.id; try{localStorage.setItem('sa-viewid',pv.id);}catch(e){} applyView(); ui.treeKey=null; setTimeout(()=>toast('Visar vyn '+pv.name),300);}}
   if(ui.viewId&&!ALL.views[ui.viewId]){ui.viewId=null; applyView();}
   if(ui.focus&&!P(ui.focus)) ui.focus=null;

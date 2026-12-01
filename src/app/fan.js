@@ -1,12 +1,12 @@
 /* Släktsagan · fan.js — The fan chart. */
-import { P, ancestorsOf, avatarUrl, fullName, lifespan, personLabel, placeName, shortName } from './domain.js?v=65';
-import { openPersonModal } from './modal.js?v=65';
-import { printChart } from './print.js?v=65';
-import { emptyState, select, setFocus } from './router.js?v=65';
-import { S, ui } from './state.js?v=65';
-import { Store } from './store.js?v=65';
-import { cssv } from './theme.js?v=65';
-import { $, esc } from './util.js?v=65';
+import { P, ancestorsOf, avatarUrl, fullName, lifespan, personLabel, placeName, shortName } from './domain.js?v=66';
+import { openPersonModal } from './modal.js?v=66';
+import { printChart } from './print.js?v=66';
+import { emptyState, select, setFocus } from './router.js?v=66';
+import { S, ui } from './state.js?v=66';
+import { Store } from './store.js?v=66';
+import { cssv } from './theme.js?v=66';
+import { $, esc } from './util.js?v=66';
 
 /* ============ FAN CHART ============ */
 let fanZoom=null;
