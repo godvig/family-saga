@@ -1,22 +1,22 @@
 /* Släktsagan · router.js — Hash routing, renderAll and the empty state. */
-import { renderCard } from './card.js?v=64';
-import { loadDemo, updateDemoBar } from './demo.js?v=64';
-import { P, homePerson } from './domain.js?v=64';
-import { renderDups } from './dups.js?v=64';
-import { renderFan } from './fan.js?v=64';
-import { renderImport } from './importexport.js?v=64';
-import { mapState, renderMap } from './map.js?v=64';
-import { renderPanel } from './panel.js?v=64';
-import { renderPersons } from './persons.js?v=64';
-import { renderSources } from './places.js?v=64';
-import { renderRel } from './relationship.js?v=64';
-import { renderAbout, renderStart } from './start.js?v=64';
-import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=64';
-import { Store, updateUndoBtns } from './store.js?v=64';
-import { renderTimeline } from './timeline.js?v=64';
-import { reachInLockedTree, renderTree } from './tree.js?v=64';
-import { $, esc, toast } from './util.js?v=64';
-import { updateViewBtn } from './views.js?v=64';
+import { renderCard } from './card.js?v=65';
+import { loadDemo, updateDemoBar } from './demo.js?v=65';
+import { P, homePerson } from './domain.js?v=65';
+import { renderDups } from './dups.js?v=65';
+import { renderFan } from './fan.js?v=65';
+import { renderImport } from './importexport.js?v=65';
+import { mapState, renderMap } from './map.js?v=65';
+import { renderPanel } from './panel.js?v=65';
+import { renderPersons } from './persons.js?v=65';
+import { renderSources } from './places.js?v=65';
+import { renderRel } from './relationship.js?v=65';
+import { renderAbout, renderStart } from './start.js?v=65';
+import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=65';
+import { Store, updateUndoBtns } from './store.js?v=65';
+import { renderTimeline } from './timeline.js?v=65';
+import { reachInLockedTree, renderTree } from './tree.js?v=65';
+import { $, esc, toast } from './util.js?v=65';
+import { updateViewBtn } from './views.js?v=65';
 
 /* ============ Router ============ */
 const VIEWS={om:renderAbout,start:renderStart,trad:renderTree,solfjader:renderFan,personer:renderPersons,slaktskap:renderRel,personkort:renderCard,dubbletter:renderDups,tidslinje:renderTimeline,karta:renderMap,kallor:renderSources,import:renderImport};

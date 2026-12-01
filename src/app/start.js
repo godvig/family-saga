@@ -1,18 +1,18 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=64';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=64';
-import { findDups, mergePersons } from './dups.js?v=64';
-import { confirmBox, modal } from './modal.js?v=64';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=64';
-import { PWA } from './pwa.js?v=64';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=64';
-import { Share } from './share.js?v=64';
-import { renderAll, setFocus } from './router.js?v=64';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=64';
-import { Store } from './store.js?v=64';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=64';
-import { $, clone, esc, toast, yearOf } from './util.js?v=64';
-import { fillNames } from './views.js?v=64';
+import { demoActive } from './demo.js?v=65';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=65';
+import { findDups, mergePersons } from './dups.js?v=65';
+import { confirmBox, modal } from './modal.js?v=65';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=65';
+import { PWA } from './pwa.js?v=65';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=65';
+import { Share } from './share.js?v=65';
+import { renderAll, setFocus } from './router.js?v=65';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=65';
+import { Store } from './store.js?v=65';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=65';
+import { $, clone, esc, toast, yearOf } from './util.js?v=65';
+import { fillNames } from './views.js?v=65';
 
 /* ============ START ============ */
 function heroArt(){
@@ -154,6 +154,15 @@ function renderStart(){
 
 /* ============ SEPARATE TREES ============ */
 let _treesKey=null,_trees=null;
+/* A tree is named after the surname most of its people share, and a second one when it is nearly as
+   common ("Släkten Vasa & Bernadotte"). A surname needs at least two bearers to name a tree: queens
+   who married in, each with a name of her own, say nothing about the family. Without such a name the
+   tree is named after its root person. */
+function treeName(cnt,root){
+  const top=Object.entries(cnt).filter(e=>e[1]>=2).sort((a,b)=>b[1]-a[1]).map(e=>e[0]);
+  if(!top.length) return 'Släkten kring '+fullName(root);
+  return 'Släkten '+(top[1]&&cnt[top[1]]>=cnt[top[0]]/2?top[0]+' & '+top[1]:top[0]);
+}
 /** Groups of people not (yet) connected to each other, biggest first. */
 function trees(){
   const ps0=Object.values(S.persons);
@@ -165,13 +174,12 @@ function trees(){
   _trees=KinCore.components(S.persons).map((ids,i)=>{
     const ps=ids.map(P);
     const cnt={}; for(const p of ps){const sn=(p.surname||'').trim().split(/\s+/).pop(); if(sn) cnt[sn]=(cnt[sn]||0)+1;}
-    const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(e=>e[0]);
     const hasHome=!!(home&&ids.includes(home.id));
     let root=hasHome?home:null;
     if(!root){ if(ids.length<=400){let best=-1; for(const p of ps){const n=ancestorsOf(p.id).size+descendantsOf(p.id).size; if(n>best){best=n;root=p;}}} else root=ps[0]; }
     const ys=ps.map(p=>yearOf(p.birthDate)).filter(Boolean);
     return {i,ids,set:new Set(ids),size:ids.length,root,home:hasHome,
-      name:top.length?'Släkten '+(top[1]&&cnt[top[1]]>=cnt[top[0]]/2?top[0]+' & '+top[1]:top[0]):fullName(root),
+      name:treeName(cnt,root),
       span:ys.length?[Math.min(...ys),Math.max(...ys)]:null};
   });
   _treesKey=key; return _trees;

@@ -1,9 +1,9 @@
 /* Släktsagan · demo.js — The Swedish royal houses example, from Gustav Vasa to today (in memory only). */
-import { mapState } from './map.js?v=64';
-import { VIEWS, renderAll } from './router.js?v=64';
-import { ALL, applyView, archiveData, ui } from './state.js?v=64';
-import { Hist, Store } from './store.js?v=64';
-import { $, clone, toast, uid } from './util.js?v=64';
+import { mapState } from './map.js?v=65';
+import { VIEWS, renderAll } from './router.js?v=65';
+import { ALL, applyView, archiveData, ui } from './state.js?v=65';
+import { Hist, Store } from './store.js?v=65';
+import { $, clone, toast, uid } from './util.js?v=65';
 
 /* ============ Demo ============ */
 function demoData(){
@@ -62,6 +62,9 @@ function demoData(){
     pl('pl_kastrup','Kastrup',55.618,12.656,'','Danmark'),
     pl('pl_haga','Haga slott, Solna',59.364,18.034,'Uppland'),
     pl('pl_solna','Solna',59.360,18.000,'Uppland'),
+    pl('pl_mainau','Mainau',47.705,9.195,'Baden','Tyskland','Ö i Bodensjön med storhertigarnas sommarslott.'),
+    pl('pl_potsdam','Neues Palais, Potsdam',52.401,13.015,'Brandenburg','Tyskland'),
+    pl('pl_badenbaden','Baden-Baden',48.761,8.241,'Baden','Tyskland'),
   ];
   const src=(id,title,type,archive,ref,url,notes='')=>({kind:'source',id,title,type,archive,ref,url,notes,createdAt:now});
   const sources=[
@@ -70,6 +73,7 @@ function demoData(){
     src('s_kungl','Sveriges regenter – Kungliga slotten','Webbplats','Kungliga Hovstaterna','','https://www.kungligaslotten.se/regentlangd.html','Regentlängden: regenter, gemåler och barn.'),
     src('s_kungahuset','Monarkins historia – Kungahuset','Webbplats','Kungliga Hovstaterna','','https://www.kungahuset.se/sveriges-monarki/monarkins-historia','Kungaätterna från Vasa till Bernadotte.'),
     src('s_regentlista','Lista över Sveriges regenter','Webbplats','Wikipedia','','https://sv.wikipedia.org/wiki/Lista_%C3%B6ver_Sveriges_regenter','Regeringsår och ätter. Används som översikt, inte som primärkälla.'),
+    src('s_wiki_en','Wikipedia (engelska)','Webbplats','Wikipedia','','https://en.wikipedia.org/','Artiklar om huset Baden. Används som översikt, inte som primärkälla.'),
   ];
   const c=(sid,about,detail)=>({id:uid('c'),sourceId:sid,about,detail});
   const per=(id,given,surname,sex,bd,bp,dd,dp,occ,f,m,sp=[],extra={})=>Object.assign({kind:'person',id,given,surname,sex,birthDate:bd,birthPlace:bp||'',deathDate:dd,deathPlace:dp||'',occupation:occ,fatherId:f||'',motherId:m||'',spouseIds:sp,events:[],citations:[],media:[],notes:'',createdAt:now},extra);
@@ -173,6 +177,14 @@ function demoData(){
       events:[ev('Vigsel','1797-10-31','pl_sthlm','','p_fredrika'),ev('Kröning','1800-04-03','','Krönt i Norrköping'),ev('Övrigt','1809-03-13','pl_sthlm','Avsatt efter förlusten av Finland')],
       notes:'Levde sina sista år i landsflykt under namnet överste Gustafsson.',citations:[c('s_sbl','','Gustav IV Adolf')]}),
     per('p_fredrika','Fredrika','av Baden','K','1781-03-12','pl_karlsruhe','1826-09-25','pl_lausanne','Drottning','','',['p_ga4']),
+    // Vasablodet tillbaka: Gustav IV Adolfs dotter Sofia, via Baden, till drottning Victoria
+    per('p_sofia_vilh','Sofia Vilhelmina','','K','1801-05-21','pl_sthlm','1865-07-06','pl_karlsruhe','Storhertiginna av Baden','p_ga4','p_fredrika',['p_leopold_bd'],{
+      events:[ev('Vigsel','1819-07-25','pl_karlsruhe','','p_leopold_bd')],
+      notes:'Familjen lämnade Sverige när fadern avsattes 1809. Hennes sondotter Victoria gifte sig med Gustaf V – den vägen kom Vasablodet tillbaka till den svenska tronen.',citations:[c('s_wiki_en','','Princess Sophie of Sweden')]}),
+    per('p_leopold_bd','Leopold','av Baden','M','1790-08-29','pl_karlsruhe','1852-04-24','pl_karlsruhe','Storhertig av Baden 1830–1852','','',['p_sofia_vilh'],{citations:[c('s_wiki_en','','Leopold, Grand Duke of Baden')]}),
+    per('p_fredrik1_bd','Fredrik I','av Baden','M','1826-09-09','pl_karlsruhe','1907-09-28','pl_mainau','Storhertig av Baden','p_leopold_bd','p_sofia_vilh',['p_lovisa_pr'],{
+      events:[ev('Vigsel','1856-09-20','pl_potsdam','','p_lovisa_pr')],citations:[c('s_wiki_en','','Frederick I, Grand Duke of Baden')]}),
+    per('p_lovisa_pr','Lovisa','av Preussen','K','1838-12-03','pl_berlin','1923-04-23','pl_badenbaden','Storhertiginna av Baden','','',['p_fredrik1_bd'],{notes:'Dotter till kejsar Vilhelm I.',citations:[c('s_wiki_en','','Princess Louise of Prussia')]}),
     per('p_karl13','Karl XIII','','M','1748-10-07','pl_sthlm','1818-02-05','pl_sthlm','Kung av Sverige 1809–1818, av Norge 1814–1818','p_adolf_fr','p_lovisa_ulr',['p_hedvig_el_ch'],{
       events:[ev('Vigsel','1774-07-07','pl_sthlm','','p_hedvig_el_ch'),ev('Kröning','1809-06-29','pl_sthlm','Krönt i Storkyrkan'),ev('Övrigt','1810-11-05','pl_sthlm','Adopterar Jean Baptiste Bernadotte som son','p_karl14')],
       notes:'Sista kungen av den holstein-gottorpska ätten. Barnen dog unga, så riksdagen valde en tronföljare – till slut den franske marskalken Bernadotte.',citations:[c('s_sbl','','Karl XIII'),c('s_kungahuset','','Holstein-Gottorpska ätten')]}),
@@ -194,7 +206,7 @@ function demoData(){
     per('p_sofia_nassau','Sofia','av Nassau','K','1836-07-09','pl_biebrich','1913-12-30','pl_sthlm','Drottning','','',['p_oscar2'],{notes:'Grundade Sophiahemmet.'}),
     per('p_gustaf5','Gustaf V','','M','1858-06-16','pl_drottningholm','1950-10-29','pl_drottningholm','Kung av Sverige 1907–1950','p_oscar2','p_sofia_nassau',['p_victoria_b'],{
       events:[ev('Vigsel','1881-09-20','pl_karlsruhe','','p_victoria_b'),ev('Övrigt','1907-12-08','pl_sthlm','Tillträder utan kröning – den förste kungen som avstod')],citations:[c('s_kungahuset','','Gustaf V')]}),
-    per('p_victoria_b','Victoria','av Baden','K','1862-08-07','pl_karlsruhe','1930-04-04','pl_rom','Drottning','','',['p_gustaf5'],{notes:'Ättling till Gustav IV Adolf – genom henne kom Vasablodet tillbaka till tronen.'}),
+    per('p_victoria_b','Victoria','av Baden','K','1862-08-07','pl_karlsruhe','1930-04-04','pl_rom','Drottning','p_fredrik1_bd','p_lovisa_pr',['p_gustaf5'],{notes:'Ättling till Gustav IV Adolf – genom henne kom Vasablodet tillbaka till tronen.'}),
     per('p_gustaf6a','Gustaf VI Adolf','','M','1882-11-11','pl_sthlm','1973-09-15','pl_helsingborg','Kung av Sverige 1950–1973','p_gustaf5','p_victoria_b',['p_margareta_c','p_louise'],{
       events:[ev('Vigsel','1905-06-15','pl_windsor','','p_margareta_c'),ev('Vigsel','1923-11-03','','London','p_louise')],notes:'Arkeolog och samlare av kinesisk konst.',citations:[c('s_kungahuset','','Gustaf VI Adolf')]}),
     per('p_margareta_c','Margareta','av Connaught','K','1882-01-15','pl_bagshot','1920-05-01','pl_sthlm','Kronprinsessa','','',['p_gustaf6a'],{notes:'Barnbarn till drottning Victoria av Storbritannien.'}),

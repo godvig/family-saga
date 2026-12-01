@@ -24,7 +24,7 @@ The interface is in Swedish for now, and it understands Swedish sources (househo
 
 ## Live demo
 
-**[Open the example](https://släktsagan.se/#exempel)**: five centuries of Swedish royal houses (Vasa, Palatinate, Hesse, Holstein-Gottorp and Bernadotte), from Gustav Vasa's parents to King Carl XVI Gustaf, with coronations, marriages, adoptions, places and sources. It also shows the less obvious links, such as how Adolf Frederick's claim ran from Charles IX through the margraves of Baden-Durlach. The example lives in memory only and is never saved. [Open an empty archive](https://släktsagan.se/) to start with your own family.
+**[Open the example](https://släktsagan.se/#exempel)**: five centuries of Swedish royal houses (Vasa, Palatinate, Hesse, Holstein-Gottorp and Bernadotte), from Gustav Vasa's parents to King Carl XVI Gustaf, with coronations, marriages, adoptions, places and sources. It also shows the less obvious links, such as how Adolf Frederick's claim ran from Charles IX through the margraves of Baden-Durlach. Gustav IV Adolf's daughter Sophie married into the house of Baden, and her granddaughter Victoria of Baden married Gustaf V, so the Vasa and Bernadotte lines meet in one tree. The example lives in memory only and is never saved. [Open an empty archive](https://släktsagan.se/) to start with your own family.
 
 ## Quick start
 
