@@ -1,18 +1,29 @@
 /* Släktsagan · modal.js — Modals and the add/edit person dialog. */
-import { NAME_TYPES, P, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=67';
-import { personByLabel, personOptions, placeOptions } from './panel.js?v=67';
-import { renderAll, setFocus } from './router.js?v=67';
-import { S, ui } from './state.js?v=67';
-import { Store } from './store.js?v=67';
-import { clone, esc, toast, uid } from './util.js?v=67';
+import { NAME_TYPES, P, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=68';
+import { personByLabel, personOptions, placeOptions } from './panel.js?v=68';
+import { renderAll, setFocus } from './router.js?v=68';
+import { S, ui } from './state.js?v=68';
+import { Store } from './store.js?v=68';
+import { clone, esc, toast, uid } from './util.js?v=68';
 
 /* ============ Modal ============ */
 function modal(html,onMount){
   const ov=document.createElement('div'); ov.className='ov'; ov.innerHTML=`<div class="modal">${html}</div>`;
+  // heading with a close button on top, the content in between (it scrolls on a phone), the buttons below
+  const m=ov.firstElementChild, h3=m.querySelector(':scope>h3:first-child'), foot=m.querySelector(':scope>.foot:last-child');
+  const head=document.createElement('div'), body=document.createElement('div'); head.className='m-head'; body.className='m-body';
+  while(m.firstChild) body.appendChild(m.firstChild);
+  if(h3) head.appendChild(h3);
+  head.insertAdjacentHTML('beforeend','<button type="button" class="iconbtn m-x" title="Stäng" aria-label="Stäng"><svg width="18" height="18" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>');
+  m.append(head,body); if(foot) m.appendChild(foot);
   document.body.appendChild(ov);
-  const close=()=>{ov.remove();document.removeEventListener('keydown',kd);};
+  // the keyboard and the browser's address bar take height from the visible area: keep the dialog inside it
+  const vv=window.visualViewport, fit=()=>{ if(vv&&matchMedia('(max-width:700px),(max-height:500px)').matches){ov.style.top=vv.offsetTop+'px'; ov.style.height=vv.height+'px';} };
+  if(vv){ vv.addEventListener('resize',fit); vv.addEventListener('scroll',fit); fit(); }
+  const close=()=>{ov.remove();document.removeEventListener('keydown',kd); if(vv){vv.removeEventListener('resize',fit); vv.removeEventListener('scroll',fit);}};
   const kd=e=>{if(e.key==='Escape') close();};
   document.addEventListener('keydown',kd);
+  head.querySelector('.m-x').onclick=()=>{ const x=ov.querySelector('.foot [data-x]'); if(x) x.click(); else close(); };
   ov.addEventListener('mousedown',e=>{if(e.target===ov) close();});
   onMount&&onMount(ov,close); return close;
 }

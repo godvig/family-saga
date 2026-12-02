@@ -1,7 +1,7 @@
 /* Släktsagan · pwa.js — Installing as an app. */
-import { modal } from './modal.js?v=67';
-import { renderAll } from './router.js?v=67';
-import { toast } from './util.js?v=67';
+import { modal } from './modal.js?v=68';
+import { renderAll } from './router.js?v=68';
+import { toast } from './util.js?v=68';
 
 /* ============ Install as an app (PWA) ============ */
 const PWA={prompt:null,

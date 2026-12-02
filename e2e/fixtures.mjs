@@ -79,5 +79,11 @@ export async function importExample(page) {
   await expect.poll(() => page.evaluate(() => Object.keys(app.ALL.persons).length)).toBe(10);
   await page.evaluate(() => document.querySelectorAll('.ov').forEach((o) => o.remove()));
 }
+/** "Skriv ut / spara trädet" under Läs in & spara: back to the tree as it was set, with the print dialog open. */
+export async function printTree(page) {
+  await page.evaluate(() => { location.hash = 'import'; });
+  await page.click('#treePrint');
+  await expect(page.locator('.ov .modal h3')).toHaveText('Skriv ut eller spara');
+}
 /** A small synthetic JPEG drawn in the page. */
 export const jpeg = (page) => page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; const x = c.getContext('2d'); x.fillStyle = '#c96'; x.fillRect(0, 0, 300, 400); x.fillStyle = '#734'; x.beginPath(); x.arc(150, 150, 70, 0, 7); x.fill(); return c.toDataURL('image/jpeg', 0.8); });

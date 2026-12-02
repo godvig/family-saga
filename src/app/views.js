@@ -1,13 +1,13 @@
 /* Släktsagan · views.js — Views that hide branches. */
-import { P, fullName, homeIn, personLabel } from './domain.js?v=67';
-import { mapState } from './map.js?v=67';
-import { confirmBox, modal } from './modal.js?v=67';
-import { personByLabel } from './panel.js?v=67';
-import { renderAll } from './router.js?v=67';
-import { Share, shareTreeModal } from './share.js?v=67';
-import { ALL, HIDDEN, activeView, applyView, ui, viewCounts, withAll } from './state.js?v=67';
-import { Store } from './store.js?v=67';
-import { $, clone, computeHidden, esc, genitive, slugify, toast, uid } from './util.js?v=67';
+import { P, fullName, homeIn, personLabel } from './domain.js?v=68';
+import { mapState } from './map.js?v=68';
+import { confirmBox, modal } from './modal.js?v=68';
+import { personByLabel } from './panel.js?v=68';
+import { renderAll } from './router.js?v=68';
+import { Share, shareTreeModal } from './share.js?v=68';
+import { ALL, HIDDEN, activeView, applyView, ui, viewCounts, withAll } from './state.js?v=68';
+import { Store } from './store.js?v=68';
+import { $, clone, computeHidden, esc, genitive, slugify, toast, uid } from './util.js?v=68';
 
 /* ============ Views (dölj/visa) & sharing ============ */
 const ARTIFACT_URL='https://claude.ai/artifact/JvGs2s1WF8hstNwPqi7SW1';

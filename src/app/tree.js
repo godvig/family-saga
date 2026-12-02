@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=67';
-import { pickImageFor } from './media.js?v=67';
-import { openPersonModal } from './modal.js?v=67';
-import { openCount } from './panel.js?v=67';
-import { printChart } from './print.js?v=67';
-import { relChainSheet, relation } from './relationship.js?v=67';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=67';
-import { linkModal, treeOf, trees } from './start.js?v=67';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=67';
-import { Store } from './store.js?v=67';
-import { themeName } from './theme.js?v=67';
-import { $, esc, toast } from './util.js?v=67';
-import { hideModal } from './views.js?v=67';
-import { Share } from './share.js?v=67';
+import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=68';
+import { pickImageFor } from './media.js?v=68';
+import { openPersonModal } from './modal.js?v=68';
+import { openCount } from './panel.js?v=68';
+import { printChart } from './print.js?v=68';
+import { relChainSheet, relation } from './relationship.js?v=68';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=68';
+import { treeOf, trees } from './start.js?v=68';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=68';
+import { Store } from './store.js?v=68';
+import { themeName } from './theme.js?v=68';
+import { $, esc, toast } from './util.js?v=68';
+import { hideModal } from './views.js?v=68';
+import { Share } from './share.js?v=68';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
@@ -387,6 +387,35 @@ function famShow(){
 }
 function famToggle(fk){ if(ui.relHL) return; ui.famHL=ui.famHL&&ui.famHL.fk===fk?null:{fk,focus:ui.focus}; famShow(); }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&ui.famHL&&!document.querySelector('.ov')){ui.famHL=null; famShow();} });
+/* The tree's own buttons. The settings sit behind "Visa": a sheet from below on a narrow screen,
+   one sideways-scrolling row on a low one (a phone lying down), an ordinary row on a wide one. */
+const svgI=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON={
+  opts:svgI('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>').replace(/22/g,'18'),
+  fit:svgI('<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>'),
+  sel:svgI('<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>'),
+  lock:svgI('<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"/>'),
+  locked:svgI('<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/>'),
+  add:svgI('<path d="M12 5v14M5 12h14"/>').replace('stroke-width="1.9"','stroke-width="2.4"'),
+};
+function treeOpts(open,refocus){
+  const tt=document.querySelector('.tt-tree'), b=$('#tOpts'); if(!tt||!b) return;
+  const had=tt.contains(document.activeElement);
+  tt.classList.toggle('open',open); b.setAttribute('aria-expanded',open); $('#tScrim').classList.toggle('on',open);
+  const box=$('#tOptsBox'); box.style.transform='';
+  if(open){ if(matchMedia(SHEET_MQ).matches) $('#tOptsClose').focus(); }
+  else if(refocus||had) b.focus();
+}
+const SHEET_MQ='(max-width:700px) and (min-height:501px)';
+/* The sheet goes down with a swipe on its top edge, as the person sheet does. */
+function bindOptsSwipe(){
+  const hd=document.querySelector('.tt-head'), box=$('#tOptsBox'); let y0=null;
+  hd.onpointerdown=e=>{ if(e.target.closest('button')||!matchMedia(SHEET_MQ).matches) return; y0=e.clientY; hd.setPointerCapture(e.pointerId); box.style.transition='none'; };
+  hd.onpointermove=e=>{ if(y0!=null) box.style.transform=`translateY(${Math.max(0,e.clientY-y0)}px)`; };
+  hd.onpointerup=hd.onpointercancel=e=>{ if(y0==null) return; const dy=e.clientY-y0; y0=null; box.style.transition=''; box.style.transform=''; if(dy>50) treeOpts(false); };
+}
+window.addEventListener('keydown',e=>{ const tt=document.querySelector('.tt-tree.open');
+  if(e.key==='Escape'&&tt&&!document.querySelector('.ov')){ e.stopImmediatePropagation(); treeOpts(false,true); } },true);
 function renderTree(fresh){
   const v=$('#view');
   if(!Object.keys(S.persons).length){v.innerHTML=emptyState();ui.treeKey=null;return;}
@@ -395,20 +424,27 @@ function renderTree(fresh){
     v.innerHTML=`<div id="treeWrap"><svg id="treeSvg"><defs><clipPath id="avclip"><rect x="12" y="10" width="60" height="80" rx="6"/></clipPath></defs><g class="vp"></g></svg>
       <div class="tree-tools tt-tree">
         <span class="fname" id="tfName"></span>
-        <button class="btn sm mob-only" id="tOpts" aria-expanded="false">Visa ▾</button>
         <span id="tTrees" class="ctl"></span>
-        <span class="ctl">Anor <select id="tAnc">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===ui.ancGen?'selected':''}>${n}</option>`).join('')}</select></span>
-        <span class="ctl">Ättlingar <select id="tDesc">${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===ui.descGen?'selected':''}>${n}</option>`).join('')}</select></span>
-        <span class="ctl" title="Hur långt ut åt sidan trädet ska visa släktingar">Sidogrenar <select id="tKin">${KIN_LEVELS.map((t,n)=>`<option value="${n}" ${n===ui.kinDeg?'selected':''}>${t}</option>`).join('')}</select></span>
-        <label class="ctl chk" title="Visa makar och sambor, och deras barn"><input type="checkbox" id="tSp" ${ui.showPartners!==false?'checked':''}> Partner</label>
-        <span class="ctl" title="Stora kort visar mest. Kompakta kort är smala och stående och får plats med fler personer. Auto väljer stora kort, och kompakta när trädet har fler än 40 personer.">Kort <select id="tSize">${[['auto','Auto'],['big','Stora'],['compact','Kompakta']].map(([v,t])=>`<option value="${v}" ${v===(ui.cardSize||'auto')?'selected':''}>${t}</option>`).join('')}</select></span>
-        <button class="btn sm" id="tLock"></button>
-        <button class="btn sm" id="tMe" title="Zooma in på dig">★ Jag</button>
-        <button class="btn sm" id="tSel" title="Zooma in på den markerade personen">⌖ Markerad</button>
-        <button class="btn sm" id="tFit" title="Visa hela trädet">Visa hela</button>
-        <button class="btn sm" id="tPrint">⎙ Skriv ut / spara</button>
-        ${Store.canEdit?'<button class="btn sm primary" onclick="openPersonModal()">+ Person</button>':''}
-        <span id="tView"></span>
+        <button class="btn sm" id="tMe" title="Gå till dig i trädet" style="display:none">★ Jag</button>
+        <button class="btn sm tt-toggle" id="tOpts" aria-expanded="false" aria-controls="tOptsBox">${ICON.opts}<span>Visa</span></button>
+        <div class="tt-opts" id="tOptsBox" role="group" aria-labelledby="tOptsTitle">
+          <div class="tt-head"><span class="tt-grip" aria-hidden="true"></span><b id="tOptsTitle">Visa i trädet</b><button class="btn sm" id="tOptsClose">Stäng</button></div>
+          <div class="tt-body">
+            <span class="ctl">Anor <select id="tAnc">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===ui.ancGen?'selected':''}>${n}</option>`).join('')}</select></span>
+            <span class="ctl">Ättlingar <select id="tDesc">${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===ui.descGen?'selected':''}>${n}</option>`).join('')}</select></span>
+            <span class="ctl" title="Hur långt ut åt sidan trädet ska visa släktingar">Sidogrenar <select id="tKin">${KIN_LEVELS.map((t,n)=>`<option value="${n}" ${n===ui.kinDeg?'selected':''}>${t}</option>`).join('')}</select></span>
+            <label class="ctl chk" title="Visa makar och sambor, och deras barn"><input type="checkbox" id="tSp" ${ui.showPartners!==false?'checked':''}> Partner</label>
+            <span class="ctl" title="Stora kort visar mest. Kompakta kort är smala och stående och får plats med fler personer. Auto väljer stora kort, och kompakta när trädet har fler än 40 personer.">Kort <select id="tSize">${[['auto','Auto'],['big','Stora'],['compact','Kompakta']].map(([v,t])=>`<option value="${v}" ${v===(ui.cardSize||'auto')?'selected':''}>${t}</option>`).join('')}</select></span>
+            <span id="tView"></span>
+          </div>
+        </div>
+      </div>
+      <div class="tt-scrim" id="tScrim"></div>
+      <div class="tree-acts" role="group" aria-label="Flytta i trädet">
+        <button class="tact" id="tFit" title="Visa hela trädet" aria-label="Visa hela trädet">${ICON.fit}</button>
+        <button class="tact" id="tSel" title="Gå till den markerade personen" aria-label="Gå till den markerade personen">${ICON.sel}</button>
+        <button class="tact" id="tLock"></button>
+        ${Store.canEdit?`<button class="tact add" id="tAdd" title="Lägg till en person" aria-label="Lägg till en person">${ICON.add}</button>`:''}
       </div></div>`;
     $('#tAnc').onchange=e=>{ui.ancGen=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tDesc').onchange=e=>{ui.descGen=+e.target.value;ui.treeKey=null;renderTree();};
@@ -416,12 +452,18 @@ function renderTree(fresh){
     $('#tFit').onclick=()=>{ui.treeKey=null; ui.treeFitAll=true; renderTree();};
     $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
     $('#tSize').onchange=e=>{ui.cardSize=e.target.value; try{localStorage.setItem('sa-cards',e.target.value);}catch(err){} ui.treeKey=null;renderTree();};
-    $('#tMe').onclick=()=>{const h=homePerson(); if(!h){toast('Välj vem du är under Inställningar eller med ”Det här är jag” på ditt personkort.',5000);return;} treeGoTo(h.id);};
+    // "★ Jag" builds the tree around you, gliding as a click on your card does; a locked tree only moves the camera
+    $('#tMe').onclick=()=>{const h=homePerson(); if(!h) return; if(ui.treeLock){treeGoTo(h.id); return;}
+      const pos=ui.treePos&&ui.treePos.get(h.id); if(pos){const t=d3.zoomTransform($('#treeSvg')); ui.treeAnchor={x:t.applyX(pos.x),y:t.applyY(pos.y),k:t.k};}
+      setFocus(h.id); ui.treeKey=null; select('person',h.id);};
     $('#tSel').onclick=()=>{const id=ui.sel&&ui.sel.type==='person'?ui.sel.id:ui.focus; treeGoTo(id);};
     $('#tfName').onclick=()=>treeGoTo(ui.focus);
-    $('#tOpts').onclick=e=>{const tt=e.target.closest('.tree-tools'); const o=tt.classList.toggle('open'); e.target.setAttribute('aria-expanded',o); e.target.textContent=o?'Stäng ▴':'Visa ▾';};
+    $('#tOpts').onclick=()=>treeOpts(!$('.tt-tree').classList.contains('open'));
+    $('#tOptsClose').onclick=()=>treeOpts(false,true);
+    $('#tScrim').onclick=()=>treeOpts(false);
+    bindOptsSwipe();
     $('#tLock').onclick=()=>{ui.treeLock=!ui.treeLock; toast(ui.treeLock?'Trädet är låst. Klicka på vem du vill och läs – trädet står kvar.':'Trädet är upplåst. Ett klick på en person bygger om trädet kring den personen.',4500); renderTree();};
-    $('#tPrint').onclick=()=>printChart($('#treeSvg'),'Släktträd för '+fullName(P(ui.focus)),'slaktsagan-tree',{book:true});
+    {const ad=$('#tAdd'); if(ad) ad.onclick=()=>openPersonModal();}
     const svg=d3.select('#treeSvg');
     treeZoom=d3.zoom().scaleExtent([.04,2.5]).on('zoom',e=>svg.select('g.vp').attr('transform',e.transform));
     svg.call(treeZoom).on('dblclick.zoom',null);
@@ -431,12 +473,14 @@ function renderTree(fresh){
   $('#tfName').textContent=fullName(F);
   // the settings can change from elsewhere (a locked tree growing, the kinship path), so the controls follow ui
   {const set=(sel,v)=>{const el=$(sel); if(el&&el.value!==String(v)) el.value=String(v);}; set('#tAnc',ui.ancGen); set('#tDesc',ui.descGen); set('#tKin',ui.kinDeg); const sp=$('#tSp'); if(sp) sp.checked=ui.showPartners!==false;}
-  {const lb=$('#tLock'); lb.textContent=ui.treeLock?'🔒 Låst':'🔓 Lås trädet'; lb.classList.toggle('primary',!!ui.treeLock); lb.title=ui.treeLock?'Trädet står kvar när du klickar på en person. Klicka för att låsa upp.':'Lås trädet så att det står kvar när du klickar på andra personer';
-   $('#treeWrap').classList.toggle('locked',!!ui.treeLock);}
+  {const lb=$('#tLock'), on=!!ui.treeLock; lb.innerHTML=on?ICON.locked:ICON.lock; lb.classList.toggle('on',on); lb.setAttribute('aria-pressed',on);
+   lb.title=on?'Trädet är låst och står kvar när du klickar på en person. Klicka för att låsa upp.':'Lås trädet så att det står kvar när du klickar på andra personer';
+   lb.setAttribute('aria-label',on?'Lås upp trädet':'Lås trädet');
+   $('#treeWrap').classList.toggle('locked',on);}
+  {const h=homePerson(); $('#tMe').style.display=h&&h.id!==F.id?'':'none';}
   {const ts=trees(), cur=treeOf(F.id); const opts=ts.filter(t=>t.size>1||t===cur);
-   $('#tTrees').innerHTML=ts.length>1?`<select id="tTreeSel" title="Byt släktträd">${opts.map(t=>`<option value="${t.root.id}" ${t===cur?'selected':''}>${esc(t.name)} (${t.size})</option>`).join('')}</select>${Store.canEdit?'<button class="btn sm" id="tLink">🔗 Koppla ihop</button>':''}`:'';
-   const sel=$('#tTreeSel'); if(sel) sel.onchange=()=>{setFocus(sel.value); ui.treeKey=null; renderAll(true);};
-   const lk=$('#tLink'); if(lk) lk.onclick=()=>linkModal(ui.focus);}
+   $('#tTrees').innerHTML=ts.length>1?`<select id="tTreeSel" title="Byt släktträd" aria-label="Släktträd">${opts.map(t=>`<option value="${t.root.id}" ${t===cur?'selected':''}>${esc(t.name)} (${t.size})</option>`).join('')}</select>`:'';
+   const sel=$('#tTreeSel'); if(sel) sel.onchange=()=>{setFocus(sel.value); ui.treeKey=null; renderAll(true);};}
   const av0=activeView(); $('#tView').innerHTML=av0?`<span class="vchip">Vy: <b>${esc(av0.name)}</b> · ${HIDDEN.size} dolda <button class="btn sm ghost" onclick="setActiveView(null)">Visa alla</button></span>`:'';
   const svg=d3.select('#treeSvg'), g=svg.select('g.vp');
   const showSp=ui.showPartners!==false;
@@ -625,7 +669,9 @@ function renderTree(fresh){
   }
   if(ui.treeKey!==key){
     ui.treeKey=key;
-    const W=$('#treeSvg').clientWidth,H=$('#treeSvg').clientHeight;
+    // the buttons in the lower right corner take a strip on the right, so a fitted tree keeps clear of them
+    const acts=document.querySelector('.tree-acts'), RM=acts?acts.offsetWidth+14:0;
+    const W=$('#treeSvg').clientWidth-RM,H=$('#treeSvg').clientHeight;
     const fitN=HL?nodes.filter(n=>n.data.p&&HL.ids.has(n.data.p.id)):nodes;
     const xs=fitN.map(n=>n.x),ys=fitN.map(n=>n.y);
     const x0=Math.min(...xs)-CW/2-30,x1=Math.max(...xs)+CW/2+30,y0=Math.min(...ys)-CH/2-40,y1=Math.max(...ys)+CH/2+30;
@@ -644,6 +690,8 @@ function renderTree(fresh){
   ui.treeCenter=null;
   if(!HL) famShow();
   if(ui.treeZoomTo){const id=ui.treeZoomTo; ui.treeZoomTo=null; setTimeout(()=>treeGoTo(id),fresh?0:470);}
+  // "Skriv ut / spara trädet" under Läs in & spara: the tree just drawn, with its settings, is the one printed
+  if(ui.printTree){ui.printTree=false; printChart($('#treeSvg'),'Släktträd för '+fullName(F),'slaktsagan-tree',{book:true});}
 }
 
 export { growLockedTree, reachInLockedTree, KIN_LEVELS, CW, CH, PX, PY, PW, PH, MAXC, CG, SEP, CARD_FORMATS, cardFormat, cardDims, drawUprightCard, setCardSize, treeLayout, treeZoom, treeGoTo, renderTree };
