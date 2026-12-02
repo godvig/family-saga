@@ -1,9 +1,9 @@
 /* Släktsagan · backup.js — Backup reminders and the unpublished-changes warning. */
-import { doExport } from './importexport.js?v=66';
-import { Share } from './share.js?v=66';
-import { ALL } from './state.js?v=66';
-import { Store } from './store.js?v=66';
-import { fmtDate, toast } from './util.js?v=66';
+import { doExport } from './importexport.js?v=67';
+import { Share } from './share.js?v=67';
+import { ALL } from './state.js?v=67';
+import { Store } from './store.js?v=67';
+import { fmtDate, toast } from './util.js?v=67';
 
 /* ============ Backups ============
    A local archive lives only in this browser. Remember when a backup file was last saved,

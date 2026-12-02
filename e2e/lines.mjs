@@ -1,5 +1,5 @@
-/** Tree geometry for the layout tests: small cards, unless a test lays the tree out with other cards (L.dims). */
-export const CW = 156, CH = 74, CG = 14, ROW = CH + 56;
+/** Tree geometry for the layout tests: big cards, unless a test lays the tree out with other cards (L.dims). */
+export const CW = 224, CH = 100, CG = 14, ROW = CH + 56;
 const dims = (L) => { const d = L.dims || { CW, CH, CG }; return { ...d, ROW: d.CH + 56 }; };
 
 /** The tree's cards and lines as plain data (runs in the page, where `app` is). */
@@ -18,12 +18,12 @@ export function layoutData(focus, partners) {
 }
 
 /** Lay out the tree around one person in the page and return its cards and lines, plain data. */
-export function layoutIn(page, persons, focus, { anc = 1, kin = 0, desc = 1, partners = true, cards = 'small' } = {}) {
+export function layoutIn(page, persons, focus, { anc = 1, kin = 0, desc = 1, partners = true, cards = 'big' } = {}) {
   return page.evaluate(async ([persons, focus, anc, kin, desc, partners, cards, fn]) => {
     if (persons) await app.Store.putMany(persons);
     Object.assign(app.ui, { ancGen: anc, kinDeg: kin, descGen: desc, showPartners: partners, cardSize: cards });
     app.setFocus(focus); location.hash = 'trad'; app.renderAll(true);
-    app.setCardSize(cards === 'small' ? true : cards);
+    if (cards !== 'auto') app.setCardSize(cards); // with Auto the tree has picked the format
     return (0, eval)('(' + fn + ')')(focus, partners);
   }, [persons, focus, anc, kin, desc, partners, cards, layoutData.toString()]);
 }

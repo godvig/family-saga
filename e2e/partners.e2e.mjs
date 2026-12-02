@@ -1,6 +1,6 @@
 import { test, expect, fresh } from './fixtures.mjs';
 import { family, partnerFamily } from './family.mjs';
-import { CW, CG, closeVerticals, crossings, jogs, layoutIn } from './lines.mjs';
+import { CW, CH, CG, ROW, closeVerticals, crossings, jogs, layoutIn } from './lines.mjs';
 
 /* Classic tree with several partners (synthetic people only, see partnerFamily). */
 const fam = partnerFamily();
@@ -57,7 +57,7 @@ test('a lone child hangs from its parents\' dot without a short jog; partners st
   // drawn as one vertical stroke
   await page.evaluate(() => { app.ui.treeKey = null; app.renderAll(true); });
   const d = await page.locator('#treeSvg path.link').evaluateAll((ps) => ps.map((p) => p.getAttribute('d')));
-  expect(d).toContain(`M0,${-130 + 0}V${-74 / 2}`);
+  expect(d).toContain(`M0,${-ROW}V${-CH / 2}`);
 });
 
 test('brothers and sisters still hang from one line across, centred under their parents', async ({ page }) => {

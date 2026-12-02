@@ -1,13 +1,13 @@
 /* Släktsagan · importexport.js — Excel/CSV and GEDCOM import, export (GEDCOM, CSV, JSON backup). */
-import { Backup } from './backup.js?v=66';
-import { exitDemo } from './demo.js?v=66';
-import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=66';
-import { confirmBox, modal } from './modal.js?v=66';
-import { E } from './panel.js?v=66';
-import { renderAll, setFocus } from './router.js?v=66';
-import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=66';
-import { Hist, Store } from './store.js?v=66';
-import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=66';
+import { Backup } from './backup.js?v=67';
+import { exitDemo } from './demo.js?v=67';
+import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=67';
+import { confirmBox, modal } from './modal.js?v=67';
+import { E } from './panel.js?v=67';
+import { renderAll, setFocus } from './router.js?v=67';
+import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=67';
+import { Hist, Store } from './store.js?v=67';
+import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=67';
 
 /* ============ IMPORT / EXPORT ============ */
 const FIELDS=[

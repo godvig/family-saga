@@ -7,11 +7,11 @@ async function layout(page, { anc = 3, kin = 3, desc = 1, partners = false } = {
   await fresh(page);
   return page.evaluate(async ([fam, anc, kin, desc, partners]) => {
     await app.Store.putMany(fam.persons);
-    Object.assign(app.ui, { ancGen: anc, kinDeg: kin, descGen: desc, showPartners: partners, cardSize: 'small' });
+    Object.assign(app.ui, { ancGen: anc, kinDeg: kin, descGen: desc, showPartners: partners, cardSize: 'big' });
     app.setFocus(fam.me); location.hash = 'trad'; app.renderAll(true);
-    app.setCardSize(true);
+    app.setCardSize('big');
     const L = app.treeLayout(app.P(fam.me), partners);
-    return { cw: 156, nodes: L.nodes.filter((n) => n.data.p).map((n) => ({ id: n.data.p.id, name: n.data.p.given, x: n.x, y: n.y, more: n.data.more || 0 })) };
+    return { cw: 224, nodes: L.nodes.filter((n) => n.data.p).map((n) => ({ id: n.data.p.id, name: n.data.p.given, x: n.x, y: n.y, more: n.data.more || 0 })) };
   }, [fam, anc, kin, desc, partners]);
 }
 const at = (L, p) => L.nodes.find((n) => n.id === p.id);
