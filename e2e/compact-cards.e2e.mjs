@@ -1,8 +1,8 @@
-import { test, expect, fresh, importExample } from './fixtures.mjs';
-import { partnerFamily, wideFamily } from './family.mjs';
+import { test, expect, example, fresh, importExample } from './fixtures.mjs';
+import { family, partnerFamily, wideFamily } from './family.mjs';
 import { closeVerticals, crossings, jogs, layoutIn, longCouples, overlaps, underLines } from './lines.mjs';
 
-/* The fourth card format, Kompakta: upright, narrow cards (synthetic people only). Desktop and phone. */
+/* The card choice (Auto, Stora, Kompakta) and the compact format: upright, narrow cards. Synthetic people and the royal example. Desktop and phone. */
 const bg = (page) => page.locator('#treeSvg g.card rect.bg').first();
 const size = async (page) => { const r = bg(page); return [+(await r.getAttribute('width')), +(await r.getAttribute('height'))]; };
 async function choose(page, value) {
@@ -10,18 +10,21 @@ async function choose(page, value) {
   await page.selectOption('#tSize', value);
 }
 
-test('the card choice has four formats, keeps the old measures and is remembered', async ({ page }) => {
+test('the card choice has three formats, keeps the measures and is remembered', async ({ page }) => {
   await importExample(page);
   await page.evaluate(() => { location.hash = 'trad'; });
   await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
-  expect(await page.locator('#tSize option').evaluateAll((os) => os.map((o) => o.textContent))).toEqual(['Auto', 'Stora', 'Små', 'Kompakta']);
+  expect(await page.locator('#tSize option').evaluateAll((os) => os.map((o) => [o.value, o.textContent]))).toEqual([['auto', 'Auto'], ['big', 'Stora'], ['compact', 'Kompakta']]);
+  const title = await page.locator('#tSize').locator('..').getAttribute('title');
+  for (const w of ['Stora', 'Kompakta', 'Auto', 'fler än 40']) expect(title).toContain(w);
+  expect(title).not.toContain('Små');
   // Auto: ten people are few, so big cards, as before
   expect(await size(page)).toEqual([224, 100]);
-  await choose(page, 'big'); expect(await size(page)).toEqual([224, 100]);
-  await choose(page, 'small'); expect(await size(page)).toEqual([156, 74]);
   await choose(page, 'compact');
   await expect.poll(() => size(page)).toEqual([104, 124]);
   await expect(page.locator('#treeSvg')).toHaveClass(/compact/);
+  await choose(page, 'big'); await expect.poll(() => size(page)).toEqual([224, 100]);
+  await choose(page, 'compact'); await expect.poll(() => size(page)).toEqual([104, 124]);
   // remembered in this browser
   await page.reload();
   await page.evaluate(() => { location.hash = 'trad'; });
@@ -29,6 +32,107 @@ test('the card choice has four formats, keeps the old measures and is remembered
   await expect(page.locator('#tSize')).toHaveValue('compact');
   expect(await size(page)).toEqual([104, 124]);
   expect(await page.evaluate(() => localStorage.getItem('sa-cards'))).toBe('compact');
+});
+
+test('small cards saved by an older version become compact, in the list and in the tree', async ({ page }) => {
+  await importExample(page);
+  await page.evaluate(() => localStorage.setItem('sa-cards', 'small'));
+  await page.reload();
+  expect(await page.evaluate(() => [app.ui.cardSize, localStorage.getItem('sa-cards')])).toEqual(['compact', 'compact']);
+  await page.evaluate(() => { location.hash = 'trad'; });
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  await expect(page.locator('#tSize')).toHaveValue('compact');
+  expect(await size(page)).toEqual([104, 124]);
+  await expect(page.locator('#treeSvg')).toHaveClass(/compact/);
+  await expect(page.locator('#treeSvg')).not.toHaveClass(/small/);
+});
+
+/** Draw the tree around a person with Auto and return the format, the number of cards and the card size. */
+const autoTree = (page, focus, o) => page.evaluate(async ([focus, o]) => {
+  Object.assign(app.ui, { ...o, cardSize: 'auto', treeKey: null }); app.setFocus(focus); location.hash = 'trad'; app.renderAll(true);
+  const svg = document.querySelector('#treeSvg'), bg = svg.querySelector('g.card rect.bg');
+  return { format: app.cardFormat(), n: svg.querySelectorAll('g.card').length, size: [+bg.getAttribute('width'), +bg.getAttribute('height')], compact: svg.classList.contains('compact') };
+}, [focus, o]);
+
+test('Auto: big cards up to 40 people, compact cards above that (synthetic family and the royal example)', async ({ page }) => {
+  await fresh(page);
+  const f = family();
+  await page.evaluate(async ([ps, me]) => { await app.Store.putMany(ps); app.setFocus(me); location.hash = 'trad'; }, [f.persons, f.me]);
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  let t = await autoTree(page, f.me, { ancGen: 2, kinDeg: 1, descGen: 1, showPartners: false });
+  expect(t.n).toBeLessThanOrEqual(40); expect(t).toMatchObject({ format: 'big', size: [224, 100], compact: false });
+  t = await autoTree(page, f.me, { ancGen: 3, kinDeg: 3, descGen: 1, showPartners: true });
+  expect(t.n).toBeGreaterThan(40); expect(t).toMatchObject({ format: 'compact', size: [104, 124], compact: true });
+  await example(page);
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  t = await autoTree(page, 'p_gustav1', { ancGen: 2, kinDeg: 2, descGen: 3, showPartners: false });
+  expect(t.n).toBeLessThanOrEqual(40); expect(t).toMatchObject({ format: 'big', size: [224, 100] });
+  t = await autoTree(page, 'p_gustav1', { ancGen: 10, kinDeg: 10, descGen: 10, showPartners: true });
+  expect(t.n).toBeGreaterThan(40); expect(t).toMatchObject({ format: 'compact', size: [104, 124] });
+});
+
+test('Auto in a tree of more than 40: the first view is drawn once, compact, and does not jump', async ({ page }) => {
+  await fresh(page);
+  const f = family();
+  await page.evaluate(async ([ps, me]) => { await app.Store.putMany(ps); localStorage.setItem('sa-focus', me); localStorage.setItem('sa-partners', '1'); await app.Store.saveNow(); }, [f.persons, f.me]);
+  await page.evaluate(() => { location.hash = 'personer'; });
+  await page.addInitScript(() => {
+    const log = window.__cards = [], moves = window.__moves = [];
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.matches('g.card')) log.push(document.querySelector('#treeSvg').getAttribute('class') || ''); })
+      .observe(document, { childList: true, subtree: true });
+    const tick = () => { const v = document.querySelector('#treeSvg g.vp')?.getAttribute('transform'); if (v && moves.at(-1) !== v) moves.push(v); requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => app.Store.loaded)).toBe(true);
+  await page.evaluate(() => { window.__cards.length = 0; Object.assign(app.ui, { ancGen: 3, kinDeg: 3, descGen: 1 }); location.hash = 'trad'; });
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(() => ({ n: document.querySelectorAll('#treeSvg g.card').length, cards: window.__cards, moves: window.__moves }));
+  expect(r.n).toBeGreaterThan(40);
+  expect(r.cards.length).toBe(r.n); // every card drawn once
+  for (const c of r.cards) expect(c).toContain('compact'); // and never as big cards first
+  expect(r.moves.length).toBe(1); // the view is set once and stays
+});
+
+test('compact cards via Auto in the royal example: no overlaps, no card under a line, only the three known crossings', async ({ page }) => {
+  await example(page);
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  const known = ['p_ga2', 'p_maria_elisabet', 'p_karl_filip'].map((c) => JSON.stringify(['p_katarina_k', c]));
+  const ids = await page.evaluate(() => Object.keys(app.ALL.persons));
+  let compact = 0;
+  for (const id of ids) {
+    const L = await layoutIn(page, null, id, { anc: 10, desc: 10, kin: 10, partners: true, cards: 'auto' });
+    if (L.dims.format !== 'compact') continue;
+    compact++;
+    expect(overlaps(L), id).toEqual([]); expect(underLines(L), id).toEqual([]);
+    for (const c of crossings(L)) expect(known, id).toContain(c);
+  }
+  expect(compact).toBeGreaterThan(10);
+  // Gustav Vasa's tree: compact, and narrower than it was with small cards (3667 px)
+  const L = await layoutIn(page, null, 'p_gustav1', { anc: 10, desc: 10, kin: 10, partners: true, cards: 'auto' });
+  expect(L.dims.format).toBe('compact');
+  const xs = L.nodes.map((n) => n.x);
+  expect(Math.round(Math.max(...xs) - Math.min(...xs) + L.dims.CW)).toBeLessThan(3667);
+});
+
+test('Auto in a big tree: the tree prints as a PDF and becomes a family book', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'printing is the same code on a phone; the desktop run covers it');
+  await example(page);
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  const t = await autoTree(page, 'p_gustav1', { ancGen: 10, kinDeg: 10, descGen: 10, showPartners: true });
+  expect(t.format).toBe('compact');
+  await page.click('#tPrint');
+  const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('.ov [data-k="pdf4"]')]);
+  expect((await import('node:fs')).readFileSync(await pdf.path(), 'latin1').startsWith('%PDF')).toBe(true);
+  const n = await page.evaluate(() => app.bookPeople().length);
+  expect(n).toBeGreaterThan(40);
+  await page.click('#tPrint');
+  await page.click('[data-book]');
+  await expect(page.locator('.ov .modal')).toContainText(`${n} personer`);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('.ov [data-ok]')]);
+  const book = (await import('node:fs')).readFileSync(await dl.path(), 'latin1');
+  expect(book.startsWith('%PDF')).toBe(true);
+  expect((book.match(/\/Type \/Page[^s]/g) || []).length).toBeGreaterThan(5);
 });
 
 test('compact cards: the test family\'s names are not cut, given names and surname on a line each', async ({ page }) => {

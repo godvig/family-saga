@@ -515,12 +515,7 @@ body.simple .morebtn{display:none}
 .cropbox img{user-select:none;pointer-events:none}
 .cropside{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:180px;flex:1}
 
-/* ---- Tree: small cards, partner toggle, clickable name ---- */
-#treeSvg.small .card .nm{font-size:11px}
-#treeSvg.small .card .yr{font-size:10px}
-#treeSvg.small .card .pl{font-size:9.5px}
-#treeSvg.small .ph-slot .ini{font-size:15px}
-#treeSvg.small .gen-label{font-size:11px}
+/* ---- Tree: compact cards, partner toggle, clickable name ---- */
 #treeSvg.compact .card .yr{font-size:10px}
 #treeSvg.compact .ph-slot .ini{font-size:16px}
 #treeSvg.compact .gen-label{font-size:11px}

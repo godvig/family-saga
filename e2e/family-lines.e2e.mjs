@@ -82,7 +82,7 @@ test('children with the partner furthest out hang from a dot on the bracket', as
 
 test('a click on a family\'s lines lights up that family, and a second click puts it out', async ({ page, isMobile }) => {
   await fresh(page);
-  await layoutIn(page, partnerFamily(), 'Mannen', { kin: 1 });
+  await layoutIn(page, partnerFamily(), 'Mannen', { kin: 1, cards: 'compact' }); // compact, so the lines are on a phone's screen
   const hit = (title, sel) => page.locator(`#treeSvg ${sel}.hit`).filter({ has: page.locator('title', { hasText: title }) }).first();
   const press = (loc) => isMobile ? loc.tap({ force: true }) : loc.click({ force: true });
   const lit = () => page.locator('#treeSvg g.card.hl').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-k')).sort());
