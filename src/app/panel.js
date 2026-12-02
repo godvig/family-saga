@@ -1,17 +1,17 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=67';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=67';
-import { confirmBox, modal, openPersonModal } from './modal.js?v=67';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=67';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=67';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=67';
-import { logSection } from './research.js?v=67';
-import { linkModal } from './start.js?v=67';
-import { ALL, S, ui } from './state.js?v=67';
-import { Hist, Store } from './store.js?v=67';
-import { openCard } from './theme.js?v=67';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=67';
-import { fillNames, hideModal } from './views.js?v=67';
+import { P, PIXEL, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=68';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=68';
+import { confirmBox, modal, openPersonModal } from './modal.js?v=68';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=68';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=68';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=68';
+import { logSection } from './research.js?v=68';
+import { linkModal } from './start.js?v=68';
+import { ALL, S, ui } from './state.js?v=68';
+import { Hist, Store } from './store.js?v=68';
+import { openCard } from './theme.js?v=68';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=68';
+import { fillNames, hideModal } from './views.js?v=68';
 
 /* ============ PANEL ============ */
 function renderPanel(){

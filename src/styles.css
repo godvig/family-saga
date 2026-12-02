@@ -457,10 +457,10 @@ u.tn{text-decoration-thickness:1.5px;text-underline-offset:3px}
 .row-inline{display:flex;gap:8px}.row-inline input{flex:1}
 .simplepill{display:none;border:1px solid var(--accent);background:var(--paper2);color:var(--accent);border-radius:99px;height:34px;padding:0 14px;cursor:pointer;font:inherit;font-size:13.5px}
 body.simple .simplepill{display:block}
-body.simple #nav a:not([data-v=start]):not([data-v=trad]):not([data-v=personer]),
-body.simple .viewsel,body.simple #status,body.simple .card .eye,body.simple #tPrint,body.simple [data-act=hide],body.simple [data-act=delp],
+body.simple #nav a:not([data-v=start]):not([data-v=trad]):not([data-v=personer]):not(.simple-only),
+body.simple .viewsel,body.simple #status,body.simple .card .eye,body.simple .print-box,body.simple [data-act=hide],body.simple [data-act=delp],
 body.simple .start .tiles,body.simple .ph .sec.cites{display:none!important}
-body.simple #nav a{font-size:16px;padding:8px 16px}
+body.simple #nav>a,body.simple #nav>.morebtn{font-size:16px;padding:8px 16px}
 .callpick{margin-bottom:12px}
 
 .hero-links{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:14px}
@@ -498,13 +498,20 @@ body.simple #nav a{font-size:16px;padding:8px 16px}
 .morepop{display:none;position:fixed;z-index:60;min-width:230px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px}
 .morepop.open{display:block}
 .morepop a{display:block;padding:9px 12px;border-radius:8px;white-space:normal}
-.morepop a b{display:block;font-weight:600}
-.morepop a small{display:block;font-size:12.5px;opacity:.75;font-weight:400;margin-top:1px}
-body.simple .morebtn{display:none}
+.morepop a b,.morepop button b{display:block;font-weight:600}
+.morepop a small,.morepop button small{display:block;font-size:12.5px;opacity:.75;font-weight:400;margin-top:1px}
+/* Simple mode keeps "Mer" with a short menu of its own, so the way out is always there */
+.morepop .simple-only{display:none}
+body.simple #morePop>*{display:none!important}
+body.simple #morePop>.simple-only{display:block!important}
+.morepop button.simple-only{font:inherit;color:var(--ink);text-align:left;border:0;background:none;width:100%;cursor:pointer;padding:9px 12px;border-radius:8px}
+.morepop button.simple-only:hover{background:var(--hover,var(--paper2))}
+@media (max-width:700px){.morepop button.simple-only{padding:12px 14px}}
 
 /* ---- Locked tree ---- */
 #treeWrap.locked::after{content:'🔒 Trädet är låst – klicka på en person för att läsa om den';position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-size:13px;color:var(--ink2);box-shadow:var(--shadow);pointer-events:none}
 #treeWrap.locked .card.sel rect.bg{stroke:var(--warn);stroke-width:2.5}
+@media (max-width:700px){#treeWrap.locked::after{left:12px;right:72px;transform:none;text-align:center;border-radius:14px}}
 
 /* ---- Photo framing ---- */
 .avatar,.pc-photo{position:relative}
@@ -603,14 +610,15 @@ button.status:hover{background:rgba(127,110,80,.12)}
   .sheet-handle i{display:block;width:40px;height:5px;border-radius:3px;background:var(--line2)}
   #panel:not(.expanded) .ph .top h3{cursor:pointer}
   .toast{bottom:calc(var(--tabbar) + 12px);width:max-content;max-width:calc(100vw - 24px);white-space:normal}
-  /* tree and fan toolbars: name + a few buttons, the rest behind "Visa" */
+  /* tree and fan toolbars: the name and a few buttons; the tree's settings open as a sheet */
   .tree-tools{top:8px;left:8px;right:8px;gap:6px;padding:6px 8px}
   .tree-tools .fname{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tree-tools:not(.tt-tree) .fname{flex-basis:100%}
   .map-side{max-height:34%}
-  .tt-tree:not(.open)>*:not(.fname):not(#tOpts):not(#tMe){display:none!important}
-  .tree-tools.open>*{flex:none}
   .tree-tools .btn.sm{min-height:34px}
+  .tt-tree{flex-wrap:nowrap}
+  .tt-tree>.btn.sm{min-height:44px;min-width:44px}
+  #tTrees select{max-width:34vw}
   .fan-legend{display:none}
   #fanNote{max-width:calc(100% - 24px)!important}
   /* lists and forms */
@@ -620,10 +628,7 @@ button.status:hover{background:rgba(127,110,80,.12)}
   table.m-sources th:nth-child(3),table.m-sources td:nth-child(3){display:none}
   .viewsel .pop{position:fixed;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));width:auto;max-height:70vh;overflow:auto}
   .status:not(.dirty):not(.new){display:none}
-  .ov{padding:8px;align-items:flex-end}
-  .modal{padding:18px 16px;border-radius:16px 16px 12px 12px;max-height:calc(100vh - 16px);overflow:auto}
-  .modal .foot{position:sticky;bottom:-18px;background:var(--card);padding:10px 0 4px;margin-bottom:-4px}
-  .modal .foot .btn{flex:1;min-height:42px}
+  .modal .foot .btn{flex:1;min-height:44px}
   input.t,select.t,textarea.t{font-size:16px}  /* stops iOS from zooming into fields */
   .btn{min-height:36px}
   .choices{grid-template-columns:1fr}
@@ -684,9 +689,9 @@ button.status:hover{background:rgba(127,110,80,.12)}
 #treeSvg.relhl path.link.dot.hl{fill:var(--accent);stroke:var(--paper)}
 #treeSvg.relhl g.card.hl rect.bg{stroke:var(--accent);stroke-width:2.5}
 #treeSvg.relhl g.card.hl-end rect.bg{stroke-width:4;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--accent) 55%,transparent))}
-#relBanner{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;max-width:calc(100% - 28px);background:var(--glass);border:1px solid var(--accent);border-radius:99px;padding:6px 8px 6px 16px;box-shadow:var(--shadow);font-size:14px}
+#relBanner{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;max-width:calc(100% - 160px);background:var(--glass);border:1px solid var(--accent);border-radius:99px;padding:6px 8px 6px 16px;box-shadow:var(--shadow);font-size:14px}
 #relBanner span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (max-width:700px){#relBanner{left:12px;right:12px;transform:none;max-width:none;bottom:calc(76px + env(safe-area-inset-bottom));border-radius:14px;font-size:13px}#relBanner span{white-space:normal;flex:1}}
+@media (max-width:700px){#relBanner{left:12px;right:72px;transform:none;max-width:none;bottom:14px;border-radius:14px;font-size:13px}#relBanner span{white-space:normal;flex:1}}
 
 /* Undo / redo in the header */
 .undo{display:flex;gap:2px}
@@ -878,3 +883,83 @@ body.dragging-files #view::after{content:'Släpp bilden på en person';position:
 /* Static intro in index.html for search engines and slow starts; replaced when the app renders. */
 .boot-intro{max-width:40rem;margin:3rem auto;padding:0 1.25rem;opacity:.75}
 .boot-intro h1{margin:0 0 .5rem}
+
+/* ---- Tree: settings behind "Visa", buttons in the corner ---- */
+.tt-toggle{display:none;align-items:center;gap:6px}
+.tt-opts{display:contents}
+.tt-head{display:none}
+.tt-body{display:contents}
+.tt-scrim{display:none}
+.tree-acts{position:absolute;right:14px;bottom:14px;z-index:6;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tact{width:44px;height:44px;border-radius:50%;border:1px solid var(--line2);background:var(--glass);color:var(--ink);box-shadow:var(--shadow);display:grid;place-items:center;cursor:pointer;padding:0}
+.tact:hover{border-color:var(--ink2)}
+.tact:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tact.on{background:var(--warn);border-color:var(--warn);color:var(--card)}
+.tact.add{width:52px;height:52px;background:var(--accent);border-color:var(--accent);color:var(--card)}
+.tact.add:hover{filter:brightness(1.1)}
+@media (max-width:700px){
+  .tree-acts{right:12px;bottom:12px;transition:bottom .22s ease}
+  body:has(#panel.open:not(.expanded):not(.mini)) .tree-acts{bottom:calc(min(230px,45vh) + 12px)}
+  body:has(#panel.open.mini) .tree-acts{bottom:124px}
+}
+/* Narrow screen: the settings are a sheet from below, at most half the screen, with the tree updating behind it */
+@media (max-width:700px) and (min-height:501px){
+  .tt-toggle{display:inline-flex}
+  .tt-tree .tt-opts{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:var(--tabbar);z-index:46;max-height:50vh;max-height:50dvh;background:var(--card);border-radius:18px 18px 0 0;border-top:1px solid var(--line);box-shadow:0 -10px 30px rgba(60,40,20,.18);transform:translateY(calc(100% + var(--tabbar)));visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
+  .tt-tree.open .tt-opts{transform:none;visibility:visible;transition:transform .22s ease}
+  .tt-head{display:flex;align-items:center;gap:10px;padding:10px 12px 8px 18px;position:relative;flex:none;border-bottom:1px solid var(--line);touch-action:none;cursor:grab}
+  .tt-head b{font-family:var(--serif);font-weight:600;font-size:16px;flex:1}
+  .tt-head .btn{min-height:44px;padding:0 16px}
+  .tt-grip{position:absolute;left:50%;top:5px;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:var(--line2)}
+  .tt-body{display:grid;grid-template-columns:1fr;gap:4px;overflow:auto;overscroll-behavior:contain;padding:8px 18px 14px}
+  .tt-body>.ctl{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-size:15px}
+  .tt-body>.ctl select{min-height:40px;min-width:46%;font-size:16px}
+  .tt-body>.ctl.chk{justify-content:flex-start}
+  .tt-body>.ctl.chk input{width:22px;height:22px}
+  .tt-body #tView:empty{display:none}
+  .tt-scrim{display:block;position:absolute;inset:0;z-index:4;background:rgba(42,37,32,.12);opacity:0;pointer-events:none;transition:opacity .22s}
+  .tt-scrim.on{opacity:1;pointer-events:auto}
+  .tt-tree.open~.tree-acts{visibility:hidden}
+  html[data-size=lg] .tt-tree{zoom:1}
+  html[data-size=lg] .tt-tree>:not(.tt-opts),html[data-size=lg] .tt-opts>*{zoom:1.2}
+}
+/* Low screen (a phone lying down): a slimmer header and the settings as one row that scrolls sideways */
+@media (max-height:500px){
+  .tt-toggle{display:inline-flex}
+  .tree-tools{top:6px;left:8px;gap:6px;padding:4px 6px}
+  .tt-tree{right:auto;max-width:calc(100% - 76px);flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+  .tt-tree>*,.tt-tree .tt-body>*{flex:none}
+  .tt-tree:not(.open) .tt-opts{display:none}
+  .tt-tree .fname{max-width:28vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tt-tree .btn.sm,.tt-tree select{min-height:44px}
+  .tt-tree .ctl{white-space:nowrap}
+  .tree-acts{right:10px;bottom:10px;gap:6px}
+  .tact.add{width:48px;height:48px}
+}
+@media (max-height:500px) and (min-width:701px){
+  /* the person panel sits beside the tree instead of covering it */
+  #panel{position:static;inset:auto;width:min(340px,40vw);z-index:auto;border-left:1px solid var(--line)}
+  header{height:44px;gap:10px}
+  header .brand span{display:none}
+  nav a,.morebtn{padding:4px 9px}
+  .search input{padding-top:5px;padding-bottom:5px}
+  #demoBar,#meBar{padding:3px 12px;font-size:12.5px;flex-wrap:nowrap}
+  #demoBar>span:first-child,#meBar>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  #demoBar .btn,#meBar .btn{padding:2px 10px;min-height:0}
+  #treeWrap.locked::after{bottom:10px}
+}
+
+/* ---- Dialogs (.ov): a heading with a close button, content that scrolls, and the buttons below ---- */
+.m-head{display:flex;align-items:flex-start;gap:10px}
+.m-head h3{flex:1;min-width:0}
+.m-x{flex:none;margin:-6px -8px 0 0}
+@media (max-width:700px),(max-height:500px){
+  .ov{align-items:center;overflow:hidden;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));height:100vh;height:100dvh;bottom:auto}
+  .ov>.modal{display:flex;flex-direction:column;max-height:100%;overflow:hidden;padding:0;border-radius:16px}
+  .m-head{flex:none;align-items:center;padding:10px 8px 8px 16px;border-bottom:1px solid var(--line)}
+  .m-head h3{margin:0;font-size:19px;line-height:1.25}
+  .m-x{margin:0;width:44px;height:44px}
+  .m-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 16px 6px}
+  .m-body>.sgroup:first-child{border-top:0;padding-top:0}
+  .ov>.modal>.foot{flex:none;margin:0;padding:10px 16px;border-top:1px solid var(--line);background:var(--card);border-radius:0 0 16px 16px}
+}

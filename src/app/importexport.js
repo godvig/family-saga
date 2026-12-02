@@ -1,13 +1,13 @@
 /* Släktsagan · importexport.js — Excel/CSV and GEDCOM import, export (GEDCOM, CSV, JSON backup). */
-import { Backup } from './backup.js?v=67';
-import { exitDemo } from './demo.js?v=67';
-import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=67';
-import { confirmBox, modal } from './modal.js?v=67';
-import { E } from './panel.js?v=67';
-import { renderAll, setFocus } from './router.js?v=67';
-import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=67';
-import { Hist, Store } from './store.js?v=67';
-import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=67';
+import { Backup } from './backup.js?v=68';
+import { exitDemo } from './demo.js?v=68';
+import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=68';
+import { confirmBox, modal } from './modal.js?v=68';
+import { E } from './panel.js?v=68';
+import { renderAll, setFocus } from './router.js?v=68';
+import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=68';
+import { Hist, Store } from './store.js?v=68';
+import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=68';
 
 /* ============ IMPORT / EXPORT ============ */
 const FIELDS=[
@@ -49,11 +49,15 @@ function renderImport(){
         <button class="btn" data-exp="ged">GEDCOM</button>
         <button class="btn" data-exp="csv">Personlista (.csv för Excel)</button>
       </div><div id="expOut"></div></div>
+    ${P(ui.focus)?`<div class="box print-box"><h3>Skriv ut eller spara trädet</h3>
+      <p>Trädet kring <b>${esc(fullName(P(ui.focus)))}</b>, så som du har ställt in det under Träd, som PDF eller bild. Där kan du också göra en släktbok.</p>
+      <button class="btn" id="treePrint">⎙ Skriv ut / spara trädet…</button></div>`:''}
     ${Store.isAdmin?`<div class="box"><h3>Återställ från säkerhetskopia</h3><p>Läs in en .json-fil som du tidigare exporterat härifrån. Befintliga poster med samma id skrivs över, övriga behålls.</p>
       <label class="btn" style="cursor:pointer">Välj säkerhetskopia<input type="file" id="restore" accept=".json" hidden></label></div>
     <div class="box"><h3>Övrigt</h3><div style="display:flex;gap:8px;flex-wrap:wrap">${Object.keys(S.persons).length?'':'<button class="btn" onclick="loadDemo()">Ladda Sveriges kungaätter som exempel</button>'}<button class="btn danger" id="wipe">Töm hela arkivet…</button></div>
       <p class="small muted" style="margin-top:10px">${Store.mode==='db'?'Ditt arkiv sparas i molnet och syns bara för dig tills du väljer att dela sidan. Delar du den kan andra läsa, men bara du och de du gör till redigerare kan ändra.':'Sidan körs utanför claude.ai, så allt sparas bara i den här webbläsaren. Exportera regelbundet!'}</p></div>`:''}
   </div>`;
+  {const tp=$('#treePrint'); if(tp) tp.onclick=()=>{ui.printTree=true; location.hash='trad';};}
   v.querySelectorAll('[data-exp]').forEach(b=>b.onclick=()=>doExport(b.dataset.exp).then(()=>{ if(b.dataset.exp==='json') renderImport(true); }));
   {const bb=$('#bkSave'); if(bb) bb.onclick=async()=>{bb.disabled=true; bb.textContent='Sparar…'; try{await Backup.save();}finally{renderImport(true);}};}
   if(!E.canEdit) return;

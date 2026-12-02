@@ -1,10 +1,10 @@
-import { test, expect, example } from './fixtures.mjs';
+import { test, expect, example, printTree } from './fixtures.mjs';
 
 test('the tree you see becomes a family book PDF', async ({ page }) => {
   await example(page);
   await page.evaluate(() => { app.ui.ancGen = 2; app.ui.descGen = 2; app.setFocus('p_gustav1'); app.ui.treeKey = null; app.renderAll(); });
   const n = await page.evaluate(() => app.bookPeople().length);
-  await page.click('#tPrint');
+  await printTree(page);
   await page.click('[data-book]');
   await expect(page.locator('.ov .modal')).toContainText(`${n} personer`);
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('.ov [data-ok]')]);

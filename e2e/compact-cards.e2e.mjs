@@ -1,4 +1,4 @@
-import { test, expect, example, fresh, importExample } from './fixtures.mjs';
+import { test, expect, example, fresh, importExample, printTree } from './fixtures.mjs';
 import { family, partnerFamily, wideFamily } from './family.mjs';
 import { closeVerticals, crossings, jogs, layoutIn, longCouples, overlaps, underLines } from './lines.mjs';
 
@@ -121,12 +121,13 @@ test('Auto in a big tree: the tree prints as a PDF and becomes a family book', a
   await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
   const t = await autoTree(page, 'p_gustav1', { ancGen: 10, kinDeg: 10, descGen: 10, showPartners: true });
   expect(t.format).toBe('compact');
-  await page.click('#tPrint');
+  await printTree(page);
+  expect(await page.evaluate(() => document.querySelector('#treeSvg').classList.contains('compact'))).toBe(true); // the same tree, Auto and all
   const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('.ov [data-k="pdf4"]')]);
   expect((await import('node:fs')).readFileSync(await pdf.path(), 'latin1').startsWith('%PDF')).toBe(true);
   const n = await page.evaluate(() => app.bookPeople().length);
   expect(n).toBeGreaterThan(40);
-  await page.click('#tPrint');
+  await printTree(page);
   await page.click('[data-book]');
   await expect(page.locator('.ov .modal')).toContainText(`${n} personer`);
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('.ov [data-ok]')]);
