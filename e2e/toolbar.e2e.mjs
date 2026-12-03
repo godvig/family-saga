@@ -29,10 +29,29 @@ test('simple mode: "Mer" opens a short menu, and the settings can be reached fro
   await expect(page.locator('.ov .modal h3')).toHaveText('Inställningar');
   await expect(page.locator('#morePop')).not.toHaveClass(/open/);
   await page.click('.ov .foot [data-x]');
+  // the example has no backup box of its own: Säkerhetskopia lands on the export box with the backup file
   await page.click('#moreBtn');
-  await page.click('#morePop > a.simple-only[data-v="import"]');
+  await page.click('#moreBackup');
   await expect(page).toHaveURL(/#import$/);
-  await expect(page.locator('#view h2')).toHaveText('Import & export');
+  await expect(page.locator('[data-exp="json"]')).toBeFocused();
+  await onScreen(page, '#view .box.jump h3');
+});
+
+test('simple mode: "Säkerhetskopia" goes straight to the backup box, also from the page itself', async ({ page }) => {
+  await importExample(page);
+  await page.evaluate(() => { app.applySimple(true); location.hash = 'trad'; app.renderAll(true); });
+  await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
+  await clearToasts(page);
+  for (let i = 0; i < 2; i++) {   // the second time from Läs in & spara itself, scrolled away
+    if (i) await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; });
+    await page.click('#moreBtn');
+    await page.click('#moreBackup');
+    await expect(page).toHaveURL(/#import$/);
+    await expect(page.locator('#bkSave')).toBeFocused();
+    await expect(page.locator('#view .box.backup')).toHaveClass(/\bjump\b/);
+    await onScreen(page, '#view .box.backup h3');
+    await onScreen(page, '#bkSave');
+  }
 });
 
 test('the panel holds only the settings, and the actions are elsewhere', async ({ page }) => {
