@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=68';
-import { pickImageFor } from './media.js?v=68';
-import { openPersonModal } from './modal.js?v=68';
-import { openCount } from './panel.js?v=68';
-import { printChart } from './print.js?v=68';
-import { relChainSheet, relation } from './relationship.js?v=68';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=68';
-import { treeOf, trees } from './start.js?v=68';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=68';
-import { Store } from './store.js?v=68';
-import { themeName } from './theme.js?v=68';
-import { $, esc, toast } from './util.js?v=68';
-import { hideModal } from './views.js?v=68';
-import { Share } from './share.js?v=68';
+import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=69';
+import { pickImageFor } from './media.js?v=69';
+import { openPersonModal } from './modal.js?v=69';
+import { openCount } from './panel.js?v=69';
+import { printChart } from './print.js?v=69';
+import { relChainSheet, relation } from './relationship.js?v=69';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=69';
+import { treeOf, trees } from './start.js?v=69';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=69';
+import { Store } from './store.js?v=69';
+import { themeName } from './theme.js?v=69';
+import { $, esc, toast } from './util.js?v=69';
+import { hideModal } from './views.js?v=69';
+import { Share } from './share.js?v=69';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];

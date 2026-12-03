@@ -1,13 +1,13 @@
 /* Släktsagan · importexport.js — Excel/CSV and GEDCOM import, export (GEDCOM, CSV, JSON backup). */
-import { Backup } from './backup.js?v=68';
-import { exitDemo } from './demo.js?v=68';
-import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=68';
-import { confirmBox, modal } from './modal.js?v=68';
-import { E } from './panel.js?v=68';
-import { renderAll, setFocus } from './router.js?v=68';
-import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=68';
-import { Hist, Store } from './store.js?v=68';
-import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=68';
+import { Backup } from './backup.js?v=69';
+import { exitDemo } from './demo.js?v=69';
+import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=69';
+import { confirmBox, modal } from './modal.js?v=69';
+import { E } from './panel.js?v=69';
+import { renderAll, setFocus } from './router.js?v=69';
+import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=69';
+import { Hist, Store } from './store.js?v=69';
+import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=69';
 
 /* ============ IMPORT / EXPORT ============ */
 const FIELDS=[
@@ -72,6 +72,10 @@ function renderImport(){
   if($('#restore')) $('#restore').onchange=e=>{const f=e.target.files[0]; if(!f) return; f.text().then(t=>{let o; try{o=JSON.parse(t);}catch(x){toast('Filen är inte giltig JSON');return;} const objs=COLS.flatMap(c=>Object.values(o[c]||{})).filter(x=>x&&x.id&&KIND[x.kind]); if(!objs.length){toast('Hittade inga poster i filen');return;} confirmBox('Återställ '+objs.length+' poster?','Poster med samma id ersätts av versionen i filen.','Återställ',()=>(Hist.label('Återställning från säkerhetskopia',3000), Store.putMany(objs).then(()=>toast('Återställt ✓'))));});};
   if($('#wipe')) $('#wipe').onclick=()=>modal(`<h3>Töm hela arkivet?</h3><p>Alla ${Object.keys(ALL.persons).length} personer, ${Object.keys(S.sources).length} källor och ${Object.keys(S.places).length} platser tas bort. Exportera en säkerhetskopia först! Skriv <b>TÖM</b> för att bekräfta.</p><input class="t" id="wipeIn"><div class="foot" style="margin-top:12px"><button class="btn" data-x>Avbryt</button><button class="btn primary" style="background:var(--err);border-color:var(--err)" data-ok>Töm arkivet</button></div>`,(ov,close)=>{ov.querySelector('[data-x]').onclick=close; ov.querySelector('[data-ok]').onclick=async()=>{if(ov.querySelector('#wipeIn').value.trim().toUpperCase()!=='TÖM')return; close(); ui.sel=null; ui.focus=null; const all=[...Object.values(ALL.persons),...Object.values(ALL.places),...Object.values(ALL.sources),...Object.values(ALL.views)]; for(const o of all) Store.del(o.kind,o.id,{silent:true}); renderAll(); toast('Arkivet är tömt');};});
   if(imp.rows.length) renderImportStep2();
+  // "Säkerhetskopia" in simple mode's "Mer": straight to the backup box, or to the export box with the backup file when there is none
+  if(ui.importJump==='backup'){ui.importJump=null;
+    const bx=v.querySelector('.box.backup')||v.querySelector('[data-exp="json"]').closest('.box'), bt=bx.querySelector('#bkSave,[data-exp="json"]');
+    bx.scrollIntoView({block:'start'}); bx.classList.add('jump'); bt.focus({preventScroll:true});}
 }
 function loadXLSX(){return new Promise((res,rej)=>{if(window.XLSX) return res(); const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=res; s.onerror=()=>rej(new Error('Kunde inte ladda Excel-läsaren')); document.head.appendChild(s);});}
 async function readImportFile(file){
