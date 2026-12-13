@@ -1,13 +1,13 @@
 /* Släktsagan · importexport.js — Excel/CSV and GEDCOM import, export (GEDCOM, CSV, JSON backup). */
-import { Backup } from './backup.js?v=69';
-import { exitDemo } from './demo.js?v=69';
-import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=69';
-import { confirmBox, modal } from './modal.js?v=69';
-import { E } from './panel.js?v=69';
-import { renderAll, setFocus } from './router.js?v=69';
-import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=69';
-import { Hist, Store } from './store.js?v=69';
-import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=69';
+import { Backup } from './backup.js?v=70';
+import { exitDemo } from './demo.js?v=70';
+import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=70';
+import { confirmBox, modal } from './modal.js?v=70';
+import { E } from './panel.js?v=70';
+import { renderAll, setFocus } from './router.js?v=70';
+import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=70';
+import { Hist, Store } from './store.js?v=70';
+import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=70';
 
 /* ============ IMPORT / EXPORT ============ */
 const FIELDS=[
@@ -27,6 +27,7 @@ const FIELDS=[
   ['spouse','Make/maka',['make','maka','make/maka','partner','gift med','spouse']],
   ['notes','Anteckningar',['anteckningar','anteckning','notering','noter','kommentar','kommentarer','notes','övrigt']],
   ['source','Källa',['källa','kalla','källor','source','sources']],
+  ['certainty','Säkerhet',['säkerhet','sakerhet','certainty','hur säker']],
 ];
 const imp={headers:[],rows:[],map:{},sheets:null,wb:null,skipDup:true,createMissing:true,hasHeader:true};
 function renderImport(){
@@ -68,7 +69,7 @@ function renderImport(){
   drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over'); if(e.dataTransfer.files[0]) readImportFile(e.dataTransfer.files[0]);};
   fi.onchange=()=>fi.files[0]&&readImportFile(fi.files[0]);
   $('#impPasteBtn').onclick=()=>{const t=$('#impPaste').value; if(!t.trim()) return; setImportRows(parseDelimited(t));};
-  $('#tplDl').onclick=e=>{e.preventDefault(); saveFile('slaktsagan-import-template.csv','\ufeff'+['Id;Förnamn;Efternamn;Kön;Född;Födelseort;Död;Dödsort;Yrke;Far;Mor;Make/maka;Källa;Anteckningar','1;Erik;Larsson;M;1798-03-02;Rättvik;1861-11-20;Rättvik;Bonde;;;2;Rättvik C:9;','2;Kerstin;Olsdotter;K;1801;Leksand;1870;Rättvik;;;;1;;','3;Lars;Ersson;M;1826-05-14;Rättvik;1889;Rättvik;Bonde;1;2;;Rättvik AI:15 sid 45;'].join('\r\n'));};
+  $('#tplDl').onclick=e=>{e.preventDefault(); saveFile('slaktsagan-import-template.csv','\ufeff'+['Id;Förnamn;Efternamn;Kön;Född;Födelseort;Död;Dödsort;Yrke;Far;Mor;Make/maka;Källa;Anteckningar;Säkerhet','1;Erik;Larsson;M;1798-03-02;Rättvik;1861-11-20;Rättvik;Bonde;;;2;Rättvik C:9;;Belagd','2;Kerstin;Olsdotter;K;1801;Leksand;1870;Rättvik;;;;1;;Från ett annat träd;Overifierad','3;Lars;Ersson;M;1826-05-14;Rättvik;1889;Rättvik;Bonde;1;2;;Rättvik AI:15 sid 45;;Trolig'].join('\r\n'));};
   if($('#restore')) $('#restore').onchange=e=>{const f=e.target.files[0]; if(!f) return; f.text().then(t=>{let o; try{o=JSON.parse(t);}catch(x){toast('Filen är inte giltig JSON');return;} const objs=COLS.flatMap(c=>Object.values(o[c]||{})).filter(x=>x&&x.id&&KIND[x.kind]); if(!objs.length){toast('Hittade inga poster i filen');return;} confirmBox('Återställ '+objs.length+' poster?','Poster med samma id ersätts av versionen i filen.','Återställ',()=>(Hist.label('Återställning från säkerhetskopia',3000), Store.putMany(objs).then(()=>toast('Återställt ✓'))));});};
   if($('#wipe')) $('#wipe').onclick=()=>modal(`<h3>Töm hela arkivet?</h3><p>Alla ${Object.keys(ALL.persons).length} personer, ${Object.keys(S.sources).length} källor och ${Object.keys(S.places).length} platser tas bort. Exportera en säkerhetskopia först! Skriv <b>TÖM</b> för att bekräfta.</p><input class="t" id="wipeIn"><div class="foot" style="margin-top:12px"><button class="btn" data-x>Avbryt</button><button class="btn primary" style="background:var(--err);border-color:var(--err)" data-ok>Töm arkivet</button></div>`,(ov,close)=>{ov.querySelector('[data-x]').onclick=close; ov.querySelector('[data-ok]').onclick=async()=>{if(ov.querySelector('#wipeIn').value.trim().toUpperCase()!=='TÖM')return; close(); ui.sel=null; ui.focus=null; const all=[...Object.values(ALL.persons),...Object.values(ALL.places),...Object.values(ALL.sources),...Object.values(ALL.views)]; for(const o of all) Store.del(o.kind,o.id,{silent:true}); renderAll(); toast('Arkivet är tömt');};});
   if(imp.rows.length) renderImportStep2();
@@ -112,6 +113,7 @@ async function importGedcom(file){
   modal(`<h3>Läs in GEDCOM-fil</h3>
     <p class="muted" style="margin-top:-6px">${esc(file.name)}${r.from?' · från '+esc(r.from):''} · ${esc(charset)}</p>
     <div class="ged-stats"><div><b>${nf(n)}</b><span>personer</span></div><div><b>${nf(st.families)}</b><span>familjer</span></div><div><b>${nf(newSrc.length)}</b><span>nya källor</span></div><div><b>${nf(newPl.length)}</b><span>nya platser</span></div></div>
+    ${st.probable||st.unverified?`<p class="small">Säkerhet: ${[st.probable?`${nf(st.probable)} ${st.probable===1?'trolig':'troliga'}`:'',st.unverified?`${nf(st.unverified)} ${st.unverified===1?'overifierad':'overifierade'}`:''].filter(Boolean).join(' och ')}, övriga belagda.</p>`:''}
     <p class="small" style="margin:10px 0 4px">Bland annat:</p><ul class="ged-sample">${sample}${n>6?`<li class="muted">… och ${nf(n-6)} till</li>`:''}</ul>
     ${had?`<p class="ged-note">Personerna läggs till bredvid dina ${nf(had)}. Finns samma person redan kan du slå ihop dem under <b>Hitta dubbletter</b> efteråt – och hela inläsningen går att ångra.</p>`:''}
     ${r.warnings.length?`<details class="ged-warn"><summary>${r.warnings.length} ${r.warnings.length===1?'sak':'saker'} att känna till</summary><ul>${r.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>`:''}
@@ -175,7 +177,7 @@ function renderImportStep2(){
 }
 function mapRow(r){
   const g=k=>imp.map[k]!=null?String(r[imp.map[k]]??'').trim():'';
-  const o={ref:g('ref'),given:g('given'),callName:g('callName'),surname:g('surname'),sex:'',birthDate:g('birthDate'),birthPlace:g('birthPlace'),deathDate:g('deathDate'),deathPlace:g('deathPlace'),occupation:g('occupation'),father:g('father'),mother:g('mother'),spouse:g('spouse'),notes:g('notes'),source:g('source')};
+  const o={ref:g('ref'),given:g('given'),callName:g('callName'),surname:g('surname'),sex:'',birthDate:g('birthDate'),birthPlace:g('birthPlace'),deathDate:g('deathDate'),deathPlace:g('deathPlace'),occupation:g('occupation'),father:g('father'),mother:g('mother'),spouse:g('spouse'),notes:g('notes'),source:g('source'),certainty:KinCore.certaintyFromText(g('certainty'))||''};
   const fn=g('fullname'); if(fn&&!o.given&&!o.surname){const parts=fn.split(/\s+/); o.surname=parts.length>1?parts.pop():''; o.given=parts.join(' ');}
   const sx=norm(g('sex')); o.sex=/^(m|man|male|pojke|herr)$/.test(sx)?'M':/^(k|kvinna|f|female|flicka|fru|kv)$/.test(sx)?'K':'';
   if(!o.sex){ if(/(dotter|dtr)$/i.test(o.surname)) o.sex='K'; else if(/son$/i.test(o.surname)) o.sex='M'; }
@@ -197,6 +199,7 @@ async function runImport(){
     if(imp.skipDup){const ex=existing.find(p=>key(fullName(p),yearOf(p.birthDate))===key([r.given,r.surname].filter(Boolean).join(' '),yearOf(r.birthDate))); if(ex){skipped++; if(r.ref) byRef[norm(r.ref)]=ex; continue;}}
     let given=r.given||'', call=r.callName||''; if(given.includes('*')){const w=given.split(/\s+/).find(x=>x.includes('*')); if(w&&!call) call=w.replace(/\*/g,''); given=given.replace(/\*/g,'');}
     const p={kind:'person',id:uid('p'),given,callName:call,surname:r.surname,sex:r.sex,birthDate:r.birthDate,birthPlace:place(r.birthPlace),deathDate:r.deathDate,deathPlace:place(r.deathPlace),occupation:r.occupation,notes:r.notes,events:[],citations:[],media:[],spouseIds:[],createdAt:now,_r:r};
+    if(r.certainty) p.certainty=r.certainty;
     if(r.source){const sk=norm(r.source); let s=Object.values(S.sources).find(x=>norm(x.title)===sk)||newSources[sk]; if(!s){s={kind:'source',id:uid('s'),title:r.source,type:'Övrigt',createdAt:now}; newSources[sk]=s;} p.citations.push({id:uid('c'),sourceId:s.id,about:'',detail:''});}
     created.push(p); if(r.ref) byRef[norm(r.ref)]=p; addName(p);
   }
@@ -247,8 +250,8 @@ async function doExport0(kind){
   if(kind==='csv'){
     const ids={}; Object.values(S.persons).forEach((p,i)=>ids[p.id]=i+1);
     const c=v=>{v=String(v??''); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
-    const lines=['Id;Förnamn;Efternamn;Kön;Född;Födelseort;Död;Dödsort;Yrke;Far;Mor;Make/maka;Källa;Anteckningar'];
-    for(const p of Object.values(S.persons)) lines.push([ids[p.id],p.given,p.surname,p.sex,p.birthDate,placeName(p.birthPlace),p.deathDate,placeName(p.deathPlace),p.occupation,ids[p.fatherId]||'',ids[p.motherId]||'',(p.spouseIds||[]).map(x=>ids[x]).filter(Boolean).join(','),(p.citations||[]).map(x=>S.sources[x.sourceId]?.title).filter(Boolean).join(' | '),p.notes].map(c).join(';'));
+    const lines=['Id;Förnamn;Efternamn;Kön;Född;Födelseort;Död;Dödsort;Yrke;Far;Mor;Make/maka;Källa;Anteckningar;Säkerhet'];
+    for(const p of Object.values(S.persons)) lines.push([ids[p.id],p.given,p.surname,p.sex,p.birthDate,placeName(p.birthPlace),p.deathDate,placeName(p.deathPlace),p.occupation,ids[p.fatherId]||'',ids[p.motherId]||'',(p.spouseIds||[]).map(x=>ids[x]).filter(Boolean).join(','),(p.citations||[]).map(x=>S.sources[x.sourceId]?.title).filter(Boolean).join(' | '),p.notes,KinCore.CERTAINTY_SV[KinCore.certaintyOf(p)]].map(c).join(';'));
     saveFile(`slaktsagan-people-${stamp}.csv`,'\ufeff'+lines.join('\r\n'));
   }
   if(kind==='ged'){ saveFile(`slaktsagan-${stamp}.ged.txt`,toGedcom()); toast('Ta bort ”.txt” i filnamnet innan du läser in den i ett släktprogram.',5000); }
@@ -268,6 +271,7 @@ function toGedcom(){
     add(0,iid[p.id],'INDI'); add(1,'NAME',`${p.given||''} /${p.surname||''}/`.trim()); if(p.given) add(2,'GIVN',p.given); if(p.surname) add(2,'SURN',p.surname);
     for(const n of p.formerNames||[]){ const g=n.given||p.given||'', su=n.surname||p.surname||''; add(1,'NAME',`${g} /${su}/`.trim()); if(g) add(2,'GIVN',g); if(su) add(2,'SURN',su); add(2,'TYPE',n.type==='birth'?'birth':n.type==='married'?'married':'aka'); }
     if(p.sex) add(1,'SEX',p.sex==='K'?'F':'M');
+    L.push(...KinCore.gedcomCertainty(p)); // 1 _CERT probable|unverified; attested people get no tag
     if(p.birthDate||p.birthPlace){add(1,'BIRT'); if(p.birthDate) add(2,'DATE',gedDate(p.birthDate)); if(p.birthPlace) add(2,'PLAC',placeName(p.birthPlace)); cites(p,2,'Födelse');}
     if(p.deathDate||p.deathPlace){add(1,'DEAT'); if(p.deathDate) add(2,'DATE',gedDate(p.deathDate)); if(p.deathPlace) add(2,'PLAC',placeName(p.deathPlace)); cites(p,2,'Död');}
     if(p.occupation) add(1,'OCCU',p.occupation);

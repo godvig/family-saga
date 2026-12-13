@@ -1,15 +1,15 @@
 /* Släktsagan · card.js — The person card page. */
-import { P, bestUrl, formerNamesText, ageAt, avImg, avatarUrl, children, fullName, homePerson, initials, isAudio, isImg, lifeEvents, partners, placeName, sexColor, shortName, siblings } from './domain.js?v=69';
-import { openLightbox } from './media.js?v=69';
-import { openPersonModal } from './modal.js?v=69';
-import { bindVoices, citeLinks, voiceRows } from './panel.js?v=69';
-import { personPdf } from './print.js?v=69';
-import { emptyState, setFocus } from './router.js?v=69';
-import { S, ui } from './state.js?v=69';
-import { callName, canSharePerson, sharePersonModal } from './share.js?v=69';
-import { Store } from './store.js?v=69';
-import { bindChips, chipHTML, listJoin, numw, openCard } from './theme.js?v=69';
-import { $, dateKey, esc, fmtDate, whenText, yearOf } from './util.js?v=69';
+import { P, bestUrl, certTag, formerNamesText, ageAt, avImg, avatarUrl, children, fullName, homePerson, initials, isAudio, isImg, lifeEvents, partners, placeName, sexColor, shortName, siblings } from './domain.js?v=70';
+import { openLightbox } from './media.js?v=70';
+import { certaintyModal, openPersonModal } from './modal.js?v=70';
+import { bindVoices, citeLinks, voiceRows } from './panel.js?v=70';
+import { personPdf } from './print.js?v=70';
+import { emptyState, setFocus } from './router.js?v=70';
+import { S, ui } from './state.js?v=70';
+import { callName, canSharePerson, sharePersonModal } from './share.js?v=70';
+import { Store } from './store.js?v=70';
+import { bindChips, chipHTML, listJoin, numw, openCard } from './theme.js?v=70';
+import { $, dateKey, esc, fmtDate, whenText, yearOf } from './util.js?v=70';
 
 /* ============ PERSON CARD ============ */
 function storyOf(p){
@@ -61,7 +61,7 @@ function renderCard(){
   v.innerHTML=`<div class="pc">
     ${(()=>{const b=history.state&&history.state.cardId===p.id&&P(history.state.prev); return b?`<button class="btn sm pc-back" data-pc="back">← Tillbaka till ${esc(shortName(b))}</button>`:'';})()}
     <div class="pc-head"><div class="pc-photo" style="box-shadow:0 0 0 2px ${sexColor(p)},var(--shadow)">${av?avImg(p):esc(initials(p))}</div>
-      <div><h1>${esc(fullName(p))}</h1>${formerNamesText(p)?`<div class="fname">${esc(formerNamesText(p))}</div>`:''}<div class="life">${esc([p.birthDate?'* '+fmtDate(p.birthDate):'',p.deathDate?'† '+fmtDate(p.deathDate):''].filter(Boolean).join('   '))}${p.occupation?`<br>${esc(p.occupation)}`:''}</div>
+      <div><h1>${esc(fullName(p))}</h1>${certTag(p,Store.canEdit&&!ui.simple)}${formerNamesText(p)?`<div class="fname">${esc(formerNamesText(p))}</div>`:''}<div class="life">${esc([p.birthDate?'* '+fmtDate(p.birthDate):'',p.deathDate?'† '+fmtDate(p.deathDate):''].filter(Boolean).join('   '))}${p.occupation?`<br>${esc(p.occupation)}`:''}</div>
       <div class="acts">${Store.canEdit?'<button class="btn" data-pc="edit">Redigera</button>':''}<button class="btn" data-pc="tree">Visa i trädet</button><button class="btn" data-pc="fan">Solfjäder</button><button class="btn" data-pc="rel">Hur är vi släkt?</button><button class="btn" data-pc="pdf">⎙ Skriv ut / PDF</button>${canSharePerson()?`<button class="btn" data-pc="share">🔗 Dela med ${esc(callName(p))}</button>`:''}</div></div></div>
     <div class="pc-grid"><div>
       ${story||Store.canEdit?`<h3>Livsberättelse</h3><p class="story">${story?esc(story):'<span class="muted">Lägg till datum, platser och händelser så skrivs en berättelse automatiskt.</span>'}</p>`:''}
@@ -81,6 +81,7 @@ function renderCard(){
   bindChips(v,openCard);
   v.querySelectorAll('[data-img]').forEach(el=>{el.onclick=()=>{ui.sel={type:'person',id:p.id}; openLightbox(p,+el.dataset.img);}; el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault(); el.onclick();}};});
   bindVoices(v,p);
+  {const c=v.querySelector('[data-cert]'); if(c) c.onclick=()=>certaintyModal(p.id);}
   v.querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{const a=b.dataset.pc; if(a==='back'){history.back(); return;}
     if(a==='edit') openPersonModal(p);
     if(a==='tree'){setFocus(p.id); ui.treeKey=null; location.hash='trad';}

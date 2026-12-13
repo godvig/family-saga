@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { P, avatarMedia, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=69';
-import { pickImageFor } from './media.js?v=69';
-import { openPersonModal } from './modal.js?v=69';
-import { openCount } from './panel.js?v=69';
-import { printChart } from './print.js?v=69';
-import { relChainSheet, relation } from './relationship.js?v=69';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=69';
-import { treeOf, trees } from './start.js?v=69';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=69';
-import { Store } from './store.js?v=69';
-import { themeName } from './theme.js?v=69';
-import { $, esc, toast } from './util.js?v=69';
-import { hideModal } from './views.js?v=69';
-import { Share } from './share.js?v=69';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=70';
+import { pickImageFor } from './media.js?v=70';
+import { openPersonModal } from './modal.js?v=70';
+import { openCount } from './panel.js?v=70';
+import { printChart } from './print.js?v=70';
+import { relChainSheet, relation } from './relationship.js?v=70';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=70';
+import { treeOf, trees } from './start.js?v=70';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=70';
+import { Store } from './store.js?v=70';
+import { themeName } from './theme.js?v=70';
+import { $, esc, toast } from './util.js?v=70';
+import { hideModal } from './views.js?v=70';
+import { Share } from './share.js?v=70';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
@@ -580,6 +580,8 @@ function renderTree(fresh){
     const p=d.p;
     el.attr('class','card'+(n.focus?' focus':'')+(sel===p.id?' sel':'')+(HL&&HL.ids.has(p.id)?' hl'+(p.id===HL.a||p.id===HL.b?' hl-end':''):''));
     el.append('rect').attr('class','bg').attr('width',CW).attr('height',CH).attr('rx',9);
+    // probable: dotted frame, unverified: dashed frame and a "?" on the corner; attested cards are unchanged
+    const cert=certOf(p); if(cert){ el.classed('cert-'+cert,true); el.insert('title',':first-child').text(CERT_SV[cert]); }
     if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,canEdit:Store.canEdit});
     else {    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
     const av=avatarUrl(p), tx=PX+PW+12, maxc=MAXC, LH=16, Y0=28;
@@ -600,6 +602,9 @@ function renderTree(fresh){
     const pl=placeName(p.birthPlace)||p.occupation||''; el.append('text').attr('class','pl').attr('x',tx).attr('y',yy+37).text(pl.length>maxc+3?pl.slice(0,maxc+2)+'…':pl);
     }
     const nc=(p.citations||[]).length; if(!nc){el.append('circle').attr('cx',CW-11).attr('cy',FORMAT==='compact'?14:11).attr('r',3.5).style('fill','var(--warn)').append('title').text('Ingen källa ännu');}
+    if(cert){ el.selectAll('text.nm title').each(function(){ this.textContent+=' · '+CERT_SV[cert]; });
+      if(cert==='unverified'){ const g=el.append('g').attr('class','certq').attr('transform',`translate(${CW-1},-1)`);
+        g.append('circle').attr('r',7.5); g.append('text').attr('y',4).attr('text-anchor','middle').text('?'); g.append('title').text(CERT_SV[cert]); } }
     {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const g=el.append('g').attr('class','newbadge').attr('transform','translate(6,-8)');
       g.append('rect').attr('width',nw==='Ny'?26:46).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
       g.append('title').text(nw==='Ny'?'Ny sedan du var här senast':'Ändrad sedan du var här senast: '+(NEWS.changed[p.id]||[]).join(', '));}}

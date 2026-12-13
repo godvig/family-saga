@@ -1,10 +1,10 @@
 /* Släktsagan · domain.js — Family logic on top of the store: names, places, relatives, ancestors, blobs and thumbnails. */
-import { loadImg } from './media.js?v=69';
-import { renderAll, select, setFocus } from './router.js?v=69';
-import { Share } from './share.js?v=69';
-import { ALL, S, applyView, bumpRev, ui } from './state.js?v=69';
-import { Store } from './store.js?v=69';
-import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=69';
+import { loadImg } from './media.js?v=70';
+import { renderAll, select, setFocus } from './router.js?v=70';
+import { Share } from './share.js?v=70';
+import { ALL, S, applyView, bumpRev, ui } from './state.js?v=70';
+import { Store } from './store.js?v=70';
+import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=70';
 
 /* ============ Domain helpers ============ */
 const P=id=>S.persons[id];
@@ -37,6 +37,14 @@ const initials=p=>{const ok=x=>x&&/^[A-ZÅÄÖÉŁ]/i.test(x)&&!/^(av|von|de|af|
   const first=(p.callName&&ok(p.callName)?p.callName:gs[0])||ss[0]||'?';
   const second=ss.length?(first===ss[0]?ss[1]:ss[0]):gs.find(w=>w!==first&&!/^[IVX]+$/.test(w));
   return (first[0]+(second?second[0]:'')).toUpperCase();};
+/* Certainty: how sure the researcher is that the person existed and belongs where they stand.
+   No field means attested (belagd); unknown values read as attested and are left alone. */
+const certOf=p=>KinCore.certaintyOf(p);
+const CERT_SV=KinCore.CERTAINTY_SV;
+const CERT_HINT='Belagd: du har sett källan själv. Trolig: flera uppgifter pekar åt samma håll. Overifierad: hämtad från någon annans träd eller en gissning.';
+/** A small label for a probable or unverified person, '' for an attested one. As a button when it opens the choice. */
+function certTag(p,button){const c=certOf(p); if(!c) return ''; const inner=`<span class="cert-ico" aria-hidden="true">${c==='unverified'?'?':''}</span>${CERT_SV[c]}`;
+  return button?`<button type="button" class="cert-tag cert-${c}" data-cert title="Hur säker är personen? Tryck för att ändra">${inner}</button>`:`<span class="cert-tag cert-${c}" title="${CERT_SV[c]}">${inner}</span>`;}
 function lifespan(p){const b=yearOf(p.birthDate),d=yearOf(p.deathDate); if(!b&&!d) return p.deceased?'†':''; return (b||'?')+' – '+(d||(p.deceased?'?':b&&NOW_Y-b<105?'':'?'));}
 const sexColor=p=>p&&p.sex==='M'?'var(--male)':p&&p.sex==='K'?'var(--female)':'var(--unk)';
 const placeName=id=>id&&S.places[id]?S.places[id].name:'';
@@ -213,4 +221,4 @@ function ensurePlace(name){
 function ageAt(p){const b=yearOf(p.birthDate),d=yearOf(p.deathDate); if(b&&d) return d-b; return null;}
 function personLabel(p){const ls=lifespan(p); return fullName(p)+(ls?' ('+ls.replace(/\s/g,'')+')':'');}
 
-export { sharpenOldThumbs, resample, bestUrl, NAME_TYPES, formerNamesText, allNames, sharedIndex, P, givenName, shortName, fullName, givenHtml, fullHtml, initials, lifespan, sexColor, placeName, children, partners, siblings, isImg, isAudio, avatarMedia, cropPct, avImg, BLOB, BLOB_WAIT, IDB, PIXEL, blobId, thumbUrl, makeThumb, murl, _blobTimer, needBlob, loadBlobs, blobUrl, storeBlob, migrateInline, backfillThumbs, blobRefs, avatarUrl, homeIn, homePerson, goHome, setHome, ancestorsOf, descendantsOf, scopeSet, lifeEvents, ensurePlace, ageAt, personLabel };
+export { certOf, CERT_SV, CERT_HINT, certTag, sharpenOldThumbs, resample, bestUrl, NAME_TYPES, formerNamesText, allNames, sharedIndex, P, givenName, shortName, fullName, givenHtml, fullHtml, initials, lifespan, sexColor, placeName, children, partners, siblings, isImg, isAudio, avatarMedia, cropPct, avImg, BLOB, BLOB_WAIT, IDB, PIXEL, blobId, thumbUrl, makeThumb, murl, _blobTimer, needBlob, loadBlobs, blobUrl, storeBlob, migrateInline, backfillThumbs, blobRefs, avatarUrl, homeIn, homePerson, goHome, setHome, ancestorsOf, descendantsOf, scopeSet, lifeEvents, ensurePlace, ageAt, personLabel };
