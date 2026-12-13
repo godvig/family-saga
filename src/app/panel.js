@@ -1,17 +1,17 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=69';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=69';
-import { confirmBox, modal, openPersonModal } from './modal.js?v=69';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=69';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=69';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=69';
-import { logSection } from './research.js?v=69';
-import { linkModal } from './start.js?v=69';
-import { ALL, S, ui } from './state.js?v=69';
-import { Hist, Store } from './store.js?v=69';
-import { openCard } from './theme.js?v=69';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=69';
-import { fillNames, hideModal } from './views.js?v=69';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=70';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=70';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=70';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=70';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=70';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=70';
+import { logSection } from './research.js?v=70';
+import { linkModal } from './start.js?v=70';
+import { ALL, S, ui } from './state.js?v=70';
+import { Hist, Store } from './store.js?v=70';
+import { openCard } from './theme.js?v=70';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=70';
+import { fillNames, hideModal } from './views.js?v=70';
 
 /* ============ PANEL ============ */
 function renderPanel(){
@@ -43,7 +43,7 @@ function personPanel(p){
   const aboutLabel=a=>{if(!a) return 'Allmänt'; if(a.startsWith('event:')){const e=(p.events||[]).find(e=>'event:'+e.id===a); return e?e.type+(e.date?' '+e.date:''):'Händelse';} return a;};
   return `<div class="ph"><div class="top">
       ${ed?`<label class="avatar clickable" style="border-color:${sexColor(p)}" title="${av?'Byt profilbild':'Lägg till profilbild'}">${av?avImg(p):`<span>${esc(initials(p))}</span>`}<input type="file" id="uplAv" multiple accept="${photoAccept()}" hidden></label>`:`<div class="avatar" style="border-color:${sexColor(p)}">${av?avImg(p):esc(initials(p))}</div>`}
-      <div style="flex:1;min-width:0"><h3>${fullHtml(p)}</h3>${p.formerNames&&formerNamesText(p)?`<div class="fname">${esc(formerNamesText(p))}</div>`:''}<div class="sub">${esc(lifespan(p))}${age!=null?` · ${age} år`:''}${p.occupation?` · ${esc(p.occupation)}`:''}</div></div>
+      <div style="flex:1;min-width:0"><h3>${fullHtml(p)}</h3>${certTag(p,ed&&!ui.simple)}${p.formerNames&&formerNamesText(p)?`<div class="fname">${esc(formerNamesText(p))}</div>`:''}<div class="sub">${esc(lifespan(p))}${age!=null?` · ${age} år`:''}${p.occupation?` · ${esc(p.occupation)}`:''}</div></div>
       ${(()=>{const b=(ui.trail||[]).filter(id=>P(id)&&id!==p.id).pop(); return b?`<button class="iconbtn" data-act="back" title="Tillbaka till ${esc(shortName(P(b)))}" aria-label="Tillbaka till ${esc(shortName(P(b)))}" style="margin-left:auto"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5L5 8l4.5 4.5"/></svg></button>${closeBtn.replace(' style="margin-left:auto"','')}`:closeBtn;})()}</div>
     <div class="acts">
       <button class="btn sm" data-act="card">Personkort</button>${ed&&av?'<button class="btn sm" data-act="photo" title="Flytta och zooma bilden så att ansiktet hamnar rätt">Justera bild</button>':''}
@@ -235,7 +235,7 @@ function bindPanel(){
   pn.querySelectorAll('[data-place]').forEach(el=>el.onclick=e=>{e.preventDefault();select('place',el.dataset.place);});
   pn.querySelectorAll('[data-src]').forEach(el=>el.onclick=e=>{e.preventDefault();select('source',el.dataset.src);});
   if(!ui.sel) return;
-  if(ui.sel.type==='person') bindPersonPanel(P(ui.sel.id));
+  if(ui.sel.type==='person'){ const c=pn.querySelector('[data-cert]'); if(c) c.onclick=()=>certaintyModal(ui.sel.id); bindPersonPanel(P(ui.sel.id)); }
   fillNames(pn);
   if(ui.sel.type==='place') bindPlacePanel(S.places[ui.sel.id]);
   if(ui.sel.type==='source') bindSourcePanel(S.sources[ui.sel.id]);

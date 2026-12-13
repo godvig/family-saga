@@ -1,10 +1,10 @@
 /* Släktsagan · dups.js — Duplicate finder and merging. */
-import { P, children, fullName, partners, placeName } from './domain.js?v=69';
-import { confirmBox } from './modal.js?v=69';
-import { setFocus } from './router.js?v=69';
-import { ALL, S, ui } from './state.js?v=69';
-import { Hist, Store } from './store.js?v=69';
-import { $, clone, dupScore, esc, norm, nrm, toast } from './util.js?v=69';
+import { P, children, fullName, partners, placeName } from './domain.js?v=70';
+import { confirmBox } from './modal.js?v=70';
+import { setFocus } from './router.js?v=70';
+import { ALL, S, ui } from './state.js?v=70';
+import { Hist, Store } from './store.js?v=70';
+import { $, clone, dupScore, esc, norm, nrm, toast } from './util.js?v=70';
 
 /* ============ DUPLICATES ============ */
 function findDups(){
@@ -49,6 +49,8 @@ async function mergePersons(keepId,dropId){
   k.spouseIds=[...new Set([...(k.spouseIds||[]),...(d.spouseIds||[])])].filter(x=>x!==keepId&&x!==dropId);
   k.notDup=[...new Set([...(k.notDup||[]),...(d.notDup||[])])].filter(x=>x!==dropId);
   if(d.home) k.home=true;
+  // certainty: the surer record wins (belagd before trolig before overifierad)
+  {const c=KinCore.mergedCertainty(k,d); if(c) k.certainty=c; else delete k.certainty;}
   await Store.put(k,{silent:true});
   for(const o of Object.values(ALL.persons)){ if(o.id===keepId||o.id===dropId) continue; let ch=false; const q=clone(o);
     if(q.fatherId===dropId){q.fatherId=keepId;ch=true;} if(q.motherId===dropId){q.motherId=keepId;ch=true;}

@@ -485,3 +485,100 @@ describe('share links with a person', () => {
     expect(parseShareLink('?p=p_1', `#visa-${id}.${R}?p=p_1`)).toBeNull();
   });
 });
+
+/* Certainty: how sure the researcher is about a person as a whole. Synthetic people only. */
+describe('person certainty', () => {
+  const { certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty, parseGedcom, redactLiving, splitForReaders, diffNews, hashArchive, CERTAINTY_SV } = core;
+  const ged = (indis) => ['0 HEAD', '1 CHAR UTF-8', ...indis.flatMap((lines, i) => [`0 @I${i + 1}@ INDI`, `1 NAME Fictional${i + 1} /Example/`, ...lines]), '0 TRLR'].join('\n');
+  const people = (text) => Object.values(parseGedcom(text, { now: '2026-01-01T00:00:00Z' }).persons);
+
+  it('reads a missing or unknown value as attested, and only the two known values as uncertain', () => {
+    expect(certaintyOf({})).toBe('');
+    expect(certaintyOf(null)).toBe('');
+    expect(certaintyOf({ certainty: 'probable' })).toBe('probable');
+    expect(certaintyOf({ certainty: 'unverified' })).toBe('unverified');
+    expect(certaintyOf({ certainty: 'disputed' })).toBe('');
+    expect(certaintyOf({ certainty: 'Unverified' })).toBe('');
+    expect(CERTAINTY_SV).toEqual({ '': 'Belagd', probable: 'Trolig', unverified: 'Overifierad' });
+  });
+
+  it('writes GEDCOM _CERT only for probable and unverified people', () => {
+    expect(gedcomCertainty({})).toEqual([]);
+    expect(gedcomCertainty({ certainty: 'probable' })).toEqual(['1 _CERT probable']);
+    expect(gedcomCertainty({ certainty: 'unverified' })).toEqual(['1 _CERT unverified']);
+    expect(gedcomCertainty({ certainty: 'disputed' })).toEqual([]);
+  });
+
+  it('round-trips the three states through GEDCOM', () => {
+    const src = [{}, { certainty: 'probable' }, { certainty: 'unverified' }];
+    const back = people(ged(src.map((p) => gedcomCertainty(p))));
+    expect(back.map((p) => p.certainty)).toEqual([undefined, 'probable', 'unverified']);
+    expect(back.every((p) => !p.notes)).toBe(true);
+  });
+
+  it('reads a note that starts with OVERIFIERAD, OVERIFIERAT or TROLIG, and leaves the note as it is', () => {
+    const r = parseGedcom(ged([
+      ['1 NOTE OVERIFIERAD – från ett träd på nätet'],
+      ['1 NOTE overifierat, kolla husförhören'],
+      ['1 NOTE Trolig: samma gård och årtal'],
+      ['1 NOTE   TROLIG'],
+      ['1 NOTE Troligen född på gården'],
+      ['1 NOTE Uppgiften är OVERIFIERAD'],
+      ['1 NOTE Ok', '1 NOTE TROLIG enligt mantalslängd', '1 NOTE OVERIFIERAD också'],
+      ['1 BIRT', '2 NOTE OVERIFIERAD datum'],
+    ]));
+    const ps = Object.values(r.persons);
+    expect(ps.map((p) => p.certainty)).toEqual(['unverified', 'unverified', 'probable', 'probable', undefined, undefined, 'unverified', undefined]);
+    expect(ps[0].notes).toBe('OVERIFIERAD – från ett träd på nätet');
+    expect(ps[6].notes).toBe('Ok\n\nTROLIG enligt mantalslängd\n\nOVERIFIERAD också');
+    expect(r.stats.probable).toBe(2);
+    expect(r.stats.unverified).toBe(3);
+  });
+
+  it('lets _CERT win over a note, and skips an unknown _CERT value with a warning', () => {
+    const ps = people(ged([['1 _CERT probable', '1 NOTE OVERIFIERAD'], ['1 _CERT maybe']]));
+    expect(ps[0].certainty).toBe('probable');
+    expect(ps[1].certainty).toBeUndefined();
+    const r = parseGedcom(ged([['1 _CERT maybe']]));
+    expect(r.warnings.join(' ')).toContain('_CERT (1)');
+    expect(certaintyFromNote('OVERIFIERADE')).toBe('');
+  });
+
+  it('reads the Swedish words from a spreadsheet', () => {
+    expect(certaintyFromText('Belagd')).toBe('');
+    expect(certaintyFromText('')).toBe('');
+    expect(certaintyFromText(' trolig ')).toBe('probable');
+    expect(certaintyFromText('OVERIFIERAD')).toBe('unverified');
+    expect(certaintyFromText('unverified')).toBe('unverified');
+    expect(certaintyFromText('kanske')).toBeNull();
+  });
+
+  it('keeps the surer record when two are merged', () => {
+    const A = {}, T = { certainty: 'probable' }, O = { certainty: 'unverified' }, X = { certainty: 'disputed' };
+    expect(mergedCertainty(O, A)).toBe('');           // one attested: the result is attested
+    expect(mergedCertainty(A, O)).toBe('');
+    expect(mergedCertainty(O, T)).toBe('probable');   // both uncertain: probable before unverified
+    expect(mergedCertainty(T, O)).toBe('probable');
+    expect(mergedCertainty(O, O)).toBe('unverified');
+    expect(mergedCertainty(X, O)).toBe('disputed');   // an unknown value reads as attested and stays
+    expect(mergedCertainty(O, X)).toBe('');
+  });
+
+  it('never shows a living person\'s certainty to a reader, but keeps it for editors', () => {
+    const data = { persons: {
+      alive: { kind: 'person', id: 'alive', given: 'Fictional', birthDate: '1990', certainty: 'unverified' },
+      dead: { kind: 'person', id: 'dead', given: 'Fictional', birthDate: '1820', deathDate: '1890', certainty: 'probable' },
+    } };
+    expect(redactLiving(data.persons.alive).certainty).toBeUndefined();
+    const { pub, priv } = splitForReaders(data, 2026);
+    expect('certainty' in pub.persons.alive).toBe(false);
+    expect(pub.persons.dead.certainty).toBe('probable');
+    expect(priv.persons.alive.certainty).toBe('unverified');
+  });
+
+  it('names a changed certainty in what is new', () => {
+    const before = { persons: { a: { kind: 'person', id: 'a', given: 'Fictional' } } };
+    const after = { persons: { a: { kind: 'person', id: 'a', given: 'Fictional', certainty: 'unverified' } } };
+    expect(diffNews(hashArchive(before), before, after, 'me').changed.a).toEqual(['säkerhet']);
+  });
+});

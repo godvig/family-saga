@@ -1,10 +1,10 @@
 /* Släktsagan · modal.js — Modals and the add/edit person dialog. */
-import { NAME_TYPES, P, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=69';
-import { personByLabel, personOptions, placeOptions } from './panel.js?v=69';
-import { renderAll, setFocus } from './router.js?v=69';
-import { S, ui } from './state.js?v=69';
-import { Store } from './store.js?v=69';
-import { clone, esc, toast, uid } from './util.js?v=69';
+import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=70';
+import { personByLabel, personOptions, placeOptions } from './panel.js?v=70';
+import { renderAll, setFocus } from './router.js?v=70';
+import { S, ui } from './state.js?v=70';
+import { Store } from './store.js?v=70';
+import { clone, esc, toast, uid } from './util.js?v=70';
 
 /* ============ Modal ============ */
 function modal(html,onMount){
@@ -40,6 +40,7 @@ function openPersonModal(p,ctx){
     if(ctx.rel==='partner'){p.sex=base.sex==='M'?'K':base.sex==='K'?'M':'';}
     if(ctx.rel==='sibling'){p.fatherId=base.fatherId||''; p.motherId=base.motherId||''; p.surname=base.surname||'';}
   }
+  const cert0=certOf(p);
   const relTitle={father:'far till',mother:'mor till',child:'barn till',partner:'partner till',sibling:'syskon till'}[ctx.rel];
   const pl=id=>esc(id&&P(id)?personLabel(P(id)):'');
   modal(`<h3>${isNew?(base?'Lägg till '+relTitle+' '+esc(fullName(base)):'Ny person'):'Redigera '+esc(fullName(p))}</h3>
@@ -55,6 +56,7 @@ function openPersonModal(p,ctx){
     <div class="row2"><label class="f"><span>Död (datum)</span><input class="t" id="mDD" value="${esc(p.deathDate||'')}"></label>
     <label class="f"><span>Dödsort</span><input class="t" id="mDP" list="dlPlaces" value="${esc(placeName(p.deathPlace))}"></label></div>
     <label class="chk small" style="margin:-4px 0 8px"><input type="checkbox" id="mDec" ${p.deceased?'checked':''}> Avliden, datum okänt <span class="muted">– annars kan personen räknas som levande och döljas för den som har läslänken</span></label>
+    ${certField(p)}
     ${placeOptions()}
     ${ctx.rel==='father'||ctx.rel==='mother'?'':`<div class="row2"><label class="f"><span>Far</span><input class="t" id="mF" list="dlPersons2" value="${pl(p.fatherId)}" placeholder="${p.fatherId&&!P(p.fatherId)?'Dold i den här vyn – lämna tomt':'Sök befintlig person'}"></label>
     <label class="f"><span>Mor</span><input class="t" id="mM" list="dlPersons2" value="${pl(p.motherId)}" placeholder="${p.motherId&&!P(p.motherId)?'Dold i den här vyn – lämna tomt':'Sök befintlig person'}"></label></div>
@@ -90,6 +92,7 @@ function openPersonModal(p,ctx){
         if(q('#mF')){const fv=q('#mF').value.trim(),mv=q('#mM').value.trim(); const f=personByLabel(fv),m=personByLabel(mv);
           if(fv&&!f){toast('Hittade inte fadern i listan.');return;} if(mv&&!m){toast('Hittade inte modern i listan.');return;}
           p.fatherId=f?f.id:(!fv&&p.fatherId&&!P(p.fatherId)?p.fatherId:''); p.motherId=m?m.id:(!mv&&p.motherId&&!P(p.motherId)?p.motherId:'');}
+        setCert(p,ov,cert0);
         if(isNew) p.createdAt=new Date().toISOString();
         target=p;
       }
@@ -117,9 +120,28 @@ function openPersonModal(p,ctx){
     ov.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT') q('[data-ok]').click();});
   });
 }
+/* "Hur säker är personen?" as three choices with one line of explanation. Shown with what the
+   person reads as; an unknown value shows as Belagd and stays until another choice is made. */
+function certField(p){const c=certOf(p);
+  return `<div class="f certpick" role="radiogroup" aria-labelledby="mCertLab"><span class="lab" id="mCertLab">Hur säker är personen?</span>
+    <div class="seg cert-seg">${['','probable','unverified'].map(k=>`<label><input type="radio" name="mCert" value="${k}" ${k===c?'checked':''}><span>${CERT_SV[k]}</span></label>`).join('')}</div>
+    <div class="hint">${esc(CERT_HINT)}</div></div>`;}
+/** Write the choice onto p, but only if it differs from what the dialog opened with. */
+function setCert(p,ov,was){const r=ov.querySelector('input[name=mCert]:checked'); const v=r?r.value:was; if(v===was) return; if(v) p.certainty=v; else delete p.certainty;}
+/** The choice on its own, from the label by the name in the panel or on the person card. */
+function certaintyModal(id){
+  const p0=P(id); if(!p0||!Store.canEdit) return; const was=certOf(p0);
+  modal(`<h3>${esc(fullName(p0))}</h3>${certField(p0)}<div class="foot"><button class="btn" data-x>Avbryt</button><button class="btn primary" data-ok>Spara</button></div>`,(ov,close)=>{
+    ov.querySelector('[data-x]').onclick=close;
+    const first=ov.querySelector('input[name=mCert]:checked')||ov.querySelector('input[name=mCert]'); if(first) first.focus();
+    ov.querySelector('[data-ok]').onclick=()=>{ const cur=P(id); if(!cur){close(); return;} const q=clone(cur); setCert(q,ov,was); close();
+      if(certOf(q)!==certOf(cur)||q.certainty!==cur.certainty){ Store.put(q); toast(fullName(q)+': '+CERT_SV[certOf(q)]); } };
+    ov.addEventListener('keydown',e=>{if(e.key==='Enter') ov.querySelector('[data-ok]').click();});
+  });
+}
 function patronym(f){
   // Suggest a family surname: keep father's surname unless it's a patronymic
   const s=f.surname||''; if(/(son|dotter)$/i.test(s)) return ''; return s;
 }
 
-export { modal, confirmBox, openPersonModal, patronym };
+export { modal, confirmBox, openPersonModal, certaintyModal, patronym };

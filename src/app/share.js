@@ -1,12 +1,12 @@
 /* Släktsagan · share.js — Sharing: end-to-end encrypted trees on Supabase, publish, merge, history. */
-import { Unpub } from './backup.js?v=69';
-import { BLOB, IDB, P, blobRefs, fullName, homePerson, migrateInline } from './domain.js?v=69';
-import { confirmBox, modal } from './modal.js?v=69';
-import { renderAll, setFocus } from './router.js?v=69';
-import { trees } from './start.js?v=69';
-import { ALL, applyView, archiveData, cols, ui } from './state.js?v=69';
-import { Hist, Store, setStatus } from './store.js?v=69';
-import { $, esc, toast } from './util.js?v=69';
+import { Unpub } from './backup.js?v=70';
+import { BLOB, IDB, P, blobRefs, fullName, homePerson, migrateInline } from './domain.js?v=70';
+import { confirmBox, modal } from './modal.js?v=70';
+import { renderAll, setFocus } from './router.js?v=70';
+import { trees } from './start.js?v=70';
+import { ALL, applyView, archiveData, cols, ui } from './state.js?v=70';
+import { Hist, Store, setStatus } from './store.js?v=70';
+import { $, esc, toast } from './util.js?v=70';
 
 /* ============ Boot ============ */
 /* ============ SHARING (Supabase, end-to-end encrypted) ============

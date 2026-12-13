@@ -121,6 +121,12 @@ table.list{width:100%;border-collapse:collapse;background:var(--card);border:1px
 .tree-tools{position:absolute;top:14px;left:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:7px 10px;box-shadow:var(--shadow);z-index:5}
 .tree-tools .fname{font-family:var(--serif);font-weight:600;font-size:15px;margin-right:4px}
 .card rect.bg{fill:var(--card);stroke:var(--line2);stroke-width:1}
+/* Certainty: dotted frame for probable, dashed frame and a "?" on the corner for unverified. Before the hover,
+   focus and highlight rules, which change the frame's colour and width but keep its pattern. */
+.card.cert-probable rect.bg{stroke:var(--ink3);stroke-width:1.7;stroke-dasharray:.1 3.8;stroke-linecap:round}
+.card.cert-unverified rect.bg{stroke:var(--ink3);stroke-width:1.4;stroke-dasharray:6 3.5}
+.card .certq circle{fill:var(--card);stroke:var(--ink3);stroke-width:1.2;stroke-dasharray:2.4 1.8}
+.card .certq text{font-size:11px;font-weight:700;fill:var(--ink2)}
 .card:hover rect.bg{stroke:var(--ink2)}
 .card.focus rect.bg{stroke:var(--accent);stroke-width:2.5}
 .card.sel rect.bg{fill:var(--accent2)}
@@ -965,3 +971,22 @@ body.dragging-files #view::after{content:'Släpp bilden på en person';position:
   .m-body>.sgroup:first-child{border-top:0;padding-top:0}
   .ov>.modal>.foot{flex:none;margin:0;padding:10px 16px;border-top:1px solid var(--line);background:var(--card);border-radius:0 0 16px 16px}
 }
+
+/* Certainty label by the name (panel, person card, person list) and the choice in the person dialog */
+.cert-tag{display:inline-flex;align-items:center;gap:4px;width:max-content;font:600 11.5px/1.2 var(--sans);padding:3px 9px;margin-top:6px;border-radius:99px;border:1.5px dashed var(--ink3);background:transparent;color:var(--ink2)}
+.cert-tag.cert-probable{border-style:dotted;border-width:2px}
+.cert-ico{font-weight:700}
+.cert-ico:empty{display:none}
+button.cert-tag{cursor:pointer}
+button.cert-tag:hover{border-color:var(--ink2);color:var(--ink)}
+.list .cert-tag{margin:0 0 0 6px;font-size:10.5px;padding:1px 7px;vertical-align:1px}
+.pc-head .cert-tag{font-size:13px;margin-top:8px}
+.certpick .lab{display:block;margin-bottom:4px}
+.cert-seg{flex-wrap:wrap}
+.cert-seg label{display:flex;cursor:pointer;position:relative}
+.cert-seg input{position:absolute;opacity:0;pointer-events:none}
+.cert-seg span{padding:7px 14px;font-size:13px;border-left:1px solid var(--line2)}
+.cert-seg label:first-child span{border-left:none}
+.cert-seg input:checked+span{background:var(--ink);color:var(--paper)}
+.cert-seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:-2px}
+.pl-sel{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}

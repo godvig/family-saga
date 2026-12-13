@@ -517,6 +517,74 @@
     return { pub, priv };
   }
 
+  /* ------------------------------------------------ Certainty */
+
+  /*
+   * How sure the researcher is about a person as a whole: that they existed and belong where
+   * they stand in the tree. Stored as an optional `certainty` on the person: 'probable' or
+   * 'unverified'. No field means attested ("belagd"), the default. Any other value reads as
+   * attested but is left in the document until the user changes it, so a newer app version's
+   * values survive this one. Certainty per fact (a date, one parent link) would be a separate
+   * field on that fact and is not part of this.
+   */
+  /** @type {Record<string,number>} */
+  const CERTAINTY_RANK = { '': 0, probable: 1, unverified: 2 };
+  /** Swedish words for the three states, as shown in the app and written in CSV. */
+  const CERTAINTY_SV = /** @type {Record<string,string>} */ ({ '': 'Belagd', probable: 'Trolig', unverified: 'Overifierad' });
+
+  /** The certainty to act on: 'probable', 'unverified' or '' (attested, also for unknown values). @param {any} p @returns {''|'probable'|'unverified'} */
+  function certaintyOf(p) {
+    const c = p && p.certainty;
+    return c === 'probable' || c === 'unverified' ? c : '';
+  }
+
+  /**
+   * The certainty of two records merged into one: the surer of the two wins (attested before
+   * probable before unverified). Returns the value for the kept record's field; '' means
+   * remove it. When the kept record is at least as sure, its own value stays untouched.
+   * @param {any} keep @param {any} drop @returns {string}
+   */
+  function mergedCertainty(keep, drop) {
+    const a = certaintyOf(keep), b = certaintyOf(drop);
+    if (CERTAINTY_RANK[b] < CERTAINTY_RANK[a]) return b;
+    return keep && typeof keep.certainty === 'string' ? keep.certainty : '';
+  }
+
+  /**
+   * Certainty from a word in a spreadsheet cell or a GEDCOM _CERT value: Swedish (Belagd,
+   * Trolig, Overifierad) or the stored English values. null when the text means nothing here.
+   * @param {unknown} s @returns {''|'probable'|'unverified'|null}
+   */
+  function certaintyFromText(s) {
+    const t = String(s == null ? '' : s).trim().toLowerCase();
+    if (!t || t === 'belagd' || t === 'belagt' || t === 'attested') return '';
+    if (t === 'trolig' || t === 'troligt' || t === 'probable') return 'probable';
+    if (t === 'overifierad' || t === 'overifierat' || t === 'unverified') return 'unverified';
+    return null;
+  }
+
+  /**
+   * The GEDCOM lines for a person's certainty: `1 _CERT probable` or `1 _CERT unverified`,
+   * nothing for an attested person (and nothing for a value this version doesn't know).
+   * @param {any} p @returns {string[]}
+   */
+  function gedcomCertainty(p) {
+    const c = certaintyOf(p);
+    return c ? ['1 _CERT ' + c] : [];
+  }
+
+  /**
+   * A note that starts with the word OVERIFIERAD or OVERIFIERAT (any case) marks the person
+   * as unverified, one that starts with TROLIG as probable. The way researchers flagged this
+   * before the app had a field for it. @param {unknown} note @returns {''|'probable'|'unverified'}
+   */
+  function certaintyFromNote(note) {
+    const t = String(note == null ? '' : note).trimStart();
+    if (/^overifiera[dt](?![\p{L}\p{N}])/iu.test(t)) return 'unverified';
+    if (/^trolig(?![\p{L}\p{N}])/iu.test(t)) return 'probable';
+    return '';
+  }
+
   /* ------------------------------------------------ Share links */
 
   /**
@@ -561,7 +629,7 @@
   /** Swedish names for person fields, for "Karl: födelsedatum, bilder". */
   const FIELD_SV = /** @type {Record<string,string>} */ ({ given: 'namn', surname: 'namn', callName: 'namn', birthDate: 'födelse', birthPlace: 'födelse',
     deathDate: 'död', deathPlace: 'död', deceased: 'död', occupation: 'yrke', notes: 'anteckningar', story: 'berättelse', media: 'bilder och ljud',
-    events: 'händelser', citations: 'källor', fatherId: 'föräldrar', motherId: 'föräldrar', spouseIds: 'partner', sex: 'kön', home: '' });
+    events: 'händelser', citations: 'källor', certainty: 'säkerhet', fatherId: 'föräldrar', motherId: 'föräldrar', spouseIds: 'partner', sex: 'kön', home: '' });
   const IGNORE = new Set(['updatedAt', 'updatedBy', 'createdAt', 'kind', 'id']);
 
   /**
@@ -825,7 +893,7 @@
     const kid = (/** @type {GNode} */ n, /** @type {string} */ t) => n.kids.find(k => k.tag === t);
     const kidv = (/** @type {GNode} */ n, /** @type {string} */ t) => { const k = kid(n, t); return k ? k.val.trim() : ''; };
     const byX = {}; for (const r of roots) if (r.xref) byX[r.xref] = r;
-    const stats = { persons: 0, families: 0, sources: 0, places: 0, citations: 0, media: 0, skipped: /** @type {Record<string,number>} */ ({}) };
+    const stats = { persons: 0, families: 0, sources: 0, places: 0, citations: 0, media: 0, probable: 0, unverified: 0, skipped: /** @type {Record<string,number>} */ ({}) };
     const warnings = /** @type {string[]} */ ([]);
     const skip = (/** @type {string} */ t) => { stats.skipped[t] = (stats.skipped[t] || 0) + 1; };
     const noteText = (/** @type {GNode} */ n) => { const v = n.val.trim(); if (/^@[^@]+@$/.test(v)) { const r = byX[v]; return r ? r.val.trim() : ''; } return v; };
@@ -880,6 +948,7 @@
       }
       const sx = kidv(r, 'SEX').toUpperCase(); if (sx === 'M') p.sex = 'M'; else if (sx === 'F') p.sex = 'K';
       const notes = []; let birthDone = false, deathDone = false;
+      /** @type {''|'probable'|'unverified'|null} */ let cert = null; let noteCert = /** @type {''|'probable'|'unverified'} */ ('');
       for (const k of r.kids) {
         const t = k.tag;
         if (t === 'BIRT' && !birthDone) { birthDone = true; const d = fromGedDate(kidv(k, 'DATE')); if (d) p.birthDate = d; const pl = place(kid(k, 'PLAC')); if (pl) p.birthPlace = pl; p.citations.push(...cites(k, 'Födelse')); const nt = kid(k, 'NOTE'); if (nt) notes.push('Födelse: ' + noteText(nt)); }
@@ -905,7 +974,8 @@
           const nt = kid(k, 'NOTE'); const nts = nt ? noteText(nt) : ''; const d2 = [desc, nts].filter(Boolean).join(' – '); if (d2) e.desc = d2;
           p.events.push(e); p.citations.push(...cites(k, 'event:' + e.id));
         }
-        else if (t === 'NOTE') { const v = noteText(k); if (v) notes.push(v); }
+        else if (t === 'NOTE') { const v = noteText(k); if (v) notes.push(v); const c = certaintyFromNote(v); if (CERTAINTY_RANK[c] > CERTAINTY_RANK[noteCert]) noteCert = c; }
+        else if (t === '_CERT') { const c = certaintyFromText(k.val); if (c === null) skip(t); else if (cert === null) cert = c; }
         else if (t === 'SOUR') p.citations.push(...cites({ ...r, kids: [k] }, ''));
         else if (t === 'OBJE') stats.media++;
         else if (!['SEX', 'FAMC', 'FAMS', 'CHAN', 'RIN', 'REFN', '_UID', 'UID', 'RFN', 'AFN', 'SUBM', 'ANCI', 'DESI', 'RESN', 'ALIA', 'ASSO', 'CREA', '_UPD', 'EXID'].includes(t)) skip(t);
@@ -913,6 +983,8 @@
       for (const e of p.events) { if (!e.date) delete e.date; if (!e.placeId) delete e.placeId; }
       if (!p.events.length) delete p.events; if (!p.citations.length) delete p.citations;
       if (notes.length) p.notes = notes.join('\n\n');
+      // _CERT says it outright; otherwise a note that starts with OVERIFIERAD or TROLIG (the note stays as it is)
+      const certainty = cert !== null ? cert : noteCert; if (certainty) { p.certainty = certainty; stats[certainty]++; }
       persons[p.id] = p; perByX[r.xref] = p.id; stats.persons++;
     }
 
@@ -985,7 +1057,7 @@
     };
   }
 
-  const api = { onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews };
+  const api = { onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

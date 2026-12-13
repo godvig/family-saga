@@ -1,13 +1,13 @@
 /* Släktsagan · print.js — Printing and PDF/PNG export. */
-import { storyOf } from './card.js?v=69';
-import { P, avatarMedia, avatarUrl, blobUrl, children, fullName, isAudio, lifeEvents, lifespan, partners, personLabel, placeName, siblings } from './domain.js?v=69';
-import { fmtDur } from './panel.js?v=69';
-import { ui } from './state.js?v=69';
-import { saveFile } from './importexport.js?v=69';
-import { modal } from './modal.js?v=69';
-import { S } from './state.js?v=69';
-import { applyTheme, cssv, themeName } from './theme.js?v=69';
-import { esc, fmtDate, toast, yearOf, localDay } from './util.js?v=69';
+import { storyOf } from './card.js?v=70';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, blobUrl, children, fullName, isAudio, lifeEvents, lifespan, partners, personLabel, placeName, siblings } from './domain.js?v=70';
+import { fmtDur } from './panel.js?v=70';
+import { ui } from './state.js?v=70';
+import { saveFile } from './importexport.js?v=70';
+import { modal } from './modal.js?v=70';
+import { S } from './state.js?v=70';
+import { applyTheme, cssv, themeName } from './theme.js?v=70';
+import { esc, fmtDate, toast, yearOf, localDay } from './util.js?v=70';
 
 /* ============ PRINT / PDF ============ */
 function loadJsPDF(){return new Promise((res,rej)=>{if(window.jspdf) return res(); const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=res; s.onerror=()=>rej(new Error('Kunde inte ladda PDF-verktyget')); document.head.appendChild(s);});}
@@ -66,6 +66,20 @@ function printChart(svgEl,title,slug,{book}={}){
 const pdfT=s=>String(s??'').replace(/Ł/g,'L').replace(/ł/g,'l').replace(/[^\u0000-ÿ–—‘’“”…†•]/g,c=>c.normalize('NFD').replace(/[̀-ͯ]/g,'')).replace(/[^\u0000-ÿ–—‘’“”…†•]/g,'?');
 /** A file-name-safe slug: 'Släkten Åström' → 'slakten-astrom' (browsers fall back to 'download' on some characters). */
 const fileSlug=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'slaktsagan';
+/**
+ * The certainty mark on paper, as on the tree cards: "Trolig" in a dotted frame, "? Overifierad" in a
+ * dashed one. Drawn with its top left at x, y (mm); returns its width, or 0 for an attested person.
+ */
+function certPdf(doc,c,x,y,size=8.5){
+  if(!c) return 0; const label=(c==='unverified'?'? ':'')+CERT_SV[c];
+  doc.setFont('helvetica','bold'); doc.setFontSize(size); doc.setTextColor(93,85,75);
+  const h=size*0.353+2.4, w=doc.getTextWidth(pdfT(label))+4.4;
+  doc.setDrawColor(120,110,95); doc.setLineWidth(c==='probable'?0.45:0.3); doc.setLineCap(c==='probable'?'round':'butt');
+  doc.setLineDashPattern(c==='probable'?[0.01,1]:[1.4,0.8],0); doc.roundedRect(x,y,w,h,h/2,h/2,'S');
+  doc.setLineDashPattern([],0); doc.setLineCap('butt'); doc.setLineWidth(0.2);
+  doc.text(pdfT(label),x+2.2,y+h/2+size*0.353*0.36);
+  return w;
+}
 async function personPdf(p){
   try{
     toast('Skapar PDF…'); await loadJsPDF(); const {jsPDF}=window.jspdf;
@@ -76,6 +90,7 @@ async function personPdf(p){
     const av=avatarUrl(p); let photo=null; if(av) photo=await toDataURL(av);
     let tx=M; if(photo){try{doc.addImage(photo,photo.includes('image/png')?'PNG':'JPEG',M,y,32,40,undefined,'FAST'); tx=M+38;}catch(e){photo=null;}}
     doc.setFont('times','bold'); doc.setFontSize(24); doc.setTextColor(42,37,32); doc.text(pdfT(fullName(p)),tx,y+9);
+    const cert=certOf(p); if(cert){ certPdf(doc,cert,tx,y+12); y+=6; }
     doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(93,85,75);
     const life=[p.birthDate?'* '+fmtDate(p.birthDate)+(p.birthPlace?', '+placeName(p.birthPlace):''):'',p.deathDate?'† '+fmtDate(p.deathDate)+(p.deathPlace?', '+placeName(p.deathPlace):''):''].filter(Boolean);
     life.forEach((l,i)=>doc.text(pdfT(l),tx,y+17+i*6)); if(p.occupation) doc.text(pdfT(p.occupation),tx,y+17+life.length*6);
@@ -174,6 +189,7 @@ async function familyBookPdf(list,o,progress=()=>{}){
       const photo=o.photos?await imgOf(p):null, top=y; let x=M, w=W-2*M;
       let ph=0; if(photo){ const r=putImg(photo,M,y,24,30); if(r){ x=M+29; w=W-2*M-29; ph=r.h; } }
       txt(`${n}.  ${fullName(p)}`,{size:14,style:'bold',font:'times',x,w,lh:1.25});
+      if(certOf(p)){ need(7); y+=0.5; certPdf(doc,certOf(p),x,y); y+=6; }
       const ls=lifespan(p); if(ls||p.occupation) txt([ls,p.occupation].filter(Boolean).join(' · '),{size:9.5,color:MUTED,x,w});
       const st=storyOf(p); if(st) { y+=1; txt(st,{size:10.5,x,w,lh:1.5}); }
       if(ph&&y<top+ph+2) y=top+ph+2;
@@ -207,6 +223,11 @@ async function familyBookPdf(list,o,progress=()=>{}){
     if(n){ doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...MUTED); doc.text(pdfT(`${n} ${n===1?'person':'personer'}`),M,y+5); }
     doc.setFont('times','normal'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text(String(pg),W-M,y,{align:'right'}); y+=n?14:10; }
   y+=6; txt('Siffran framför varje namn är personens nummer i boken. Står ett nummer inom parentes efter ett namn finns personen med på ett eget ställe i boken.',{size:9.5,color:MUTED,lh:1.45});
+  // the certainty marks, explained only in a book that has them
+  const marks=['probable','unverified'].filter(c=>list.some(x=>certOf(x.p)===c));
+  if(marks.length){ y+=2; const why={probable:'flera uppgifter pekar åt samma håll.',unverified:'hämtad från någon annans träd eller en gissning.'};
+    for(const c of marks){ const mw=certPdf(doc,c,M,y); txt(`${CERT_SV[c]}: ${why[c]}`,{size:9.5,color:MUTED,x:M+mw+3,w:W-2*M-mw-3,lh:1.45}); y+=1.2; }
+    txt('Personer utan markering är belagda: källan är sedd.',{size:9.5,color:MUTED,lh:1.45}); }
 
   const pages=doc.getNumberOfPages(); for(let k=2;k<=pages;k++){ doc.setPage(k); const land=landPages.has(k); doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(150,140,125);
     doc.text(pdfT(o.title),M,(land?210:H)-9); doc.text(String(k),(land?297:W)-M,(land?210:H)-9,{align:'right'}); }
