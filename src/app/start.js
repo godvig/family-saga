@@ -1,19 +1,19 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=70';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=70';
-import { findDups, mergePersons } from './dups.js?v=70';
-import { confirmBox, modal } from './modal.js?v=70';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=70';
-import { PWA } from './pwa.js?v=70';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=70';
-import { Share } from './share.js?v=70';
-import { countVisit } from './stats.js?v=70';
-import { renderAll, setFocus } from './router.js?v=70';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=70';
-import { Store } from './store.js?v=70';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=70';
-import { $, clone, esc, toast, yearOf } from './util.js?v=70';
-import { fillNames } from './views.js?v=70';
+import { demoActive } from './demo.js?v=71';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=71';
+import { findDups, mergePersons } from './dups.js?v=71';
+import { confirmBox, modal } from './modal.js?v=71';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=71';
+import { PWA } from './pwa.js?v=71';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=71';
+import { Share } from './share.js?v=71';
+import { countVisit } from './stats.js?v=71';
+import { renderAll, setFocus } from './router.js?v=71';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=71';
+import { Store } from './store.js?v=71';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=71';
+import { $, clone, esc, toast, yearOf } from './util.js?v=71';
+import { fillNames } from './views.js?v=71';
 
 /* ============ START ============ */
 function heroArt(){

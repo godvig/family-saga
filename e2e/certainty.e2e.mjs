@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, fakeServer, fresh, importExample, wire } from './fixtures.mjs';
+import { test, expect, example, fakeServer, fresh, importExample, wire } from './fixtures.mjs';
 
 /* How sure a person is: Belagd (no field), Trolig, Overifierad. Synthetic people from the example
-   CSV only. Desktop and phone. */
+   CSV only (and the royal example, which marks Gustav IV Adolf as probable). Desktop and phone. */
 const byGiven = (page, given) => page.evaluate((g) => Object.values(app.ALL.persons).find((p) => p.given === g).id, given);
 const certOf = (page, id) => page.evaluate((id) => app.ALL.persons[id].certainty, id);
 async function choose(page, value) {
@@ -14,6 +14,14 @@ async function treeAround(page, id) {
   await page.evaluate((id) => { app.setFocus(id); app.ui.treeKey = null; location.hash = 'trad'; app.renderAll(true); }, id);
   await expect(page.locator('#treeSvg g.card').first()).toBeVisible();
 }
+/** The example CSV without its two marked people: an archive from before the field existed. */
+async function importUnmarked(page) {
+  await importExample(page);
+  await page.evaluate(async () => {
+    await app.Store.putMany(Object.values(app.ALL.persons).filter((p) => 'certainty' in p).map((p) => { const q = { ...p }; delete q.certainty; return q; }));
+  });
+  expect(await page.evaluate(() => Object.values(app.ALL.persons).some((p) => 'certainty' in p))).toBe(false);
+}
 const cardOf = (page, id) => page.locator(`#treeSvg g.card[data-k="${id}"]`).first();
 const marks = (page) => page.evaluate(() => ({
   probable: document.querySelectorAll('#treeSvg g.card.cert-probable').length,
@@ -23,7 +31,7 @@ const marks = (page) => page.evaluate(() => ({
 }));
 
 test('Overifierad from the edit dialog: marked in all three card formats, kept after reload, undoable', async ({ page }) => {
-  await importExample(page);
+  await importUnmarked(page);
   const id = await byGiven(page, 'Harald');
   await treeAround(page, id);
   expect(await marks(page)).toEqual({ probable: 0, unverified: 0, q: 0, dashed: 0 });
@@ -149,6 +157,36 @@ test('a GEDCOM note that starts with OVERIFIERAD or TROLIG marks the person and 
   expect(got).toEqual([['Belagd', '', ''], ['Fiktiv', 'unverified', 'OVERIFIERAD, från ett träd på nätet'], ['Påhittad', 'probable', 'Trolig enligt husförhören']]);
 });
 
+test('the example files mark two people, and a word the app does not know is read as Overifierad', async ({ page }) => {
+  await importExample(page);
+  const states = () => page.evaluate(() => Object.fromEntries(Object.values(app.ALL.persons).filter((p) => p.certainty).map((p) => [p.given, p.certainty])));
+  expect(await states()).toEqual({ Greta: 'unverified', Per: 'probable' });
+
+  // the Excel version of the example says the same
+  await fresh(page);
+  await page.evaluate(() => { location.hash = 'import'; });
+  await page.setInputFiles('#impFile', 'examples/slaktsagan-import-example.xlsx');
+  await expect(page.locator('select[data-map="certainty"]')).not.toHaveValue('');
+  await page.click('#impGo');
+  await expect.poll(() => page.evaluate(() => Object.keys(app.ALL.persons).length)).toBe(10);
+  expect(await states()).toEqual({ Greta: 'unverified', Per: 'probable' });
+
+  await fresh(page);
+  await page.evaluate(() => { location.hash = 'import'; });
+  const csv = '\ufeffFörnamn;Efternamn;Säkerhet\r\nFiktiv;Ett;Troligt\r\nFiktiv;Två;kanske\r\nFiktiv;Tre;\r\nFiktiv;Fyra;Osäker\r\n';
+  await page.setInputFiles('#impFile', { name: 'ord.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.click('#impGo');
+  await expect(page.locator('.ov')).toContainText('Okänd säkerhet (kanske) lästes in som overifierad');
+  const got = await page.evaluate(() => Object.fromEntries(Object.values(app.ALL.persons).map((p) => [p.surname, p.certainty || ''])));
+  expect(got).toEqual({ Ett: 'probable', Två: 'unverified', Tre: '', Fyra: 'unverified' });
+});
+
+test('the royal example marks Gustav IV Adolf as probable', async ({ page }) => {
+  await example(page);
+  const marked = await page.evaluate(() => Object.values(app.ALL.persons).filter((p) => p.certainty).map((p) => [p.id, p.certainty]));
+  expect(marked).toEqual([['p_ga4', 'probable']]);
+});
+
 test('a shared read-only link shows the mark, but never for a living person', async ({ browser }) => {
   const server = fakeServer();
   const ctxA = await browser.newContext(), ctxB = await browser.newContext();
@@ -178,7 +216,7 @@ test('a shared read-only link shows the mark, but never for a living person', as
 });
 
 test('an archive without the field looks as before: no marks anywhere', async ({ page }) => {
-  await importExample(page);
+  await importUnmarked(page);
   const id = await byGiven(page, 'Harald');
   for (const size of ['big', 'compact', 'auto']) {
     await treeAround(page, id);

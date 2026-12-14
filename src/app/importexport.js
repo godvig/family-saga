@@ -1,13 +1,13 @@
 /* Släktsagan · importexport.js — Excel/CSV and GEDCOM import, export (GEDCOM, CSV, JSON backup). */
-import { Backup } from './backup.js?v=70';
-import { exitDemo } from './demo.js?v=70';
-import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=70';
-import { confirmBox, modal } from './modal.js?v=70';
-import { E } from './panel.js?v=70';
-import { renderAll, setFocus } from './router.js?v=70';
-import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=70';
-import { Hist, Store } from './store.js?v=70';
-import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=70';
+import { Backup } from './backup.js?v=71';
+import { exitDemo } from './demo.js?v=71';
+import { P, blobId, blobUrl, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=71';
+import { confirmBox, modal } from './modal.js?v=71';
+import { E } from './panel.js?v=71';
+import { renderAll, setFocus } from './router.js?v=71';
+import { ALL, COLS, KIND, S, ui, withAll } from './state.js?v=71';
+import { Hist, Store } from './store.js?v=71';
+import { $, clone, dateKey, esc, gedDate, norm, parseDelimited, toast, uid, yearOf, localDay } from './util.js?v=71';
 
 /* ============ IMPORT / EXPORT ============ */
 const FIELDS=[
@@ -177,7 +177,9 @@ function renderImportStep2(){
 }
 function mapRow(r){
   const g=k=>imp.map[k]!=null?String(r[imp.map[k]]??'').trim():'';
-  const o={ref:g('ref'),given:g('given'),callName:g('callName'),surname:g('surname'),sex:'',birthDate:g('birthDate'),birthPlace:g('birthPlace'),deathDate:g('deathDate'),deathPlace:g('deathPlace'),occupation:g('occupation'),father:g('father'),mother:g('mother'),spouse:g('spouse'),notes:g('notes'),source:g('source'),certainty:KinCore.certaintyFromText(g('certainty'))||''};
+  const o={ref:g('ref'),given:g('given'),callName:g('callName'),surname:g('surname'),sex:'',birthDate:g('birthDate'),birthPlace:g('birthPlace'),deathDate:g('deathDate'),deathPlace:g('deathPlace'),occupation:g('occupation'),father:g('father'),mother:g('mother'),spouse:g('spouse'),notes:g('notes'),source:g('source'),certainty:''};
+  // A word this version doesn't know is read as unverified, never as attested, and named in the summary
+  {const t=KinCore.certaintyFromText(g('certainty')); if(t===null){o.certainty='unverified'; o.certOdd=g('certainty').trim();} else o.certainty=t;}
   const fn=g('fullname'); if(fn&&!o.given&&!o.surname){const parts=fn.split(/\s+/); o.surname=parts.length>1?parts.pop():''; o.given=parts.join(' ');}
   const sx=norm(g('sex')); o.sex=/^(m|man|male|pojke|herr)$/.test(sx)?'M':/^(k|kvinna|f|female|flicka|fru|kv)$/.test(sx)?'K':'';
   if(!o.sex){ if(/(dotter|dtr)$/i.test(o.surname)) o.sex='K'; else if(/son$/i.test(o.surname)) o.sex='M'; }
@@ -194,6 +196,7 @@ async function runImport(){
   existing.forEach(addName);
   const place=name=>{const r=ensurePlace(name); if(r.created) newPlaces[r.id]=r.created; return r.id;};
   let skipped=0;
+  const certOdd=new Set(rows.map(r=>r.certOdd).filter(Boolean));
   const now=new Date().toISOString();
   for(const r of rows){
     if(imp.skipDup){const ex=existing.find(p=>key(fullName(p),yearOf(p.birthDate))===key([r.given,r.surname].filter(Boolean).join(' '),yearOf(r.birthDate))); if(ex){skipped++; if(r.ref) byRef[norm(r.ref)]=ex; continue;}}
@@ -233,7 +236,7 @@ async function runImport(){
   await Store.putMany(objs,f=>{const b=prog.querySelector('i'); if(b) b.style.width=Math.round(f*100)+'%';});
   if(!ui.focus||!P(ui.focus)){const oldest=created.filter(p=>p.birthDate).sort((a,b)=>dateKey(b.birthDate)-dateKey(a.birthDate))[0]; if(oldest) setFocus(oldest.id);}
   imp.rows=[]; imp.raw=null;
-  modal(`<h3>Importen är klar</h3><p style="line-height:1.6">✓ <b>${created.length-made}</b> personer importerade${made?`<br>✓ <b>${made}</b> föräldrar/partners skapade från namn`:''}<br>✓ <b>${linked}</b> familjekopplingar${Object.keys(newPlaces).length?`<br>✓ <b>${Object.keys(newPlaces).length}</b> nya platser – placera dem på kartan när du vill`:''}${skipped?`<br>– ${skipped} fanns redan och hoppades över`:''}${unres.length?`<br><span style="color:var(--warn)">⚠ ${unres.length} hänvisningar kunde inte kopplas: ${esc([...new Set(unres)].slice(0,8).join(', '))}${unres.length>8?'…':''}</span>`:''}</p>
+  modal(`<h3>Importen är klar</h3><p style="line-height:1.6">✓ <b>${created.length-made}</b> personer importerade${made?`<br>✓ <b>${made}</b> föräldrar/partners skapade från namn`:''}<br>✓ <b>${linked}</b> familjekopplingar${Object.keys(newPlaces).length?`<br>✓ <b>${Object.keys(newPlaces).length}</b> nya platser – placera dem på kartan när du vill`:''}${skipped?`<br>– ${skipped} fanns redan och hoppades över`:''}${certOdd.size?`<br><span style="color:var(--warn)">⚠ Okänd säkerhet (${esc([...certOdd].slice(0,4).join(', '))}${certOdd.size>4?' …':''}) lästes in som overifierad</span>`:''}${unres.length?`<br><span style="color:var(--warn)">⚠ ${unres.length} hänvisningar kunde inte kopplas: ${esc([...new Set(unres)].slice(0,8).join(', '))}${unres.length>8?'…':''}</span>`:''}</p>
     <div class="foot"><a class="btn" href="#karta" data-x>Till kartan</a><a class="btn primary" href="#trad" data-x>Visa släktträdet</a></div>`,(ov,close)=>ov.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',close)));
 }
 async function saveFile(name,data){

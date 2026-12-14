@@ -516,31 +516,34 @@ describe('person certainty', () => {
     expect(back.every((p) => !p.notes)).toBe(true);
   });
 
-  it('reads a note that starts with OVERIFIERAD, OVERIFIERAT or TROLIG, and leaves the note as it is', () => {
+  it('reads a note that starts with OVERIFIERAD, OVERIFIERAT, TROLIG or TROLIGT, and leaves the note as it is', () => {
     const r = parseGedcom(ged([
       ['1 NOTE OVERIFIERAD – från ett träd på nätet'],
       ['1 NOTE overifierat, kolla husförhören'],
       ['1 NOTE Trolig: samma gård och årtal'],
       ['1 NOTE   TROLIG'],
+      ['1 NOTE Troligt samma person som i Hanebo'],
       ['1 NOTE Troligen född på gården'],
       ['1 NOTE Uppgiften är OVERIFIERAD'],
       ['1 NOTE Ok', '1 NOTE TROLIG enligt mantalslängd', '1 NOTE OVERIFIERAD också'],
       ['1 BIRT', '2 NOTE OVERIFIERAD datum'],
     ]));
     const ps = Object.values(r.persons);
-    expect(ps.map((p) => p.certainty)).toEqual(['unverified', 'unverified', 'probable', 'probable', undefined, undefined, 'unverified', undefined]);
+    expect(ps.map((p) => p.certainty)).toEqual(['unverified', 'unverified', 'probable', 'probable', 'probable', undefined, undefined, 'unverified', undefined]);
     expect(ps[0].notes).toBe('OVERIFIERAD – från ett träd på nätet');
-    expect(ps[6].notes).toBe('Ok\n\nTROLIG enligt mantalslängd\n\nOVERIFIERAD också');
-    expect(r.stats.probable).toBe(2);
+    expect(ps[7].notes).toBe('Ok\n\nTROLIG enligt mantalslängd\n\nOVERIFIERAD också');
+    expect(r.stats.probable).toBe(3);
     expect(r.stats.unverified).toBe(3);
   });
 
-  it('lets _CERT win over a note, and skips an unknown _CERT value with a warning', () => {
-    const ps = people(ged([['1 _CERT probable', '1 NOTE OVERIFIERAD'], ['1 _CERT maybe']]));
+  it('lets _CERT win over a note, and reads an unknown _CERT value as unverified with a warning', () => {
+    const ps = people(ged([['1 _CERT probable', '1 NOTE OVERIFIERAD'], ['1 _CERT maybe', '1 NOTE TROLIG']]));
     expect(ps[0].certainty).toBe('probable');
-    expect(ps[1].certainty).toBeUndefined();
-    const r = parseGedcom(ged([['1 _CERT maybe']]));
-    expect(r.warnings.join(' ')).toContain('_CERT (1)');
+    expect(ps[1].certainty).toBe('unverified'); // never attested just because the word is new
+    const r = parseGedcom(ged([['1 _CERT maybe'], ['1 _CERT maybe']]));
+    expect(r.warnings.join(' ')).toContain('Okänd säkerhet (maybe) lästes in som overifierad');
+    expect(r.warnings.join(' ')).not.toContain('_CERT (');
+    expect(r.stats.unverified).toBe(2);
     expect(certaintyFromNote('OVERIFIERADE')).toBe('');
   });
 
@@ -551,6 +554,12 @@ describe('person certainty', () => {
     expect(certaintyFromText('OVERIFIERAD')).toBe('unverified');
     expect(certaintyFromText('unverified')).toBe('unverified');
     expect(certaintyFromText('kanske')).toBeNull();
+    expect(certaintyFromText('Troligt.')).toBe('probable');
+    expect(certaintyFromText('Sannolikt')).toBe('probable');
+    expect(certaintyFromText('Säker')).toBe('');
+    expect(certaintyFromText('Bekräftad')).toBe('');
+    expect(certaintyFromText('Osäker')).toBe('unverified');
+    expect(certaintyFromText('?')).toBe('unverified');
   });
 
   it('keeps the surer record when two are merged', () => {
