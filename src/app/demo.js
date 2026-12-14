@@ -1,9 +1,9 @@
 /* Släktsagan · demo.js — The Swedish royal houses example, from Gustav Vasa to today (in memory only). */
-import { mapState } from './map.js?v=70';
-import { VIEWS, renderAll } from './router.js?v=70';
-import { ALL, applyView, archiveData, ui } from './state.js?v=70';
-import { Hist, Store } from './store.js?v=70';
-import { $, clone, toast, uid } from './util.js?v=70';
+import { mapState } from './map.js?v=71';
+import { VIEWS, renderAll } from './router.js?v=71';
+import { ALL, applyView, archiveData, ui } from './state.js?v=71';
+import { Hist, Store } from './store.js?v=71';
+import { $, clone, toast, uid } from './util.js?v=71';
 
 /* ============ Demo ============ */
 function demoData(){
@@ -175,7 +175,8 @@ function demoData(){
     per('p_sofia_mag','Sofia Magdalena','av Danmark','K','1746-07-03','pl_kpnhmn','1813-08-21','pl_sthlm','Drottning','','',['p_gustav3'],{citations:[c('s_skbl','','Sofia Magdalena, drottning')]}),
     per('p_ga4','Gustav IV Adolf','','M','1778-11-01','pl_sthlm','1837-02-07','pl_stgallen','Kung av Sverige 1792–1809','p_gustav3','p_sofia_mag',['p_fredrika'],{
       events:[ev('Vigsel','1797-10-31','pl_sthlm','','p_fredrika'),ev('Kröning','1800-04-03','','Krönt i Norrköping'),ev('Övrigt','1809-03-13','pl_sthlm','Avsatt efter förlusten av Finland')],
-      notes:'Levde sina sista år i landsflykt under namnet överste Gustafsson.',citations:[c('s_sbl','','Gustav IV Adolf')]}),
+      certainty:'probable',
+      notes:'Levde sina sista år i landsflykt under namnet överste Gustafsson. Markerad som trolig: redan samtiden ryktade att Adolf Fredrik Munck, inte Gustav III, var hans far. Ryktet har aldrig kunnat beläggas.',citations:[c('s_sbl','','Gustav IV Adolf')]}),
     per('p_fredrika','Fredrika','av Baden','K','1781-03-12','pl_karlsruhe','1826-09-25','pl_lausanne','Drottning','','',['p_ga4']),
     // Vasablodet tillbaka: Gustav IV Adolfs dotter Sofia, via Baden, till drottning Victoria
     per('p_sofia_vilh','Sofia Vilhelmina','','K','1801-05-21','pl_sthlm','1865-07-06','pl_karlsruhe','Storhertiginna av Baden','p_ga4','p_fredrika',['p_leopold_bd'],{

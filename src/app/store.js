@@ -1,11 +1,11 @@
 /* Släktsagan · store.js — Saving and loading: undo/redo history, IndexedDB/localStorage, the artifact database, photos and voice memories as blobs. */
-import { Backup, Unpub } from './backup.js?v=70';
-import { purgeLegacyDemo } from './demo.js?v=70';
-import { IDB, P, backfillThumbs, fullName, migrateInline } from './domain.js?v=70';
-import { renderAll } from './router.js?v=70';
-import { Share } from './share.js?v=70';
-import { ALL, COLS, KIND, applyView, archiveData, cols, ui } from './state.js?v=70';
-import { $, clone, toast } from './util.js?v=70';
+import { Backup, Unpub } from './backup.js?v=71';
+import { purgeLegacyDemo } from './demo.js?v=71';
+import { IDB, P, backfillThumbs, fullName, migrateInline } from './domain.js?v=71';
+import { renderAll } from './router.js?v=71';
+import { Share } from './share.js?v=71';
+import { ALL, COLS, KIND, applyView, archiveData, cols, ui } from './state.js?v=71';
+import { $, clone, toast } from './util.js?v=71';
 
 /* ============ Store ============ */
 /* ============ Undo / redo ============

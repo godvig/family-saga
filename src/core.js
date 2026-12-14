@@ -552,16 +552,24 @@
 
   /**
    * Certainty from a word in a spreadsheet cell or a GEDCOM _CERT value: Swedish (Belagd,
-   * Trolig, Overifierad) or the stored English values. null when the text means nothing here.
+   * Trolig, Overifierad), common synonyms, or the stored English values. null when the text
+   * means nothing here; importers then read it as unverified, never as attested.
    * @param {unknown} s @returns {''|'probable'|'unverified'|null}
    */
   function certaintyFromText(s) {
-    const t = String(s == null ? '' : s).trim().toLowerCase();
-    if (!t || t === 'belagd' || t === 'belagt' || t === 'attested') return '';
-    if (t === 'trolig' || t === 'troligt' || t === 'probable') return 'probable';
-    if (t === 'overifierad' || t === 'overifierat' || t === 'unverified') return 'unverified';
+    const t = String(s == null ? '' : s).trim().toLowerCase().replace(/[.!]+$/, '');
+    if (!t) return '';
+    if (CERT_WORDS.attested.includes(t)) return '';
+    if (CERT_WORDS.probable.includes(t)) return 'probable';
+    if (t === '?' || CERT_WORDS.unverified.includes(t)) return 'unverified';
     return null;
   }
+  /** Words people write for each state, in Swedish and English. */
+  const CERT_WORDS = {
+    attested: ['belagd', 'belagt', 'säker', 'säkert', 'bekräftad', 'bekräftat', 'verifierad', 'verifierat', 'attested', 'verified', 'confirmed', 'certain'],
+    probable: ['trolig', 'troligt', 'troligen', 'sannolik', 'sannolikt', 'probable', 'probably', 'likely'],
+    unverified: ['overifierad', 'overifierat', 'osäker', 'osäkert', 'obekräftad', 'obekräftat', 'okänd', 'okänt', 'unverified', 'uncertain', 'unknown'],
+  };
 
   /**
    * The GEDCOM lines for a person's certainty: `1 _CERT probable` or `1 _CERT unverified`,
@@ -575,13 +583,13 @@
 
   /**
    * A note that starts with the word OVERIFIERAD or OVERIFIERAT (any case) marks the person
-   * as unverified, one that starts with TROLIG as probable. The way researchers flagged this
+   * as unverified, one that starts with TROLIG or TROLIGT as probable. The way researchers flagged this
    * before the app had a field for it. @param {unknown} note @returns {''|'probable'|'unverified'}
    */
   function certaintyFromNote(note) {
     const t = String(note == null ? '' : note).trimStart();
     if (/^overifiera[dt](?![\p{L}\p{N}])/iu.test(t)) return 'unverified';
-    if (/^trolig(?![\p{L}\p{N}])/iu.test(t)) return 'probable';
+    if (/^trolig[t]?(?![\p{L}\p{N}])/iu.test(t)) return 'probable';
     return '';
   }
 
@@ -896,6 +904,8 @@
     const stats = { persons: 0, families: 0, sources: 0, places: 0, citations: 0, media: 0, probable: 0, unverified: 0, skipped: /** @type {Record<string,number>} */ ({}) };
     const warnings = /** @type {string[]} */ ([]);
     const skip = (/** @type {string} */ t) => { stats.skipped[t] = (stats.skipped[t] || 0) + 1; };
+    /** _CERT values this version doesn't know: read as unverified, never as attested. @type {Set<string>} */
+    const certOdd = new Set();
     const noteText = (/** @type {GNode} */ n) => { const v = n.val.trim(); if (/^@[^@]+@$/.test(v)) { const r = byX[v]; return r ? r.val.trim() : ''; } return v; };
 
     /* places, deduplicated by their full name */
@@ -975,7 +985,7 @@
           p.events.push(e); p.citations.push(...cites(k, 'event:' + e.id));
         }
         else if (t === 'NOTE') { const v = noteText(k); if (v) notes.push(v); const c = certaintyFromNote(v); if (CERTAINTY_RANK[c] > CERTAINTY_RANK[noteCert]) noteCert = c; }
-        else if (t === '_CERT') { const c = certaintyFromText(k.val); if (c === null) skip(t); else if (cert === null) cert = c; }
+        else if (t === '_CERT') { let c = certaintyFromText(k.val); if (c === null) { c = 'unverified'; certOdd.add(String(k.val).trim()); } if (cert === null) cert = c; }
         else if (t === 'SOUR') p.citations.push(...cites({ ...r, kids: [k] }, ''));
         else if (t === 'OBJE') stats.media++;
         else if (!['SEX', 'FAMC', 'FAMS', 'CHAN', 'RIN', 'REFN', '_UID', 'UID', 'RFN', 'AFN', 'SUBM', 'ANCI', 'DESI', 'RESN', 'ALIA', 'ASSO', 'CREA', '_UPD', 'EXID'].includes(t)) skip(t);
@@ -1005,6 +1015,7 @@
       }
       if (!h && !w && r.kids.some(k => k.tag === 'CHIL')) warnings.push('En familj saknar föräldrar; barnen lästes in utan koppling.');
     }
+    if (certOdd.size) warnings.push(`Okänd säkerhet (${[...certOdd].slice(0, 4).join(', ')}${certOdd.size > 4 ? ' …' : ''}) lästes in som overifierad.`);
     if (stats.media) warnings.push(`${stats.media} bildlänkar hoppades över – själva bilderna följer inte med i en GEDCOM-fil.`);
     const sk = Object.entries(stats.skipped).sort((a, b) => b[1] - a[1]);
     if (sk.length) warnings.push('Okända uppgifter som inte lästes in: ' + sk.slice(0, 6).map(([t, n]) => `${t} (${n})`).join(', ') + (sk.length > 6 ? ' …' : '') + '.');

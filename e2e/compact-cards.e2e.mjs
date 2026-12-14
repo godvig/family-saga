@@ -142,7 +142,7 @@ test('compact cards: the test family\'s names are not cut, given names and surna
   await expect(page.locator('#treeSvg.compact g.card').first()).toBeVisible();
   const names = await page.locator('#treeSvg g.card text.nm').evaluateAll((ts) => ts.map((t) => ({
     lines: [...t.querySelectorAll('tspan')].map((s) => s.textContent),
-    full: t.querySelector('title').textContent,
+    full: t.querySelector('title').textContent.replace(/ · (Trolig|Overifierad)$/, ''), // the title also says how sure the person is
     size: parseFloat(getComputedStyle(t).fontSize),
     wide: Math.max(...[...t.querySelectorAll('tspan')].map((s) => s.getComputedTextLength())),
   })));
@@ -173,10 +173,10 @@ test('compact cards: the placeholders say "+ far" and "+ mor", the badges fit, t
   // no "+ bild" text in this format, but a click on the empty photo still asks for a picture
   expect(await page.locator('#treeSvg g.card .ph-slot text.add').count()).toBe(0);
   await expect(page.locator('#treeSvg g.card .ph-slot.can').first()).toBeVisible();
-  // the badges stay inside the card and clear of the name and the years
+  // the badges stay inside the card and clear of the name and the years (the unverified "?" sits on the corner on purpose)
   const inside = await page.locator('#treeSvg g.card').evaluateAll((cs) => cs.every((c) => {
     const box = c.querySelector('rect.bg').getBBox();
-    return [...c.querySelectorAll('circle, g.eye, g.qbadge')].every((b) => { const r = b.getBBox(), m = b.transform?.baseVal?.consolidate?.()?.matrix;
+    return [...c.querySelectorAll('circle:not(g.certq circle), g.eye, g.qbadge')].every((b) => { const r = b.getBBox(), m = b.transform?.baseVal?.consolidate?.()?.matrix;
       const x = r.x + (m ? m.e : 0), y = r.y + (m ? m.f : 0); return x >= box.x && y >= box.y && x + r.width <= box.x + box.width && y + r.height <= box.y + box.height; });
   }));
   expect(inside).toBe(true);
