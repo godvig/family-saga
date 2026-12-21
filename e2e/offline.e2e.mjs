@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.mjs';
 
 /* What the service worker stores when someone opens a page, and what opens without a connection.
@@ -57,4 +58,25 @@ test('an error from the server is not stored as the app', async ({ page, context
   await context.unrouteAll();
   await page.goto('/');
   await started(page);
+});
+
+test('a new version of the app page replaces the stored one', async ({ page, context }) => {
+  await installed(page);
+  const next = readFileSync('index.html', 'utf8').replace('</head>', '<meta name="test-release" content="next"></head>');
+  await context.route((url) => url.pathname === '/', (r) => r.fulfill({ contentType: 'text/html', body: next }));
+  await page.goto('/?enkelt');
+  await stored(page, 'test-release');
+  await context.setOffline(true);
+  await context.unrouteAll();
+  await page.goto('/');
+  await started(page);
+  await expect(page.locator('meta[name=test-release]')).toHaveCount(1);
+});
+
+test('a picture or film opened by its address is not stored as a page', async ({ page }) => {
+  await installed(page);
+  await page.goto('/docs/media/og.png');
+  await page.goto('/flytt.html');
+  await stored(page, MOVE);
+  expect(await page.evaluate(async () => !!await caches.match('/docs/media/og.png'))).toBe(false);
 });

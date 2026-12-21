@@ -29,7 +29,11 @@ self.addEventListener('fetch', e => {
     const home = new URL('./', location.href).pathname; // where the app is served from: / on släktsagan.se
     const page = url.pathname === home || url.pathname === home + 'index.html' ? 'index.html' : url.pathname; // without ?…
     e.respondWith(fetch(req)
-      .then(res => { if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(page, copy))); } return res; })
+      .then(res => {
+        // Not an error page, nor a picture or film opened by its address.
+        if (res.ok && /^text\/html/i.test(res.headers.get('content-type'))) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(page, copy))); }
+        return res;
+      })
       .catch(() => caches.match(page).then(hit => hit || Response.error())));
     return;
   }
