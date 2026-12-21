@@ -1,5 +1,6 @@
 /* Släktsagan service worker: makes the app installable and usable offline.
-   - Pages: network first, so a new version shows up as soon as you are online.
+   - Pages: network first, so a new version shows up as soon as you are online. Each page is stored under
+     its own address; only the app's own page is stored as, and offline answered with, the app shell.
    - Own files and libraries from CDNs: served from cache, refreshed in the background.
    - Supabase (shared trees) is never cached: that data is always fetched live. */
 const CACHE = 'klansagan-v47'; // old prefix kept on purpose; bump the number to refresh the app shell
@@ -25,9 +26,11 @@ self.addEventListener('fetch', e => {
   if (url.hostname.endsWith('supabase.co')) return;
 
   if (req.mode === 'navigate') {
+    const home = new URL('./', location.href).pathname; // where the app is served from: / on släktsagan.se
+    const page = url.pathname === home || url.pathname === home + 'index.html' ? 'index.html' : url.pathname; // without ?…
     e.respondWith(fetch(req)
-      .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('index.html', copy)); return res; })
-      .catch(() => caches.match('index.html')));
+      .then(res => { if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(page, copy))); } return res; })
+      .catch(() => caches.match(page).then(hit => hit || Response.error())));
     return;
   }
 
