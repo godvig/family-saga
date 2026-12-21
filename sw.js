@@ -3,7 +3,7 @@
      its own address; only the app's own page is stored as, and offline answered with, the app shell.
    - Own files and libraries from CDNs: served from cache, refreshed in the background.
    - Supabase (shared trees) is never cached: that data is always fetched live. */
-const CACHE = 'klansagan-v47'; // old prefix kept on purpose; bump the number to refresh the app shell
+const CACHE = 'klansagan-v48'; // old prefix kept on purpose; bump the number to refresh the app shell
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/ibm-plex-sans-latin-400-normal.woff2', 'fonts/ibm-plex-sans-latin-500-normal.woff2', 'fonts/ibm-plex-sans-latin-600-normal.woff2', 'fonts/fraunces-latin-opsz-normal.woff2',
   'vendor/d3-7.9.0.min.js', 'vendor/topojson-client-3.1.0.min.js'];

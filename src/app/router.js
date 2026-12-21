@@ -1,23 +1,23 @@
 /* Släktsagan · router.js — Hash routing, renderAll and the empty state. */
-import { renderCard } from './card.js?v=71';
-import { loadDemo, updateDemoBar } from './demo.js?v=71';
-import { P, homePerson } from './domain.js?v=71';
-import { renderDups } from './dups.js?v=71';
-import { renderFan } from './fan.js?v=71';
-import { renderImport } from './importexport.js?v=71';
-import { mapState, renderMap } from './map.js?v=71';
-import { renderPanel } from './panel.js?v=71';
-import { renderPersons } from './persons.js?v=71';
-import { renderSources } from './places.js?v=71';
-import { renderRel } from './relationship.js?v=71';
-import { renderAbout, renderStart } from './start.js?v=71';
-import { countVisit } from './stats.js?v=71';
-import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=71';
-import { Store, updateUndoBtns } from './store.js?v=71';
-import { renderTimeline } from './timeline.js?v=71';
-import { reachInLockedTree, renderTree } from './tree.js?v=71';
-import { $, esc, toast } from './util.js?v=71';
-import { updateViewBtn } from './views.js?v=71';
+import { renderCard } from './card.js?v=72';
+import { loadDemo, updateDemoBar } from './demo.js?v=72';
+import { P, homePerson } from './domain.js?v=72';
+import { renderDups } from './dups.js?v=72';
+import { renderFan } from './fan.js?v=72';
+import { renderImport } from './importexport.js?v=72';
+import { mapState, renderMap } from './map.js?v=72';
+import { renderPanel } from './panel.js?v=72';
+import { renderPersons } from './persons.js?v=72';
+import { renderSources } from './places.js?v=72';
+import { renderRel } from './relationship.js?v=72';
+import { renderAbout, renderStart } from './start.js?v=72';
+import { countVisit } from './stats.js?v=72';
+import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=72';
+import { Store, updateUndoBtns } from './store.js?v=72';
+import { renderTimeline } from './timeline.js?v=72';
+import { reachInLockedTree, renderTree } from './tree.js?v=72';
+import { $, esc, toast } from './util.js?v=72';
+import { updateViewBtn } from './views.js?v=72';
 
 /* ============ Router ============ */
 const VIEWS={om:renderAbout,start:renderStart,trad:renderTree,solfjader:renderFan,personer:renderPersons,slaktskap:renderRel,personkort:renderCard,dubbletter:renderDups,tidslinje:renderTimeline,karta:renderMap,kallor:renderSources,import:renderImport};
