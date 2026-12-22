@@ -1,9 +1,9 @@
 /* Släktsagan · timeline.js — The timeline. */
-import { P, fullName, lifeEvents, placeName, scopeSet, sexColor } from './domain.js?v=71';
-import { emptyState, showPerson } from './router.js?v=71';
-import { S, ui } from './state.js?v=71';
-import { cssv } from './theme.js?v=71';
-import { $, HIST, NOW_Y, dateKey, esc } from './util.js?v=71';
+import { P, fullName, lifeEvents, placeName, scopeSet, sexColor } from './domain.js?v=72';
+import { emptyState, showPerson } from './router.js?v=72';
+import { S, ui } from './state.js?v=72';
+import { cssv } from './theme.js?v=72';
+import { $, HIST, NOW_Y, dateKey, esc } from './util.js?v=72';
 
 /* ============ TIMELINE ============ */
 function renderTimeline(){

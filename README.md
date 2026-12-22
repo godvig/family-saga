@@ -106,6 +106,7 @@ vendor/             D3 7.9.0 and topojson-client 3.1.0 (ISC), served from the sa
 move/               moving saved archives from the old addresses (klansagan.godvig.com, saga.godvig.com) to släktsagan.se (see move/README.md)
 flytt.html          receiving end of that move
 index.html          markup shell, loads D3 + topojson from vendor/, start-up guard
+404.html            what GitHub Pages shows for an unknown address; stands alone, without the app
 src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history
 src/app/            the UI as ES modules, one per area:
   main.js           everything that runs on load: header wiring, routing, start-up
