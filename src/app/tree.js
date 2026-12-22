@@ -450,7 +450,7 @@ function renderTree(fresh){
     $('#tDesc').onchange=e=>{ui.descGen=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tKin').onchange=e=>{ui.kinDeg=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tFit').onclick=()=>{ui.treeKey=null; ui.treeFitAll=true; renderTree();};
-    $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
+    $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; if(!Store.demo) try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
     $('#tSize').onchange=e=>{ui.cardSize=e.target.value; try{localStorage.setItem('sa-cards',e.target.value);}catch(err){} ui.treeKey=null;renderTree();};
     // "★ Jag" builds the tree around you, gliding as a click on your card does; a locked tree only moves the camera
     $('#tMe').onclick=()=>{const h=homePerson(); if(!h) return; if(ui.treeLock){treeGoTo(h.id); return;}

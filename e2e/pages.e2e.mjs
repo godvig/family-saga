@@ -120,6 +120,30 @@ for (const t of TREES) {
     expect(await top()).toBe(before);
   });
 
+  test(`${t.path} hardly moves on a phone when the fonts arrive`, async ({ page }) => {
+    await page.route('**/*.woff2', async (r) => { await new Promise((ok) => setTimeout(ok, 400)); await r.continue(); });
+    for (const width of [320, 360, 375, 412]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto(t.path);
+      await page.evaluate(() => document.fonts.ready);
+      const moved = await page.evaluate(() => new Promise((done) => { let sum = 0; const o = new PerformanceObserver((l) => { for (const e of l.getEntries()) sum += e.value; });
+        o.observe({ type: 'layout-shift', buffered: true }); setTimeout(() => done(sum), 200); }));
+      expect(moved, `at ${width} px`).toBeLessThan(0.1);
+      await expect(page.locator('nav.crumbs li')).toHaveCount(3);
+      await page.goto('about:blank');
+    }
+  });
+
+  test(`${t.path} prints the whole tree`, async ({ page }) => {
+    await page.setViewportSize({ width: 718, height: 1000 }); // A4 with 1 cm margins
+    await page.goto(t.path);
+    await page.emulateMedia({ media: 'print' });
+    const m = await page.locator('.tree img').evaluate((i) => { const r = i.getBoundingClientRect(), f = i.parentNode.getBoundingClientRect(); return { inside: r.left >= f.left - 1 && r.right <= f.right + 1, height: r.height, ratio: r.width / r.height - i.naturalWidth / i.naturalHeight }; });
+    expect(m.inside).toBe(true);
+    expect(m.height).toBeLessThan(1000);
+    expect(Math.abs(m.ratio)).toBeLessThan(0.02);
+  });
+
   test(`${t.path} leads into the same tree in the app, and to a tree of one's own`, async ({ page }) => {
     await page.goto(t.path);
     await page.getByRole('link', { name: 'Öppna trädet i Släktsagan' }).click();

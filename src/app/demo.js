@@ -234,7 +234,7 @@ const DEMO_VIEWS={
   bernadotte:{name:'Bernadotte',focus:'p_karl14',anc:1,desc:7,partners:true}
 };
 /** A name from a link: anything unknown is the ordinary example. */
-const demoViewName=name=>Object.hasOwn(DEMO_VIEWS,name)?name:'vasa';
+const demoViewName=name=>Object.keys(DEMO_VIEWS).includes(name)?name:'vasa';
 function updateDemoBar(){
   document.body.classList.toggle('demo',demoActive());
   const b=$('#demoBar'); if(!b) return;

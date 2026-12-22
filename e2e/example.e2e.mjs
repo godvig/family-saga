@@ -94,3 +94,17 @@ test('closing the example gives the own tree back its generations and partner ch
   await page.click('#demoExitBtn');
   expect(await page.evaluate(() => [app.ui.ancGen, app.ui.descGen, app.ui.showPartners])).toEqual([4, 1, false]);
 });
+
+test('the partner choice made inside the example is not saved for the own tree', async ({ page }) => {
+  await fresh(page);
+  await page.evaluate(() => { localStorage.setItem('sa-partners', '1'); location.hash = 'exempel'; });
+  await expect.poll(() => shown(page)).toEqual(VASA);
+  await page.locator('#tSp').uncheck();
+  expect(await page.evaluate(() => [app.ui.showPartners, localStorage.getItem('sa-partners')])).toEqual([false, '1']);
+});
+
+test('the example opens in a browser from before Object.hasOwn', async ({ page }) => {
+  await page.addInitScript(() => { delete Object.hasOwn; });
+  await page.goto('/#exempel-bernadotte');
+  await expect.poll(() => shown(page)).toEqual(BERNADOTTE);
+});
