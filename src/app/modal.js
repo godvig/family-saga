@@ -1,10 +1,10 @@
 /* Släktsagan · modal.js — Modals and the add/edit person dialog. */
-import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=72';
-import { personByLabel, personOptions, placeOptions } from './panel.js?v=72';
-import { renderAll, setFocus } from './router.js?v=72';
-import { S, ui } from './state.js?v=72';
-import { Store } from './store.js?v=72';
-import { clone, esc, toast, uid } from './util.js?v=72';
+import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=73';
+import { personByLabel, personOptions, placeOptions } from './panel.js?v=73';
+import { renderAll, setFocus } from './router.js?v=73';
+import { S, ui } from './state.js?v=73';
+import { Store } from './store.js?v=73';
+import { clone, esc, toast, uid } from './util.js?v=73';
 
 /* ============ Modal ============ */
 function modal(html,onMount){

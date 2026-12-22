@@ -1,12 +1,12 @@
 /* Släktsagan · places.js — Place and source panels. */
-import { fullName, lifeEvents } from './domain.js?v=72';
-import { mapState, renderMap } from './map.js?v=72';
-import { confirmBox, modal } from './modal.js?v=72';
-import { E, closeBtn, mediaSection } from './panel.js?v=72';
-import { select, sheetMini } from './router.js?v=72';
-import { ALL, S, ui } from './state.js?v=72';
-import { Store } from './store.js?v=72';
-import { $, SOURCE_TYPES, clone, dateKey, esc, uid } from './util.js?v=72';
+import { fullName, lifeEvents } from './domain.js?v=73';
+import { mapState, renderMap } from './map.js?v=73';
+import { confirmBox, modal } from './modal.js?v=73';
+import { E, closeBtn, mediaSection } from './panel.js?v=73';
+import { select, sheetMini } from './router.js?v=73';
+import { ALL, S, ui } from './state.js?v=73';
+import { Store } from './store.js?v=73';
+import { $, SOURCE_TYPES, clone, dateKey, esc, uid } from './util.js?v=73';
 
 /* ============ Place panel ============ */
 function placePanel(pl){
