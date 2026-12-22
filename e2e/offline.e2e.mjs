@@ -39,6 +39,21 @@ test('the app starts offline after another page was the last one opened', async 
   }
 });
 
+test('after a visit to a tree page both the app and that page open offline', async ({ page, context }) => {
+  const shell = await (await page.request.get('/sw.js')).text();
+  expect(shell).not.toContain('slakttrad'); // nobody who only uses the app downloads the pages
+  await installed(page);
+  await page.goto('/slakttrad/vasa/');
+  await stored(page, 'Gustav Vasas släktträd');
+  await expect.poll(() => page.evaluate(async () => !!await caches.match(document.querySelector('.tree img').src))).toBe(true);
+  await context.setOffline(true);
+  await page.goto('/');
+  await started(page);
+  await page.goto('/slakttrad/vasa/');
+  await expect(page.locator('h1')).toHaveText('Gustav Vasas släktträd');
+  await expect.poll(() => page.locator('.tree img').evaluate((i) => i.naturalWidth)).toBeGreaterThan(0);
+});
+
 test('offline, a page opened before shows itself and one never opened does not show the app', async ({ page, context }) => {
   await installed(page);
   await page.goto('/flytt.html?from=mail');

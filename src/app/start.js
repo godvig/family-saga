@@ -35,7 +35,7 @@ function landingMore(){
     ['🗺','Karta och tidslinje','Se var släkten levde och vad som hände i världen samtidigt.'],
     ['↶','Ångra allt','Råkade du ta bort fel person eller läsa in fel fil? Ett klick, så är allt som förut.'],
   ];
-  return `<section class="land-sec land-video"><div class="lv-text"><h2>Se den i rörelse</h2><p>Gustav Vasas ättlingar – och hur Sigrid och Władysław IV är släkt. Exemplet med Sveriges kungaätter finns inbyggt, så du kan prova allt utan att skriva in en enda person.</p><button class="btn primary" onclick="loadDemo()">👑 Öppna exemplet</button></div>
+  return `<section class="land-sec land-video"><div class="lv-text"><h2>Se den i rörelse</h2><p>Gustav Vasas ättlingar – och hur Sigrid och Władysław IV är släkt. Exemplet med Sveriges kungaätter finns inbyggt, så du kan prova allt utan att skriva in en enda person.</p><button class="btn primary" onclick="loadDemo()">👑 Öppna exemplet</button><p class="lv-more"><a href="slakttrad/">Läs om kungaätterna som släktträd</a></p></div>
       <video class="lv-video" poster="docs/media/demo-poster.jpg" muted loop playsinline preload="none" aria-label="Kort film: trädet glider mellan personer och släktvägen lyser upp"><source src="docs/media/demo.webm" type="video/webm"><source src="docs/media/demo.mp4" type="video/mp4"></video></section>
     <section class="land-sec"><h2>Det här kan Släktsagan</h2><div class="feat-grid">${F.map(([i,t,d])=>`<div class="feat"><span class="ic">${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
     <section class="land-sec trust"><h2>Din släkt, dina uppgifter</h2><div class="trust-grid">
