@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=72';
-import { pickImageFor } from './media.js?v=72';
-import { openPersonModal } from './modal.js?v=72';
-import { openCount } from './panel.js?v=72';
-import { printChart } from './print.js?v=72';
-import { relChainSheet, relation } from './relationship.js?v=72';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=72';
-import { treeOf, trees } from './start.js?v=72';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=72';
-import { Store } from './store.js?v=72';
-import { themeName } from './theme.js?v=72';
-import { $, esc, toast } from './util.js?v=72';
-import { hideModal } from './views.js?v=72';
-import { Share } from './share.js?v=72';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=73';
+import { pickImageFor } from './media.js?v=73';
+import { openPersonModal } from './modal.js?v=73';
+import { openCount } from './panel.js?v=73';
+import { printChart } from './print.js?v=73';
+import { relChainSheet, relation } from './relationship.js?v=73';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=73';
+import { treeOf, trees } from './start.js?v=73';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=73';
+import { Store } from './store.js?v=73';
+import { themeName } from './theme.js?v=73';
+import { $, esc, toast } from './util.js?v=73';
+import { hideModal } from './views.js?v=73';
+import { Share } from './share.js?v=73';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
@@ -450,7 +450,7 @@ function renderTree(fresh){
     $('#tDesc').onchange=e=>{ui.descGen=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tKin').onchange=e=>{ui.kinDeg=+e.target.value;ui.treeKey=null;renderTree();};
     $('#tFit').onclick=()=>{ui.treeKey=null; ui.treeFitAll=true; renderTree();};
-    $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
+    $('#tSp').onchange=e=>{ui.showPartners=e.target.checked; if(!Store.demo) try{localStorage.setItem('sa-partners',e.target.checked?'1':'0');}catch(err){} ui.treeKey=null;renderTree();};
     $('#tSize').onchange=e=>{ui.cardSize=e.target.value; try{localStorage.setItem('sa-cards',e.target.value);}catch(err){} ui.treeKey=null;renderTree();};
     // "★ Jag" builds the tree around you, gliding as a click on your card does; a locked tree only moves the camera
     $('#tMe').onclick=()=>{const h=homePerson(); if(!h) return; if(ui.treeLock){treeGoTo(h.id); return;}

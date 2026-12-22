@@ -1,9 +1,9 @@
 /* Släktsagan · demo.js — The Swedish royal houses example, from Gustav Vasa to today (in memory only). */
-import { mapState } from './map.js?v=72';
-import { VIEWS, renderAll } from './router.js?v=72';
-import { ALL, applyView, archiveData, ui } from './state.js?v=72';
-import { Hist, Store } from './store.js?v=72';
-import { $, clone, toast, uid } from './util.js?v=72';
+import { mapState } from './map.js?v=73';
+import { VIEWS, renderAll } from './router.js?v=73';
+import { ALL, applyView, archiveData, ui } from './state.js?v=73';
+import { Hist, Store } from './store.js?v=73';
+import { $, clone, toast, uid } from './util.js?v=73';
 
 /* ============ Demo ============ */
 function demoData(){
@@ -226,27 +226,45 @@ function demoData(){
 let _demoIds=null;
 const demoIds=()=>_demoIds||(_demoIds=(()=>{const d=demoData(); return new Set([...d.places,...d.sources,...d.persons].map(o=>o.id));})());
 const demoActive=()=>!!Store.demo;
-function updateDemoBar(){const b=$('#demoBar'); if(b) b.classList.toggle('on',Store.loaded&&demoActive()); document.body.classList.toggle('demo',demoActive());}
+/* The example's named views: whom the tree is built around, generations up and down, and partners or not.
+   The only definition of them: the link #exempel-<name>, the switch in the example bar and the pages under
+   /slakttrad/ (scripts/pages.mjs) all start here. #exempel is the first one. */
+const DEMO_VIEWS={
+  vasa:{name:'Vasa',focus:'p_gustav1',anc:2,desc:3,partners:true},
+  bernadotte:{name:'Bernadotte',focus:'p_karl14',anc:1,desc:7,partners:true}
+};
+/** A name from a link: anything unknown is the ordinary example. */
+const demoViewName=name=>Object.keys(DEMO_VIEWS).includes(name)?name:'vasa';
+function updateDemoBar(){
+  document.body.classList.toggle('demo',demoActive());
+  const b=$('#demoBar'); if(!b) return;
+  b.classList.toggle('on',Store.loaded&&demoActive());
+  const seg=$('#demoViews'); if(!seg.children.length) seg.innerHTML=Object.entries(DEMO_VIEWS).map(([k,v])=>`<button data-view="${k}" onclick="loadDemo('${k}')">${v.name}</button>`).join('');
+  for(const el of seg.children){const on=ui.focus===DEMO_VIEWS[el.dataset.view].focus; el.classList.toggle('on',on); el.setAttribute('aria-pressed',on);}
+}
 /* The example family lives only in memory: it is never saved, so it can't
    end up in someone's own archive or in a shared tree. */
-function loadDemo(){
-  /* stay on the page you're on; from the start or import page, go to the tree */
-  const stay=!['start','import'].includes(ui.view)&&VIEWS[ui.view];
-  if(Store.demo){ if(!stay&&location.hash!=='#trad') location.hash='trad'; return; }
-  const {places,sources,persons}=demoData();
-  Store.demo={saved:archiveData(),focus:ui.focus,viewId:ui.viewId};
-  const m=a=>Object.fromEntries(a.map(o=>[o.id,clone(o)]));
-  ALL.persons=m(persons); ALL.places=m(places); ALL.sources=m(sources); ALL.views={}; ALL.comments={}; ALL.logs={}; Hist.clear();
-  ui.viewId=null; ui.focus='p_gustav1'; ui.ancGen=2; ui.descGen=3; ui.treeKey=null; ui.sel=null;
+function loadDemo(name){
+  /* stay on the page you're on; from the start or import page, or when a view is named, go to the tree */
+  const stay=!name&&!['start','import'].includes(ui.view)&&VIEWS[ui.view];
+  if(Store.demo&&!name){ if(!stay&&location.hash!=='#trad') location.hash='trad'; return; }
+  if(!Store.demo){
+    const {places,sources,persons}=demoData();
+    Store.demo={saved:archiveData(),focus:ui.focus,viewId:ui.viewId,tree:{ancGen:ui.ancGen,descGen:ui.descGen,showPartners:ui.showPartners}};
+    const m=a=>Object.fromEntries(a.map(o=>[o.id,clone(o)]));
+    ALL.persons=m(persons); ALL.places=m(places); ALL.sources=m(sources); ALL.views={}; ALL.comments={}; ALL.logs={}; Hist.clear();
+    toast('Det här är ett exempel. Inget sparas – dina egna uppgifter ligger kvar orörda.',5000);
+  }
+  const v=DEMO_VIEWS[demoViewName(name)];
+  ui.viewId=null; ui.focus=v.focus; ui.ancGen=v.anc; ui.descGen=v.desc; ui.showPartners=v.partners; ui.treeKey=null; ui.relHL=null; ui.sel=null;
   applyView();
-  toast('Det här är ett exempel. Inget sparas – dina egna uppgifter ligger kvar orörda.',5000);
   ui.fanKey=null; mapState.drawn=false;
   if(stay||location.hash==='#trad') renderAll(true); else location.hash='trad';
 }
 function exitDemo(quiet){
   const d=Store.demo; if(!d) return;
   Store.demo=null; Object.assign(ALL,d.saved); Hist.clear();
-  ui.viewId=d.viewId&&ALL.views[d.viewId]?d.viewId:null; ui.focus=d.focus; ui.sel=null; ui.treeKey=null;
+  ui.viewId=d.viewId&&ALL.views[d.viewId]?d.viewId:null; ui.focus=d.focus; Object.assign(ui,d.tree); ui.sel=null; ui.treeKey=null;
   applyView();
   if(quiet) return;
   toast('Exemplet är stängt');
@@ -265,4 +283,4 @@ function purgeLegacyDemo(){
   if(ui.focus&&ids.has(ui.focus)) ui.focus=null;
 }
 
-export { demoData, _demoIds, demoIds, demoActive, updateDemoBar, loadDemo, exitDemo, purgeLegacyDemo };
+export { demoData, _demoIds, demoIds, demoActive, DEMO_VIEWS, demoViewName, updateDemoBar, loadDemo, exitDemo, purgeLegacyDemo };

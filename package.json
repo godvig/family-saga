@@ -25,6 +25,7 @@
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:e2e",
     "test:e2e": "playwright test",
+    "pages": "node scripts/pages.mjs",
     "bump": "node scripts/bump.mjs"
   },
   "devDependencies": {

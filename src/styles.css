@@ -295,6 +295,7 @@ table.list{width:100%;border-collapse:collapse;background:var(--card);border:1px
 #demoBar{display:none;align-items:center;gap:12px;padding:8px 18px;background:var(--warnbg);color:var(--warnfg);border-bottom:1px solid var(--line);font-size:13.5px;flex:none;flex-wrap:wrap}
 #demoBar.on{display:flex}
 #demoBar .btn{padding:4px 11px;font-size:12.5px}
+#demoBar .seg,#demoBar .btn{flex:none}
 #meBar{display:none;align-items:center;gap:8px;padding:8px 18px;background:var(--accent2);color:var(--ink);border-bottom:1px solid var(--line);font-size:14px;flex:none;flex-wrap:wrap}
 #meBar.on{display:flex}
 #meBar .btn{padding:5px 12px;font-size:13px}
@@ -763,6 +764,8 @@ body.dragging-files #view::after{content:'Släpp bilden på en person';position:
 .land-sec h2{font-family:var(--serif);font-size:30px;margin:0 0 18px}
 .land-video{display:grid;grid-template-columns:1fr 1.6fr;gap:32px;align-items:center}
 .land-video p{color:var(--ink2);line-height:1.6;margin:0 0 16px}
+.land-video .lv-more{margin:14px 0 0}
+.lv-more a{color:var(--accent)}
 .lv-video{width:100%;border-radius:14px;box-shadow:var(--shadow);border:1px solid var(--line);background:var(--card);aspect-ratio:16/9;object-fit:cover}
 .feat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 .feat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 14px}

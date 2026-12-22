@@ -1,12 +1,12 @@
 /* Släktsagan · media.js — Photos and documents: upload, drag and drop, thumbnails, face framing, lightbox. */
-import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=72';
-import { confirmBox, modal } from './modal.js?v=72';
-import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=72';
-import { bindLogs } from './research.js?v=72';
-import { renderAll, select } from './router.js?v=72';
-import { ALL, S, ui } from './state.js?v=72';
-import { Hist, Store } from './store.js?v=72';
-import { $, clone, esc, genitive, toast } from './util.js?v=72';
+import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=73';
+import { confirmBox, modal } from './modal.js?v=73';
+import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=73';
+import { bindLogs } from './research.js?v=73';
+import { renderAll, select } from './router.js?v=73';
+import { ALL, S, ui } from './state.js?v=73';
+import { Hist, Store } from './store.js?v=73';
+import { $, clone, esc, genitive, toast } from './util.js?v=73';
 
 /* ============ Photos straight onto a person ============
    Click the empty photo on a card (on a phone: take a picture or pick one), drop image

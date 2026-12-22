@@ -1,19 +1,19 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=72';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=72';
-import { findDups, mergePersons } from './dups.js?v=72';
-import { confirmBox, modal } from './modal.js?v=72';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=72';
-import { PWA } from './pwa.js?v=72';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=72';
-import { Share } from './share.js?v=72';
-import { countVisit } from './stats.js?v=72';
-import { renderAll, setFocus } from './router.js?v=72';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=72';
-import { Store } from './store.js?v=72';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=72';
-import { $, clone, esc, toast, yearOf } from './util.js?v=72';
-import { fillNames } from './views.js?v=72';
+import { demoActive } from './demo.js?v=73';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=73';
+import { findDups, mergePersons } from './dups.js?v=73';
+import { confirmBox, modal } from './modal.js?v=73';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=73';
+import { PWA } from './pwa.js?v=73';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=73';
+import { Share } from './share.js?v=73';
+import { countVisit } from './stats.js?v=73';
+import { renderAll, setFocus } from './router.js?v=73';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=73';
+import { Store } from './store.js?v=73';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=73';
+import { $, clone, esc, toast, yearOf } from './util.js?v=73';
+import { fillNames } from './views.js?v=73';
 
 /* ============ START ============ */
 function heroArt(){
@@ -35,7 +35,7 @@ function landingMore(){
     ['🗺','Karta och tidslinje','Se var släkten levde och vad som hände i världen samtidigt.'],
     ['↶','Ångra allt','Råkade du ta bort fel person eller läsa in fel fil? Ett klick, så är allt som förut.'],
   ];
-  return `<section class="land-sec land-video"><div class="lv-text"><h2>Se den i rörelse</h2><p>Gustav Vasas ättlingar – och hur Sigrid och Władysław IV är släkt. Exemplet med Sveriges kungaätter finns inbyggt, så du kan prova allt utan att skriva in en enda person.</p><button class="btn primary" onclick="loadDemo()">👑 Öppna exemplet</button></div>
+  return `<section class="land-sec land-video"><div class="lv-text"><h2>Se den i rörelse</h2><p>Gustav Vasas ättlingar – och hur Sigrid och Władysław IV är släkt. Exemplet med Sveriges kungaätter finns inbyggt, så du kan prova allt utan att skriva in en enda person.</p><button class="btn primary" onclick="loadDemo()">👑 Öppna exemplet</button><p class="lv-more"><a href="slakttrad/">Läs om kungaätterna som släktträd</a></p></div>
       <video class="lv-video" poster="docs/media/demo-poster.jpg" muted loop playsinline preload="none" aria-label="Kort film: trädet glider mellan personer och släktvägen lyser upp"><source src="docs/media/demo.webm" type="video/webm"><source src="docs/media/demo.mp4" type="video/mp4"></video></section>
     <section class="land-sec"><h2>Det här kan Släktsagan</h2><div class="feat-grid">${F.map(([i,t,d])=>`<div class="feat"><span class="ic">${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
     <section class="land-sec trust"><h2>Din släkt, dina uppgifter</h2><div class="trust-grid">

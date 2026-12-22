@@ -14,11 +14,13 @@ test('clicking a card keeps it in place while the tree rearranges around it', as
     .find(([k, r]) => !k.startsWith('g:') && r.x > 260 && r.right < innerWidth - 620 && r.y > 260 && r.bottom < innerHeight - 120)[0]);
   const card = () => page.locator(`#treeSvg g.card[data-k="${k}"] rect.bg`);
   const before = await card().boundingBox();
-  // click the card itself: its name text is part of the card and may cover any given point
-  await page.locator(`#treeSvg g.card[data-k="${k}"]`).click({ position: { x: before.width - 30, y: 18 } });
+  // the middle of the lower edge: clear of the picture and the eye button on both big and compact cards
+  await page.locator(`#treeSvg g.card[data-k="${k}"]`).click({ position: { x: before.width / 2, y: before.height - 6 } });
   await expect.poll(() => page.evaluate(() => app.ui.focus)).toBe(k);
   const after = await card().boundingBox();
-  expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(2);
+  // its middle: the smaller tree may have gone from compact cards to big ones
+  const middle = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }), m0 = middle(before), m1 = middle(after);
+  expect(Math.abs(m1.x - m0.x) + Math.abs(m1.y - m0.y)).toBeLessThan(2);
 });
 
 test('the kinship path lights up in the tree', async ({ page }) => {

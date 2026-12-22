@@ -107,6 +107,7 @@ move/               moving saved archives from the old addresses (klansagan.godv
 flytt.html          receiving end of that move
 index.html          markup shell, loads D3 + topojson from vendor/, start-up guard
 404.html            what GitHub Pages shows for an unknown address; stands alone, without the app
+slakttrad/          three pages in Swedish that show the example as finished trees (see The pages under /slakttrad/)
 src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history
 src/app/            the UI as ES modules, one per area:
   main.js           everything that runs on load: header wiring, routing, start-up
@@ -124,6 +125,7 @@ examples/           fictional import files
 tests/              Vitest suite for src/core.js
 e2e/                Playwright browser tests
 scripts/bump.mjs    bumps the asset version everywhere for a release
+scripts/pages.mjs   makes the pictures and lists on the pages under slakttrad/ from the example
 ```
 
 - **No framework, no bundler.** The app is vanilla JavaScript, split into ES modules that the browser loads directly (every import carries the release's `?v=` so a browser never mixes two releases; `npm run bump` moves them all), with [D3](https://d3js.org) for the tree, fan chart, timeline and map. [SheetJS](https://sheetjs.com) and [jsPDF](https://github.com/parallax/jsPDF) load lazily, only when you import or print.
@@ -136,6 +138,15 @@ scripts/bump.mjs    bumps the asset version everywhere for a release
 - **Cheap redraws:** every data change bumps a revision counter; the tree and person list compare it with what they last drew, so selecting someone only moves a highlight instead of rebuilding hundreds of cards (77 ms → 5 ms on a 1,500-person archive).
 - **Views** filter the store before rendering. All writes, exports and merges always operate on the full, unfiltered data, so hiding something can never orphan or overwrite it.
 - **Pure core:** everything that has a right answer (kinship terms, date handling, duplicate scoring, view filtering) lives in `src/core.js` and is unit tested.
+
+## The pages under /slakttrad/
+
+`/slakttrad/`, `/slakttrad/bernadotte/` and `/slakttrad/vasa/` show the built-in example, the Swedish royal houses, as finished family trees. They are plain HTML with one small stylesheet: they can be found in a search and read without loading the app, and they lead into the same tree in the app (`/#exempel-bernadotte`, `/#exempel-vasa`).
+
+- **The pictures are the app's own drawing.** `npm run pages` opens the example's named views (`DEMO_VIEWS` in `src/app/demo.js`) in Playwright's Chromium, saves the trees as PNG files and writes the lists of people and sources from the same view. Commit what it changes.
+- **The rest is written by hand.** The script only touches what stands between `<!-- pages:… -->` markers in the HTML files.
+- **When to run it:** after a change to the example, its views or how the tree is drawn. A browser test fails if the example has changed since the pages were made. It cannot see a change in the drawing, so look at the pictures then. If the example changed, read the hand-written text too: it takes every name, year and kinship from the example.
+- Each picture's address carries a hash of its content, so a remade picture reaches returning visitors at once.
 
 ## Tests
 
