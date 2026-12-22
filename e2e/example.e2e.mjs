@@ -48,3 +48,49 @@ test('a tree is named after a surname only when at least two people bear it', as
   expect(ts).toHaveLength(1);
   expect(ts[0]).toMatch(/^Släkten (Tresson & Ettson|Ettson & Tresson)$/);
 });
+
+/* The example's named views (DEMO_VIEWS in src/app/demo.js), which the pages under /slakttrad/ show too. */
+const shown = (page) => page.evaluate(() => ({ focus: app.ui.focus, people: app.ui.treeShown ? app.ui.treeShown.size : 0, partners: app.ui.showPartners }));
+const VASA = { focus: 'p_gustav1', people: 42, partners: true }, BERNADOTTE = { focus: 'p_karl14', people: 19, partners: true };
+
+for (const [hash, view] of [['exempel-bernadotte', BERNADOTTE], ['exempel-vasa', VASA], ['exempel', VASA], ['exempel-finns-inte', VASA], ['exempel-constructor', VASA]]) {
+  test(`#${hash} opens the example on ${view.focus}`, async ({ page }) => {
+    await page.goto('/#' + hash);
+    await expect.poll(() => shown(page)).toEqual(view);
+    await expect(page).toHaveURL('/#trad');
+  });
+}
+
+test('a link to another view works while the example is open', async ({ page }) => {
+  await page.goto('/#exempel');
+  await expect.poll(() => shown(page)).toEqual(VASA);
+  await page.evaluate(() => { location.hash = 'exempel-bernadotte'; });
+  await expect.poll(() => shown(page)).toEqual(BERNADOTTE);
+});
+
+for (const [name, viewport] of [['a desktop', { width: 1440, height: 900 }], ['a phone', { width: 412, height: 839 }], ['a phone lying down', { width: 863, height: 360 }]]) {
+  test(`the example bar switches between the trees on ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/#exempel');
+    const bar = page.locator('#demoBar'), vasa = bar.getByRole('button', { name: 'Vasa' }), bernadotte = bar.getByRole('button', { name: 'Bernadotte' });
+    await expect(vasa).toHaveAttribute('aria-pressed', 'true');
+    await bernadotte.click();
+    await expect.poll(() => shown(page)).toEqual(BERNADOTTE);
+    await expect(bernadotte).toHaveAttribute('aria-pressed', 'true');
+    await expect(vasa).toHaveAttribute('aria-pressed', 'false');
+    await page.evaluate(() => { location.hash = 'personer'; }); // from another page the switch leads back to the tree
+    await vasa.click();
+    await expect(page).toHaveURL('/#trad');
+    await expect.poll(() => shown(page)).toEqual(VASA);
+    for (const b of [vasa, bernadotte, page.locator('#demoExitBtn')]) await expect(b).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('closing the example gives the own tree back its generations and partner choice', async ({ page }) => {
+  await fresh(page);
+  await page.evaluate(async (ps) => { await app.Store.putMany(ps); app.ui.ancGen = 4; app.ui.descGen = 1; app.ui.showPartners = false; }, [mk('b1', 'Fiktiv', 'Ettson', 'M', 1900)]);
+  await page.evaluate(() => { location.hash = 'exempel-bernadotte'; });
+  await expect.poll(() => shown(page)).toEqual(BERNADOTTE);
+  await page.click('#demoExitBtn');
+  expect(await page.evaluate(() => [app.ui.ancGen, app.ui.descGen, app.ui.showPartners])).toEqual([4, 1, false]);
+});

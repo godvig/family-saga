@@ -34,13 +34,15 @@ test('a first visit to the presentation page counts once, with only the fixed pa
   expect(hits[0].search).not.toContain('enkelt');
 });
 
-test('the example from a link counts as /exempel', async ({ page }) => {
-  const hits = await counted(page);
-  await page.goto('/#exempel');
-  await expect.poll(() => page.evaluate(() => Object.keys(app.ALL.persons).length)).toBeGreaterThan(30);
-  await settle(page);
-  expect(hits.map((h) => h.searchParams.get('p'))).toEqual(['/exempel']);
-});
+for (const hash of ['exempel', 'exempel-bernadotte']) {
+  test(`the example from a link counts as /exempel: #${hash}`, async ({ page }) => {
+    const hits = await counted(page);
+    await page.goto('/#' + hash);
+    await expect.poll(() => page.evaluate(() => Object.keys(app.ALL.persons).length)).toBeGreaterThan(30);
+    await settle(page);
+    expect(hits.map((h) => h.searchParams.get('p'))).toEqual(['/exempel']);
+  });
+}
 
 for (const address of ['/#visa-00000000-0000-0000-0000-000000000000.abc', '/#dela-00000000-0000-0000-0000-000000000000.abc', '/?p=fictional-person#visa-x', '/?utm_source=x']) {
   test(`nothing is counted for ${address.slice(0, 12)}…`, async ({ page }) => {

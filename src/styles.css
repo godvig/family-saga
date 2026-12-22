@@ -295,6 +295,7 @@ table.list{width:100%;border-collapse:collapse;background:var(--card);border:1px
 #demoBar{display:none;align-items:center;gap:12px;padding:8px 18px;background:var(--warnbg);color:var(--warnfg);border-bottom:1px solid var(--line);font-size:13.5px;flex:none;flex-wrap:wrap}
 #demoBar.on{display:flex}
 #demoBar .btn{padding:4px 11px;font-size:12.5px}
+#demoBar .seg,#demoBar .btn{flex:none}
 #meBar{display:none;align-items:center;gap:8px;padding:8px 18px;background:var(--accent2);color:var(--ink);border-bottom:1px solid var(--line);font-size:14px;flex:none;flex-wrap:wrap}
 #meBar.on{display:flex}
 #meBar .btn{padding:5px 12px;font-size:13px}

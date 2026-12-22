@@ -1,6 +1,6 @@
 /* Släktsagan · router.js — Hash routing, renderAll and the empty state. */
 import { renderCard } from './card.js?v=72';
-import { loadDemo, updateDemoBar } from './demo.js?v=72';
+import { demoViewName, loadDemo, updateDemoBar } from './demo.js?v=72';
 import { P, homePerson } from './domain.js?v=72';
 import { renderDups } from './dups.js?v=72';
 import { renderFan } from './fan.js?v=72';
@@ -24,11 +24,11 @@ const VIEWS={om:renderAbout,start:renderStart,trad:renderTree,solfjader:renderFa
 const NAVMAP={personkort:'personer',dubbletter:'personer'};
 /** The "Mer" button names the page you're on when that page lives in its menu. */
 function updateMoreBtn(){const mb=$('#moreBtn'); if(!mb) return; const desk=!matchMedia('(max-width:1100px)').matches, onA=document.querySelector(desk?'#morePop a.on:not(.mob-only)':'#morePop a.on'), inMore=!!onA; mb.classList.toggle('on',inMore); mb.querySelector('span').firstChild.textContent=inMore?onA.querySelector('b').textContent:'Mer';}
-function route(){const h=location.hash.slice(1); if(h.startsWith('vy-')){ui.pendingView=h.slice(3); location.replace('#trad'); return;} if(h==='exempel'){ui.pendingDemo=true; location.replace('#trad'); return;} ui.view=VIEWS[h]?h:'start'; followSelection(); if(matchMedia('(max-width:700px)').matches&&!ui.keepSel) ui.sel=null; ui.keepSel=false; /* on phones the person sheet would cover the new tab */ const nv=NAVMAP[ui.view]||ui.view; document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===nv)); {updateMoreBtn(); $('#morePop').classList.remove('open');} $('#view').scrollTop=0; ui.treeKey=null; mapState.drawn=false; renderAll(true);}
+function route(){const h=location.hash.slice(1); if(h.startsWith('vy-')){ui.pendingView=h.slice(3); location.replace('#trad'); return;} if(h==='exempel'||h.startsWith('exempel-')){ui.pendingDemo=demoViewName(h.slice(8)); location.replace('#trad'); return;} ui.view=VIEWS[h]?h:'start'; followSelection(); if(matchMedia('(max-width:700px)').matches&&!ui.keepSel) ui.sel=null; ui.keepSel=false; /* on phones the person sheet would cover the new tab */ const nv=NAVMAP[ui.view]||ui.view; document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===nv)); {updateMoreBtn(); $('#morePop').classList.remove('open');} $('#view').scrollTop=0; ui.treeKey=null; mapState.drawn=false; renderAll(true);}
 let lastView=null;
 function renderAll(force){
   if(!Store.loaded){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
-  if(ui.pendingDemo){ui.pendingDemo=false; if(!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(); return;}
+  if(ui.pendingDemo){const name=ui.pendingDemo; ui.pendingDemo=null; if(!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(name); return;}
   if(ui.pendingView){const pv=Object.values(ALL.views).find(x=>x.slug===ui.pendingView); ui.pendingView=null; if(pv){ui.viewId=pv.id; try{localStorage.setItem('sa-viewid',pv.id);}catch(e){} applyView(); ui.treeKey=null; setTimeout(()=>toast('Visar vyn '+pv.name),300);}}
   if(ui.viewId&&!ALL.views[ui.viewId]){ui.viewId=null; applyView();}
   if(ui.focus&&!P(ui.focus)) ui.focus=null;
