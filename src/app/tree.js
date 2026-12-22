@@ -307,16 +307,18 @@ function nameLines(p,avail){
   const cut=l=>{ if(textWidth(l,size)<=avail) return l; let s=l; while(s.length>1&&textWidth(s+'…',size)>avail) s=s.slice(0,-1); return s.trimEnd()+'…'; };
   return {nm,size,lines:lines.map(cut)};
 }
-function drawUprightCard(el,p,{w,h,px,py,pw,ph,canEdit}){
+/** Does the empty picture on a card ask for a photo? Not in the example: there it is part of the card, and a click selects the person. */
+const slotAsks=()=>Store.canEdit&&!Store.demo;
+function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   el.append('rect').attr('x',8).attr('y',0).attr('width',w-16).attr('height',5).attr('rx',2).style('fill',sexColor(p));
   const av=avatarUrl(p);
   if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
     if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
     else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');}
-  else{const sl=el.append('g').attr('class','ph-slot'+(canEdit?' can':''));
+  else{const sl=el.append('g').attr('class','ph-slot'+(addPhoto?' can':''));
     sl.append('rect').attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('rx',6);
     sl.append('text').attr('class','ini').attr('x',px+pw/2).attr('y',py+ph/2+5).attr('text-anchor','middle').text(initials(p));
-    if(canEdit){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }}
+    if(addPhoto){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }}
   const {nm,size,lines}=nameLines(p,w-10), y0=py+ph+16, LH=14;
   const t=el.append('text').attr('class','nm').attr('x',w/2).attr('y',y0).attr('text-anchor','middle').style('font-size',size+'px');
   lines.forEach((l,i)=>t.append('tspan').attr('x',w/2).attr('dy',i?LH:0).text(l)); t.append('title').text(nm);
@@ -582,16 +584,16 @@ function renderTree(fresh){
     el.append('rect').attr('class','bg').attr('width',CW).attr('height',CH).attr('rx',9);
     // probable: dotted frame, unverified: dashed frame and a "?" on the corner; attested cards are unchanged
     const cert=certOf(p); if(cert){ el.classed('cert-'+cert,true); el.insert('title',':first-child').text(CERT_SV[cert]); }
-    if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,canEdit:Store.canEdit});
+    if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,addPhoto:slotAsks()});
     else {    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
     const av=avatarUrl(p), tx=PX+PW+12, maxc=MAXC, LH=16, Y0=28;
     if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
       if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
       else im.attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('preserveAspectRatio','xMidYMin slice');}
-    else{const ph=el.append('g').attr('class','ph-slot'+(Store.canEdit?' can':''));
+    else{const ph=el.append('g').attr('class','ph-slot'+(slotAsks()?' can':''));
       ph.append('rect').attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('rx',6);
       ph.append('text').attr('class','ini').attr('x',PX+PW/2).attr('y',PY+PH/2+2).attr('text-anchor','middle').text(initials(p));
-      if(Store.canEdit){ph.append('text').attr('class','add').attr('x',PX+PW/2).attr('y',PY+PH-9).attr('text-anchor','middle').text('+ bild');
+      if(slotAsks()){ph.append('text').attr('class','add').attr('x',PX+PW/2).attr('y',PY+PH-9).attr('text-anchor','middle').text('+ bild');
         ph.append('title').text('Lägg till en bild');
         ph.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);});}}
     const nm=fullName(p), words=nm.split(' '), lines=['']; for(const w of words){const cur=lines[lines.length-1]; if(cur&&(cur+' '+w).length>maxc){if(lines.length===2){lines[1]+=' '+w; continue;} lines.push(w);} else lines[lines.length-1]=cur?cur+' '+w:w;}
