@@ -1,15 +1,15 @@
 /* Släktsagan · card.js — The person card page. */
-import { P, bestUrl, certTag, formerNamesText, ageAt, avImg, avatarUrl, children, fullName, homePerson, initials, isAudio, isImg, lifeEvents, partners, placeName, sexColor, shortName, siblings } from './domain.js?v=73';
-import { openLightbox } from './media.js?v=73';
-import { certaintyModal, openPersonModal } from './modal.js?v=73';
-import { bindVoices, citeLinks, voiceRows } from './panel.js?v=73';
-import { personPdf } from './print.js?v=73';
-import { emptyState, setFocus } from './router.js?v=73';
-import { S, ui } from './state.js?v=73';
-import { callName, canSharePerson, sharePersonModal } from './share.js?v=73';
-import { Store } from './store.js?v=73';
-import { bindChips, chipHTML, listJoin, numw, openCard } from './theme.js?v=73';
-import { $, dateKey, esc, fmtDate, whenText, yearOf } from './util.js?v=73';
+import { P, bestUrl, certTag, formerNamesText, ageAt, avImg, avatarUrl, children, fullName, homePerson, initials, isAudio, isImg, lifeEvents, partners, placeName, sexColor, shortName, siblings } from './domain.js?v=74';
+import { openLightbox } from './media.js?v=74';
+import { certaintyModal, openPersonModal } from './modal.js?v=74';
+import { bindVoices, citeLinks, voiceRows } from './panel.js?v=74';
+import { personPdf } from './print.js?v=74';
+import { emptyState, setFocus } from './router.js?v=74';
+import { S, ui } from './state.js?v=74';
+import { callName, canSharePerson, sharePersonModal } from './share.js?v=74';
+import { Store } from './store.js?v=74';
+import { bindChips, chipHTML, listJoin, numw, openCard } from './theme.js?v=74';
+import { $, dateKey, esc, fmtDate, whenText, yearOf } from './util.js?v=74';
 
 /* ============ PERSON CARD ============ */
 function storyOf(p){
