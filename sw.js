@@ -5,7 +5,7 @@
    - The example's portraits are left to the browser: opening the example stores nothing here, and without a
      connection its cards show initials.
    - Supabase (shared trees) is never cached: that data is always fetched live. */
-const CACHE = 'klansagan-v50'; // old prefix kept on purpose; bump the number to refresh the app shell
+const CACHE = 'klansagan-v51'; // old prefix kept on purpose; bump the number to refresh the app shell
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/ibm-plex-sans-latin-400-normal.woff2', 'fonts/ibm-plex-sans-latin-500-normal.woff2', 'fonts/ibm-plex-sans-latin-600-normal.woff2', 'fonts/fraunces-latin-opsz-normal.woff2',
   'vendor/d3-7.9.0.min.js', 'vendor/topojson-client-3.1.0.min.js'];

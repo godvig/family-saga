@@ -121,8 +121,8 @@ src/app/            the UI as ES modules, one per area:
 src/styles.css      design tokens (light + dark), layout
 fonts/              Fraunces + IBM Plex Sans (woff2, SIL OFL), served from the site itself
 data/world-50m.json Natural Earth countries (via world-atlas) for the map
-examples/           fictional import files
-tests/              Vitest suite for src/core.js
+examples/           fictional import files, and the portraits in the built-in example (examples/portraits/)
+tests/              Vitest suite for src/core.js, the built-in example and the pictures on the pages
 e2e/                Playwright browser tests
 scripts/bump.mjs    bumps the asset version everywhere for a release
 scripts/pages.mjs   makes the pictures and lists on the pages under slakttrad/ from the example
@@ -143,10 +143,19 @@ scripts/pages.mjs   makes the pictures and lists on the pages under slakttrad/ f
 
 `/slakttrad/`, `/slakttrad/bernadotte/` and `/slakttrad/vasa/` show the built-in example, the Swedish royal houses, as finished family trees. They are plain HTML with one small stylesheet: they can be found in a search and read without loading the app, and they lead into the same tree in the app (`/#exempel-bernadotte`, `/#exempel-vasa`).
 
-- **The pictures are the app's own drawing.** `npm run pages` opens the example's named views (`DEMO_VIEWS` in `src/app/demo.js`) in Playwright's Chromium, saves the trees as PNG files and writes the lists of people and sources from the same view. Commit what it changes.
+- **The pictures are the app's own drawing.** `npm run pages` opens the example's named views (`DEMO_VIEWS` in `src/app/demo.js`) in Playwright's Chromium, saves the trees as WebP pictures (at most 300 kB each, the previews 100 kB) and writes the lists of people, sources and portraits from the same view, and the list of regents on the overview. Commit what it changes.
 - **The rest is written by hand.** The script only touches what stands between `<!-- pages:… -->` markers in the HTML files.
 - **When to run it:** after a change to the example, its views or how the tree is drawn. A browser test fails if the example has changed since the pages were made. It cannot see a change in the drawing, so look at the pictures then. If the example changed, read the hand-written text too: it takes every name, year and kinship from the example.
 - Each picture's address carries a hash of its content, so a remade picture reaches returning visitors at once.
+
+## The built-in example
+
+The Swedish royal houses are data in `src/app/demo.js`, kept in memory only. Two things exist only there:
+
+- **Who has reigned.** `reign: {from: 1523, to: 1560}` on a person gives the card a crown and a plate with the years, and a row in the list of regents on `/slakttrad/`. Without `to` the reign goes on. No form in the app writes the field, and a card without it looks as it always has.
+- **Portraits.** 22 people have a painted portrait as an ordinary profile picture. Nobody alive has one. The service worker does not store them, so offline the cards show initials instead.
+
+To add a portrait: put a JPEG of 300 × 400 px and at most 30 kB in `examples/portraits/`, named after the person's id; add its file, caption and source to `portraits.json` there; add the same caption to `PORTRAITS` in `src/app/demo.js`; then run `npm run pages`. Use only pictures in the public domain, of people long dead. A test compares the files, the list and the example.
 
 ## Tests
 
@@ -196,4 +205,4 @@ Done recently: a family book as PDF, undo/redo for every change, a reminder befo
 
 [AGPL-3.0](LICENSE) © Adam Englund. You can use, study and modify Släktsagan freely. If you run a modified version as a network service, you must share your source code too.
 
-Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [IBM Plex Sans](https://github.com/IBM/plex), both under the SIL Open Font License 1.1 (see `fonts/`). Map data: [Natural Earth](https://www.naturalearthdata.com) (public domain) via [world-atlas](https://github.com/topojson/world-atlas). The royal houses example is compiled from public historical sources (Svenskt biografiskt lexikon, Svenskt kvinnobiografiskt lexikon, the Royal Court and the Royal Palaces). Swedish dates before 1753 follow the Julian calendar that Sweden used until then; living people are marked as living, so they stay private in shared trees.
+Fonts: [Fraunces](https://github.com/undercasetype/Fraunces) and [IBM Plex Sans](https://github.com/IBM/plex), both under the SIL Open Font License 1.1 (see `fonts/`). Map data: [Natural Earth](https://www.naturalearthdata.com) (public domain) via [world-atlas](https://github.com/topojson/world-atlas). The portraits in `examples/portraits/` are not covered by the AGPL: each has its own terms and source, listed in [`portraits.json`](examples/portraits/portraits.json). The royal houses example is compiled from public historical sources (Svenskt biografiskt lexikon, Svenskt kvinnobiografiskt lexikon, the Royal Court and the Royal Palaces). Swedish dates before 1753 follow the Julian calendar that Sweden used until then; living people are marked as living, so they stay private in shared trees.

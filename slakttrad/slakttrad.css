@@ -42,6 +42,8 @@ a:focus-visible,.frame:focus-visible{outline:2px solid var(--accent);outline-off
 figcaption{margin-top:8px;font-size:14px}
 .people li{margin:6px 0}
 .years{white-space:nowrap}
+.regents{columns:2 280px;column-gap:40px;max-width:none}
+.regents li{break-inside:avoid}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;margin:24px 0}
 .cards a{display:block;overflow:hidden;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:10px}
 .cards a:hover{border-color:var(--accent)}
