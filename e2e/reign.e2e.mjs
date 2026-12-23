@@ -57,6 +57,23 @@ for (const size of ['compact', 'big']) {
   });
 }
 
+for (const view of ['vasa', 'bernadotte']) { // compact and big cards
+  test(`the years stay on the plate when the font arrives after the tree is drawn, ${view}`, async ({ page }) => {
+    let release; const later = new Promise((r) => { release = r; });
+    await page.route('**/*.woff2', async (r) => { await later; await r.continue(); });
+    await page.goto('/#exempel-' + view, { waitUntil: 'commit' });
+    const room = () => page.locator('#treeSvg .reign').evaluateAll((all) => all.map((g) => +g.querySelector('rect').getAttribute('width') - g.querySelector('text').getComputedTextLength()));
+    await expect.poll(async () => (await room()).length).toBeGreaterThan(5);
+    const widths = () => page.locator('#treeSvg .reign rect').evaluateAll((all) => all.map((r) => r.getAttribute('width')));
+    const before = await widths();
+    release();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate(() => document.fonts.check('600 10px "IBM Plex Sans"'))).toBe(true);
+    expect(Math.min(...await room())).toBeGreaterThan(2);
+    expect(await widths()).toEqual(before);
+  });
+}
+
 test('a card without a reign is drawn exactly as before', async ({ page }) => {
   await fresh(page);
   await page.evaluate(async () => {

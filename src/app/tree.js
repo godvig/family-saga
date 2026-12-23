@@ -329,12 +329,13 @@ function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   el.append('text').attr('class','yr').attr('x',w/2).attr('y',y0+(lines.length-1)*LH+16).attr('text-anchor','middle').text(lifespan(p)||'år okänt');
 }
 /* Who has reigned (p.reign, only in the example): a crown on the top edge of the picture and the years on a plate over its
-   bottom edge, placed from the picture's own measures. The plate is as wide as its text needs; the text has the size of the
-   card's line of years. The card keeps its size and its lines of text. */
+   bottom edge, placed from the picture's own measures. The text has the size of the card's line of years, and the plate
+   is as wide as it needs: every figure is .6 em and the dash under .7. Counted, not measured, since the font may arrive after
+   the tree is drawn. The card keeps its size and its lines of text. */
 const REIGN={big:{crown:24,up:12,h:16,lap:10,size:11.5},compact:{crown:20,up:8,h:14,lap:12,size:10}};
 function drawReign(el,p){
   const r=p.reign; if(!r||!r.from) return;
-  const m=REIGN[FORMAT], mid=PX+PW/2, years=`${r.from}–${r.to||''}`, w=Math.ceil(textWidth(years,m.size))+8;
+  const m=REIGN[FORMAT], mid=PX+PW/2, years=`${r.from}–${r.to||''}`, w=Math.ceil(((years.length-1)*.6+.7)*m.size)+8;
   const c=el.append('g').attr('class','crown').attr('transform',`translate(${mid-m.crown/2},${PY-m.up}) scale(${m.crown/24})`);
   c.append('path').attr('d','M3.2 12.6 L2 4.8 L7.6 8.6 L12 2.6 L16.4 8.6 L22 4.8 L20.8 12.6 Z').attr('stroke-linejoin','round');
   c.append('rect').attr('x',3).attr('y',11.6).attr('width',18).attr('height',3).attr('rx',1);
