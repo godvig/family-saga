@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=74';
-import { pickImageFor } from './media.js?v=74';
-import { openPersonModal } from './modal.js?v=74';
-import { openCount } from './panel.js?v=74';
-import { printChart } from './print.js?v=74';
-import { relChainSheet, relation } from './relationship.js?v=74';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=74';
-import { treeOf, trees } from './start.js?v=74';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=74';
-import { Store } from './store.js?v=74';
-import { themeName } from './theme.js?v=74';
-import { $, esc, toast } from './util.js?v=74';
-import { hideModal } from './views.js?v=74';
-import { Share } from './share.js?v=74';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=75';
+import { pickImageFor } from './media.js?v=75';
+import { openPersonModal } from './modal.js?v=75';
+import { openCount } from './panel.js?v=75';
+import { printChart } from './print.js?v=75';
+import { relChainSheet, relation } from './relationship.js?v=75';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=75';
+import { treeOf, trees } from './start.js?v=75';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=75';
+import { Store } from './store.js?v=75';
+import { themeName } from './theme.js?v=75';
+import { $, esc, toast } from './util.js?v=75';
+import { hideModal } from './views.js?v=75';
+import { Share } from './share.js?v=75';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];
@@ -309,20 +309,41 @@ function nameLines(p,avail){
 }
 /** Does the empty picture on a card ask for a photo? Not in the example: there it is part of the card, and a click selects the person. */
 const slotAsks=()=>Store.canEdit&&!Store.demo;
+/** A picture that can't be fetched (no such file, no connection) gives way to the empty picture, drawn by `slot` in its place. */
+const orSlot=(im,slot)=>im.on('error',function(){const g=d3.select(this.parentNode).insert('g',()=>this); this.remove(); slot(g);});
 function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   el.append('rect').attr('x',8).attr('y',0).attr('width',w-16).attr('height',5).attr('rx',2).style('fill',sexColor(p));
   const av=avatarUrl(p);
-  if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
-    if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
-    else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');}
-  else{const sl=el.append('g').attr('class','ph-slot'+(addPhoto?' can':''));
+  const slot=sl=>{ sl.attr('class','ph-slot'+(addPhoto?' can':''));
     sl.append('rect').attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('rx',6);
     sl.append('text').attr('class','ini').attr('x',px+pw/2).attr('y',py+ph/2+5).attr('text-anchor','middle').text(initials(p));
-    if(addPhoto){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }}
+    if(addPhoto){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }};
+  if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
+    if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
+    else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');
+    orSlot(im,slot);}
+  else slot(el.append('g'));
   const {nm,size,lines}=nameLines(p,w-10), y0=py+ph+16, LH=14;
   const t=el.append('text').attr('class','nm').attr('x',w/2).attr('y',y0).attr('text-anchor','middle').style('font-size',size+'px');
   lines.forEach((l,i)=>t.append('tspan').attr('x',w/2).attr('dy',i?LH:0).text(l)); t.append('title').text(nm);
   el.append('text').attr('class','yr').attr('x',w/2).attr('y',y0+(lines.length-1)*LH+16).attr('text-anchor','middle').text(lifespan(p)||'år okänt');
+}
+/* Who has reigned (p.reign, only in the example): a crown on the top edge of the picture and the years on a plate over its
+   bottom edge, placed from the picture's own measures. The text has the size of the card's line of years, and the plate
+   is as wide as it needs: every figure is .6 em and the dash under .7. Counted, not measured, since the font may arrive after
+   the tree is drawn. The card keeps its size and its lines of text. */
+const REIGN={big:{crown:24,up:12,h:16,lap:10,size:11.5},compact:{crown:20,up:8,h:14,lap:12,size:10}};
+function drawReign(el,p){
+  const r=p.reign; if(!r||!r.from) return;
+  const m=REIGN[FORMAT], mid=PX+PW/2, years=`${r.from}–${r.to||''}`, w=Math.ceil(((years.length-1)*.6+.7)*m.size)+8;
+  const c=el.append('g').attr('class','crown').attr('transform',`translate(${mid-m.crown/2},${PY-m.up}) scale(${m.crown/24})`);
+  c.append('path').attr('d','M3.2 12.6 L2 4.8 L7.6 8.6 L12 2.6 L16.4 8.6 L22 4.8 L20.8 12.6 Z').attr('stroke-linejoin','round');
+  c.append('rect').attr('x',3).attr('y',11.6).attr('width',18).attr('height',3).attr('rx',1);
+  for(const [x,y] of [[2,4.6],[12,2.4],[22,4.6]]) c.append('circle').attr('cx',x).attr('cy',y).attr('r',1.4);
+  const t=el.append('g').attr('class','reign').attr('transform',`translate(${mid-w/2},${PY+PH-m.lap})`);
+  t.append('rect').attr('width',w).attr('height',m.h).attr('rx',4);
+  t.append('text').attr('x',w/2).attr('y',m.h/2+m.size*.36).attr('text-anchor','middle').style('font-size',m.size+'px').text(years);
+  if(p.occupation) for(const g of [c,t]) g.append('title').text(p.occupation);
 }
 let treeZoom=null;
 /** Zoom the tree onto a person. If they aren't in the current tree, rebuild it around them (unless locked). */
@@ -587,15 +608,17 @@ function renderTree(fresh){
     if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,addPhoto:slotAsks()});
     else {    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
     const av=avatarUrl(p), tx=PX+PW+12, maxc=MAXC, LH=16, Y0=28;
-    if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
-      if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
-      else im.attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('preserveAspectRatio','xMidYMin slice');}
-    else{const ph=el.append('g').attr('class','ph-slot'+(slotAsks()?' can':''));
+    const slot=ph=>{ ph.attr('class','ph-slot'+(slotAsks()?' can':''));
       ph.append('rect').attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('rx',6);
       ph.append('text').attr('class','ini').attr('x',PX+PW/2).attr('y',PY+PH/2+2).attr('text-anchor','middle').text(initials(p));
       if(slotAsks()){ph.append('text').attr('class','add').attr('x',PX+PW/2).attr('y',PY+PH-9).attr('text-anchor','middle').text('+ bild');
         ph.append('title').text('Lägg till en bild');
-        ph.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);});}}
+        ph.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);});}};
+    if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
+      if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
+      else im.attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('preserveAspectRatio','xMidYMin slice');
+      orSlot(im,slot);}
+    else slot(el.append('g'));
     const nm=fullName(p), words=nm.split(' '), lines=['']; for(const w of words){const cur=lines[lines.length-1]; if(cur&&(cur+' '+w).length>maxc){if(lines.length===2){lines[1]+=' '+w; continue;} lines.push(w);} else lines[lines.length-1]=cur?cur+' '+w:w;}
     const L=lines.map(l=>l.length>maxc+1?l.slice(0,maxc)+'…':l);
     const t0=el.append('text').attr('class','nm').attr('x',tx).attr('y',Y0); L.forEach((l,i)=>t0.append('tspan').attr('x',tx).attr('dy',i?LH:0).text(l)); t0.append('title').text(nm);
@@ -603,12 +626,14 @@ function renderTree(fresh){
     el.append('text').attr('class','yr').attr('x',tx).attr('y',yy+20).text(lifespan(p)||'år okänt');
     const pl=placeName(p.birthPlace)||p.occupation||''; el.append('text').attr('class','pl').attr('x',tx).attr('y',yy+37).text(pl.length>maxc+3?pl.slice(0,maxc+2)+'…':pl);
     }
+    drawReign(el,p);
     const nc=(p.citations||[]).length; if(!nc){el.append('circle').attr('cx',CW-11).attr('cy',FORMAT==='compact'?14:11).attr('r',3.5).style('fill','var(--warn)').append('title').text('Ingen källa ännu');}
     if(cert){ el.selectAll('text.nm title').each(function(){ this.textContent+=' · '+CERT_SV[cert]; });
       if(cert==='unverified'){ const g=el.append('g').attr('class','certq').attr('transform',`translate(${CW-1},-1)`);
         g.append('circle').attr('r',7.5); g.append('text').attr('y',4).attr('text-anchor','middle').text('?'); g.append('title').text(CERT_SV[cert]); } }
-    {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const g=el.append('g').attr('class','newbadge').attr('transform','translate(6,-8)');
-      g.append('rect').attr('width',nw==='Ny'?26:46).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
+    {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const w=nw==='Ny'?26:46, x=!p.reign?6:FORMAT==='compact'?Math.min(6,PX+8-w):PX+PW/2+16; // beside the crown, not on it
+      const g=el.append('g').attr('class','newbadge').attr('transform',`translate(${x},-8)`);
+      g.append('rect').attr('width',w).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
       g.append('title').text(nw==='Ny'?'Ny sedan du var här senast':'Ändrad sedan du var här senast: '+(NEWS.changed[p.id]||[]).join(', '));}}
     {const oq=openCount(p.id); if(oq){const g=el.append('g').attr('class','qbadge').attr('transform',FORMAT==='compact'?'translate(16,18)':`translate(${CW-(nc?13:26)},${CH-15})`);
       g.append('path').attr('d','M-8 -6h16a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-9l-4 3v-3h-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z');
@@ -690,7 +715,14 @@ function renderTree(fresh){
     else if(HL) k=Math.max(k,W<700?.16:.3);
     else if(k<(ui.simple?.85:.6)){k=ui.simple?.85:.6; cx=Math.max(x0+W/(2*k),Math.min(x1-W/(2*k),CW)); cy=Math.max(y0+(H-60)/(2*k),Math.min(y1-(H-60)/(2*k),0));}
     // opened from a link to a person: same zoom as always, with that person in the middle
-    if(ui.treeCenter){const n=ui.treePos.get(ui.treeCenter); if(n){cx=n.x; cy=n.y;}}
+    const mid=ui.treeCenter&&ui.treePos.get(ui.treeCenter);
+    if(mid){cx=mid.x; cy=mid.y;}
+    // a first view has the focus person's whole card in sight, clear of the toolbar and the buttons: only the middle moves
+    else if(!all&&!HL&&fNew){
+      const GAP=16, tools=document.querySelector('#treeWrap .tree-tools'), top=(tools?tools.getBoundingClientRect().bottom-svg.node().getBoundingClientRect().top:0)+GAP;
+      cx=Math.min(fNew.x-CW/2+(W/2-GAP)/k,Math.max(fNew.x+CW/2-(W/2-GAP)/k,cx));
+      cy=Math.min(fNew.y-CH/2+((H+50)/2-top)/k,Math.max(fNew.y+CH/2-((H-50)/2-GAP)/k,cy));
+    }
     const t=d3.zoomIdentity.translate(W/2-k*cx,(H+50)/2-k*cy).scale(k);
     svg.transition().duration(fresh?0:450).call(treeZoom.transform,t);
   }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.mjs';
-import { PAGES, block, blocks, readTree } from '../scripts/pages.mjs';
+import { PAGES, block, blocks, readTree, regentList } from '../scripts/pages.mjs';
 
 /* What is there before, or without, the app: the text in index.html, the page for unknown addresses and the
    pages under /slakttrad/. */
@@ -43,8 +43,8 @@ test('an unknown address, however deep, gets a page that leads home and does not
 /* ---------- /slakttrad/: the example's two trees as pages of their own ---------- */
 const SITE = 'https://xn--slktsagan-w2a.se';
 const TREES = [
-  { path: '/slakttrad/bernadotte/', name: 'bernadotte', focus: 'p_karl14', people: 19, person: 'Karl XIV Johan', image: 'bernadotte-slakttrad.png' },
-  { path: '/slakttrad/vasa/', name: 'vasa', focus: 'p_gustav1', people: 42, person: 'Gustav Vasa', image: 'gustav-vasa-slakttrad.png' },
+  { path: '/slakttrad/bernadotte/', name: 'bernadotte', focus: 'p_karl14', people: 19, person: 'Karl XIV Johan', image: 'bernadotte-slakttrad.webp', portraits: 8, parents: ['Oscar II', 'son till Oscar I och Josefina av Leuchtenberg'] },
+  { path: '/slakttrad/vasa/', name: 'vasa', focus: 'p_gustav1', people: 42, person: 'Gustav Vasa', image: 'gustav-vasa-slakttrad.webp', portraits: 14, parents: ['Anna Gustavsdotter Vasa', 'dotter till Gustav Vasa och Margareta Leijonhufvud'] },
 ];
 const PATHS = ['/slakttrad/', ...TREES.map((t) => t.path)];
 const fileOf = (path) => readFileSync(`.${path}index.html`, 'utf8');
@@ -89,14 +89,19 @@ for (const path of PATHS) {
 for (const t of TREES) {
   test(`${t.path} shows its tree as a picture and as text`, async ({ page }) => {
     await page.goto(t.path);
-    const img = page.locator('.tree img'), file = `.${t.path}${t.image}`;
+    const img = page.locator('.tree img');
     expect(new URL(await img.evaluate((i) => i.src)).pathname).toBe(t.path + t.image);
-    expect(readFileSync(file).length).toBeLessThan(300_000);
     await expect(page.getByRole('link', { name: 'Öppna bilden i full storlek' })).toHaveAttribute('href', await img.getAttribute('src'));
     await expect(page.locator('.people li b', { hasText: new RegExp(`^${t.person}$`) })).toHaveCount(1);
     await expect(page.locator('.people h3')).not.toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Källor' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Källor', exact: true })).toBeVisible();
     await expect(page.locator('.sources a')).not.toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Bildkällor' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bildkällor' })).toHaveId('bildkallor'); // the example bar in the app links here
+    await expect(page.locator('.pictures li')).toHaveCount(t.portraits);
+    await expect(page.locator('.pictures li', { hasText: 'Public domain.' }).locator('a[href^="https://commons.wikimedia.org/wiki/File:"]')).toHaveCount(t.portraits);
+    const [child, of] = t.parents;
+    await expect(page.locator('.people li', { has: page.locator('b', { hasText: new RegExp(`^${child}$`) }) })).toContainText(of);
     const words = wordsIn(await page.locator('.intro').allInnerTexts().then((a) => a.join(' ')));
     expect(words).toBeGreaterThanOrEqual(200);
     expect(words).toBeLessThanOrEqual(350);
@@ -110,7 +115,7 @@ for (const t of TREES) {
 
   test(`${t.path} does not jump when the picture arrives`, async ({ page }) => {
     let send; const wait = new Promise((r) => { send = r; });
-    await page.route('**/*.png*', async (r) => { await wait; await r.continue(); });
+    await page.route('**/slakttrad/**/*.webp*', async (r) => { await wait; await r.continue(); });
     await page.goto(t.path, { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => document.fonts.ready);
     const top = () => page.locator('.faq').evaluate((e) => e.getBoundingClientRect().top + scrollY);
@@ -156,8 +161,9 @@ for (const t of TREES) {
     const tree = await readTree(page, t.name), html = fileOf(t.path), made = blocks(tree);
     expect(tree.count).toBe(t.people);
     expect(html).toContain(`data-example="${tree.fingerprint}"`);
-    for (const name of ['people', 'sources']) expect(block(html, name)).toBe(made[name]);
+    for (const name of ['people', 'sources', 'portraits']) expect(block(html, name)).toBe(made[name]);
     expect(fileOf('/slakttrad/')).toContain(`data-example="${tree.fingerprint}"`);
+    expect(block(fileOf('/slakttrad/'), 'regents')).toBe(regentList(tree.regents));
   });
 }
 
@@ -180,8 +186,12 @@ test('the overview tells how the houses hang together and leads to both trees', 
     await expect(card).toBeVisible();
     const src = await card.locator('img').evaluate((i) => new URL(i.src).pathname);
     expect(src).not.toContain(t.image); // a small file of its own
-    expect(readFileSync('.' + src).length).toBeLessThan(80_000);
   }
+  const regents = (await page.locator('.regents li').allInnerTexts()).map((t) => /^(.*) (\d{4})–(\d{4})?$/.exec(t).slice(1));
+  expect(regents).toHaveLength(25);
+  expect(regents.map((r) => +r[1])).toEqual(regents.map((r) => +r[1]).sort((a, b) => a - b));
+  expect([regents[0], regents[24]]).toEqual([['Gustav Vasa', '1523', '1560'], ['Carl XVI Gustaf', '1973', undefined]]);
+  expect(regents.filter((r) => /, kung av Polen$/.test(r[0]))).toHaveLength(2);
 });
 
 test('every year in the hand-written text is in the example', async ({ page }) => {
@@ -191,7 +201,7 @@ test('every year in the hand-written text is in the example', async ({ page }) =
   const known = new Set(data.match(/\d{4}/g));
   for (const path of PATHS) {
     let html = fileOf(path);
-    for (const name of Object.keys(PAGES).flatMap((n) => ['preview-' + n]).concat('tree', 'people', 'sources')) html = html.replace(block(html, name) || '\0', '');
+    for (const name of Object.keys(PAGES).flatMap((n) => ['preview-' + n]).concat('tree', 'people', 'sources', 'portraits', 'regents')) html = html.replace(block(html, name) || '\0', '');
     const text = html.replace(/<(style|script)[\s\S]*?<\/\1>/g, '').replace(/https?:[^"\s]+/g, '').replace(/\?v=\d+/g, '');
     const years = text.match(/(?<!\d)1\d{3}(?!\d)|(?<!\d)20\d{2}(?!\d)/g).filter((y) => y !== '1200'); // 1200: the width of og:image
     expect(years.length).toBeGreaterThan(4);

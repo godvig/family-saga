@@ -1,10 +1,10 @@
 /* Släktsagan · domain.js — Family logic on top of the store: names, places, relatives, ancestors, blobs and thumbnails. */
-import { loadImg } from './media.js?v=74';
-import { renderAll, select, setFocus } from './router.js?v=74';
-import { Share } from './share.js?v=74';
-import { ALL, S, applyView, bumpRev, ui } from './state.js?v=74';
-import { Store } from './store.js?v=74';
-import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=74';
+import { loadImg } from './media.js?v=75';
+import { renderAll, select, setFocus } from './router.js?v=75';
+import { Share } from './share.js?v=75';
+import { ALL, S, applyView, bumpRev, ui } from './state.js?v=75';
+import { Store } from './store.js?v=75';
+import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=75';
 
 /* ============ Domain helpers ============ */
 const P=id=>S.persons[id];
@@ -73,9 +73,9 @@ function cropPct(m,A){const f=m&&m.focus; if(!f||!f.nw||!f.nh) return null;
   const s=Math.max(A/f.nw,1/f.nh)*(f.z||1), w=f.nw*s, h=f.nh*s;
   const l=Math.min(0,Math.max(A-w,A/2-f.x*w)), t=Math.min(0,Math.max(1-h,.5-f.y*h));
   return {w:w/A*100,h:h*100,l:l/A*100,t:t*100};}
-/** <img> for a person's avatar in a frame of aspect A, honouring the saved framing. */
-function avImg(p,A=1){const m=avatarMedia(p); if(!m) return ''; const c=cropPct(m,A);
-  return c?`<img src="${esc(thumbUrl(m))}" alt="" style="position:absolute;max-width:none;object-fit:fill;width:${c.w}%;height:${c.h}%;left:${c.l}%;top:${c.t}%">`:`<img src="${esc(thumbUrl(m))}" alt="">`;}
+/** <img> for a person's avatar in a frame of aspect A, honouring the saved framing. If it can't be fetched the initials take its place. */
+function avImg(p,A=1){const m=avatarMedia(p); if(!m) return ''; const c=cropPct(m,A), or=`data-ini="${esc(initials(p))}" onerror="this.replaceWith(this.dataset.ini)"`;
+  return c?`<img src="${esc(thumbUrl(m))}" alt="" style="position:absolute;max-width:none;object-fit:fill;width:${c.w}%;height:${c.h}%;left:${c.l}%;top:${c.t}%" ${or}>`:`<img src="${esc(thumbUrl(m))}" alt="" ${or}>`;}
 /* ---- Image store ----
    Photos live in IndexedDB on this device (localStorage is far too small) and are
    referenced from the data as "kl:<id>". In a shared tree they are also stored on the
