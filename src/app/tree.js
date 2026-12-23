@@ -329,18 +329,19 @@ function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   el.append('text').attr('class','yr').attr('x',w/2).attr('y',y0+(lines.length-1)*LH+16).attr('text-anchor','middle').text(lifespan(p)||'år okänt');
 }
 /* Who has reigned (p.reign, only in the example): a crown on the top edge of the picture and the years on a plate over its
-   bottom edge, placed from the picture's own measures. The card keeps its size and its lines of text. */
-const REIGN={big:{crown:24,up:12,w:58,h:14,lap:10,size:8.5},compact:{crown:20,up:8,w:54,h:13,lap:12,size:8}};
+   bottom edge, placed from the picture's own measures. The plate is as wide as its text needs; the text has the size of the
+   card's line of years. The card keeps its size and its lines of text. */
+const REIGN={big:{crown:24,up:12,h:16,lap:10,size:11.5},compact:{crown:20,up:8,h:14,lap:12,size:10}};
 function drawReign(el,p){
   const r=p.reign; if(!r||!r.from) return;
-  const m=REIGN[FORMAT], mid=PX+PW/2;
+  const m=REIGN[FORMAT], mid=PX+PW/2, years=`${r.from}–${r.to||''}`, w=Math.ceil(textWidth(years,m.size))+8;
   const c=el.append('g').attr('class','crown').attr('transform',`translate(${mid-m.crown/2},${PY-m.up}) scale(${m.crown/24})`);
   c.append('path').attr('d','M3.2 12.6 L2 4.8 L7.6 8.6 L12 2.6 L16.4 8.6 L22 4.8 L20.8 12.6 Z').attr('stroke-linejoin','round');
   c.append('rect').attr('x',3).attr('y',11.6).attr('width',18).attr('height',3).attr('rx',1);
   for(const [x,y] of [[2,4.6],[12,2.4],[22,4.6]]) c.append('circle').attr('cx',x).attr('cy',y).attr('r',1.4);
-  const t=el.append('g').attr('class','reign').attr('transform',`translate(${mid-m.w/2},${PY+PH-m.lap})`);
-  t.append('rect').attr('width',m.w).attr('height',m.h).attr('rx',4);
-  t.append('text').attr('x',m.w/2).attr('y',m.h/2+m.size*.36).attr('text-anchor','middle').style('font-size',m.size+'px').text(`${r.from}–${r.to||''}`);
+  const t=el.append('g').attr('class','reign').attr('transform',`translate(${mid-w/2},${PY+PH-m.lap})`);
+  t.append('rect').attr('width',w).attr('height',m.h).attr('rx',4);
+  t.append('text').attr('x',w/2).attr('y',m.h/2+m.size*.36).attr('text-anchor','middle').style('font-size',m.size+'px').text(years);
   if(p.occupation) for(const g of [c,t]) g.append('title').text(p.occupation);
 }
 let treeZoom=null;
@@ -713,7 +714,14 @@ function renderTree(fresh){
     else if(HL) k=Math.max(k,W<700?.16:.3);
     else if(k<(ui.simple?.85:.6)){k=ui.simple?.85:.6; cx=Math.max(x0+W/(2*k),Math.min(x1-W/(2*k),CW)); cy=Math.max(y0+(H-60)/(2*k),Math.min(y1-(H-60)/(2*k),0));}
     // opened from a link to a person: same zoom as always, with that person in the middle
-    if(ui.treeCenter){const n=ui.treePos.get(ui.treeCenter); if(n){cx=n.x; cy=n.y;}}
+    const mid=ui.treeCenter&&ui.treePos.get(ui.treeCenter);
+    if(mid){cx=mid.x; cy=mid.y;}
+    // a first view has the focus person's whole card in sight, clear of the toolbar and the buttons: only the middle moves
+    else if(!all&&!HL&&fNew){
+      const GAP=16, tools=document.querySelector('#treeWrap .tree-tools'), top=(tools?tools.getBoundingClientRect().bottom-svg.node().getBoundingClientRect().top:0)+GAP;
+      cx=Math.min(fNew.x-CW/2+(W/2-GAP)/k,Math.max(fNew.x+CW/2-(W/2-GAP)/k,cx));
+      cy=Math.min(fNew.y-CH/2+((H+50)/2-top)/k,Math.max(fNew.y+CH/2-((H-50)/2-GAP)/k,cy));
+    }
     const t=d3.zoomIdentity.translate(W/2-k*cx,(H+50)/2-k*cy).scale(k);
     svg.transition().duration(fresh?0:450).call(treeZoom.transform,t);
   }

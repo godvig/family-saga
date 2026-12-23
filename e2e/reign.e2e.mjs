@@ -20,14 +20,20 @@ for (const size of ['compact', 'big']) {
         if (!crowns.length && !plates.length) continue;
         const r = plates[0].querySelector('rect'), t = plates[0].querySelector('text');
         out[p.id] = { n: [crowns.length, plates.length], years: t.textContent, tips: [crowns[0], plates[0]].map((g) => g.querySelector('title').textContent === p.occupation), crown: box(crowns[0]), plate: [...box(plates[0]), +r.getAttribute('width'), +r.getAttribute('height')],
-          card: [+c.querySelector('.bg').getAttribute('width'), +c.querySelector('.bg').getAttribute('height')], fits: t.getComputedTextLength() < +r.getAttribute('width') - 6 };
+          card: [+c.querySelector('.bg').getAttribute('width'), +c.querySelector('.bg').getAttribute('height')], fits: t.getComputedTextLength() < +r.getAttribute('width') - 6, text: [getComputedStyle(t).fontSize, getComputedStyle(t).fontWeight], line: getComputedStyle(c.querySelector('.yr')).fontSize };
       }
       return out;
     });
     expect(Object.keys(seen)).toHaveLength(25);
     for (const s of Object.values(seen)) {
       expect(s).toMatchObject({ n: [1, 1], tips: [true, true], fits: true, ...(size === 'big'
-        ? { crown: [30, -2], plate: [13, 80, 58, 14], card: [224, 100] } : { crown: [42, 4], plate: [25, 54, 54, 13], card: [104, 124] }) });
+        ? { crown: [30, -2], card: [224, 100] } : { crown: [42, 4], card: [104, 124] }) });
+      // the plate: text as large as the line of years, centred over the picture's bottom edge, inside the card
+      expect(s.text).toEqual([s.line, '600']);
+      const [x, y, w, h] = s.plate, [mid, edge] = size === 'big' ? [42, 90] : [52, 66];
+      expect(x + w / 2).toBe(mid);
+      expect(y).toBeLessThan(edge); expect(y + h).toBeGreaterThan(edge);
+      expect(x).toBeGreaterThan(0); expect(x + w).toBeLessThan(s.card[0]); expect(y + h).toBeLessThan(s.card[1]);
     }
     expect([seen.p_gustav1.years, seen.p_sigismund.years, seen.p_wladyslaw.years, seen.p_carl16.years]).toEqual(['1523–1560', '1592–1599', '1632–1648', '1973–']);
   });

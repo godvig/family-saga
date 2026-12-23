@@ -302,6 +302,8 @@ table.list{width:100%;border-collapse:collapse;background:var(--card);border:1px
 #demoBar{display:none;align-items:center;gap:12px;padding:8px 18px;background:var(--warnbg);color:var(--warnfg);border-bottom:1px solid var(--line);font-size:13.5px;flex:none;flex-wrap:wrap}
 #demoBar.on{display:flex}
 #demoBar .btn{padding:4px 11px;font-size:12.5px}
+#demoSources{color:inherit;white-space:nowrap;text-decoration:underline;text-underline-offset:3px;border-radius:3px}
+#demoSources:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #demoBar .seg,#demoBar .btn{flex:none}
 #meBar{display:none;align-items:center;gap:8px;padding:8px 18px;background:var(--accent2);color:var(--ink);border-bottom:1px solid var(--line);font-size:14px;flex:none;flex-wrap:wrap}
 #meBar.on{display:flex}
@@ -962,7 +964,8 @@ body.dragging-files #view::after{content:'Släpp bilden på en person';position:
   nav a,.morebtn{padding:4px 9px}
   .search input{padding-top:5px;padding-bottom:5px}
   #demoBar,#meBar{padding:3px 12px;font-size:12.5px;flex-wrap:nowrap}
-  #demoBar>span:first-child,#meBar>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .demo-say{display:flex;gap:12px;min-width:0}
+  .demo-say>span,#meBar>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   #demoBar .btn,#meBar .btn{padding:2px 10px;min-height:0}
   #treeWrap.locked::after{bottom:10px}
 }

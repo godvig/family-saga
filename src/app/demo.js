@@ -270,7 +270,7 @@ function updateDemoBar(){
   const b=$('#demoBar'); if(!b) return;
   b.classList.toggle('on',Store.loaded&&demoActive());
   const seg=$('#demoViews'); if(!seg.children.length) seg.innerHTML=Object.entries(DEMO_VIEWS).map(([k,v])=>`<button data-view="${k}" onclick="loadDemo('${k}')">${v.name}</button>`).join('');
-  for(const el of seg.children){const on=ui.focus===DEMO_VIEWS[el.dataset.view].focus; el.classList.toggle('on',on); el.setAttribute('aria-pressed',on);}
+  for(const el of seg.children){const on=ui.focus===DEMO_VIEWS[el.dataset.view].focus; el.classList.toggle('on',on); el.setAttribute('aria-pressed',on); if(on) $('#demoSources').href=`slakttrad/${el.dataset.view}/#bildkallor`;} // around someone else: still the view they came from
 }
 /* The example family lives only in memory: it is never saved, so it can't
    end up in someone's own archive or in a shared tree. */

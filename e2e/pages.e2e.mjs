@@ -97,6 +97,7 @@ for (const t of TREES) {
     await expect(page.getByRole('heading', { name: 'Källor', exact: true })).toBeVisible();
     await expect(page.locator('.sources a')).not.toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Bildkällor' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Bildkällor' })).toHaveId('bildkallor'); // the example bar in the app links here
     await expect(page.locator('.pictures li')).toHaveCount(t.portraits);
     await expect(page.locator('.pictures li', { hasText: 'Public domain.' }).locator('a[href^="https://commons.wikimedia.org/wiki/File:"]')).toHaveCount(t.portraits);
     const [child, of] = t.parents;

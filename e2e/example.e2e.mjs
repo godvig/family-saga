@@ -108,3 +108,38 @@ test('the example opens in a browser from before Object.hasOwn', async ({ page }
   await page.goto('/#exempel-bernadotte');
   await expect.poll(() => shown(page)).toEqual(BERNADOTTE);
 });
+
+test('the example bar links to the picture sources of the view that is open', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#exempel');
+  await expect.poll(() => shown(page)).toEqual(VASA);
+  const bar = page.locator('#demoBar'), link = page.locator('#demoSources');
+  await expect(bar.getByRole('link', { name: 'Bildkällor' })).toHaveId('demoSources');
+  await expect(link).toHaveAttribute('href', 'slakttrad/vasa/#bildkallor');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener');
+  await bar.getByRole('button', { name: 'Bernadotte' }).click();
+  await expect(link).toHaveAttribute('href', 'slakttrad/bernadotte/#bildkallor');
+  // around someone who is in neither view's middle it stays with the view they came from
+  await page.evaluate(() => { app.setFocus('p_oscar1'); app.ui.treeKey = null; app.renderAll(true); });
+  await expect(link).toHaveAttribute('href', 'slakttrad/bernadotte/#bildkallor');
+  // the bar is no higher for it, also on a phone lying down, where the sentence is cut short and the link is not
+  const height = () => bar.evaluate((b) => b.getBoundingClientRect().height);
+  for (const size of [{ width: 390, height: 844 }, { width: 863, height: 360 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    const withLink = await height();
+    await link.evaluate((a) => { a.style.display = 'none'; });
+    expect(await height()).toBe(withLink);
+    await link.evaluate((a) => { a.style.display = ''; });
+    await expect(link).toBeInViewport({ ratio: 1 });
+  }
+  // by keyboard: the stop before the switch between the trees, with a ring
+  await bar.getByRole('button', { name: 'Vasa' }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(link).toBeFocused();
+  expect(await link.evaluate((a) => [getComputedStyle(a).outlineStyle, parseFloat(getComputedStyle(a).outlineWidth)])).toEqual(['solid', 2]);
+  const [tab] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('Enter')]);
+  await expect(tab).toHaveURL('/slakttrad/bernadotte/#bildkallor');
+  await expect(tab.locator('#bildkallor')).toBeInViewport();
+  expect(await page.evaluate(() => !!app.Store.demo)).toBe(true);
+});
