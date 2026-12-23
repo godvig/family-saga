@@ -328,6 +328,21 @@ function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   lines.forEach((l,i)=>t.append('tspan').attr('x',w/2).attr('dy',i?LH:0).text(l)); t.append('title').text(nm);
   el.append('text').attr('class','yr').attr('x',w/2).attr('y',y0+(lines.length-1)*LH+16).attr('text-anchor','middle').text(lifespan(p)||'år okänt');
 }
+/* Who has reigned (p.reign, only in the example): a crown on the top edge of the picture and the years on a plate over its
+   bottom edge, placed from the picture's own measures. The card keeps its size and its lines of text. */
+const REIGN={big:{crown:24,up:12,w:58,h:14,lap:10,size:8.5},compact:{crown:20,up:8,w:54,h:13,lap:12,size:8}};
+function drawReign(el,p){
+  const r=p.reign; if(!r||!r.from) return;
+  const m=REIGN[FORMAT], mid=PX+PW/2;
+  const c=el.append('g').attr('class','crown').attr('transform',`translate(${mid-m.crown/2},${PY-m.up}) scale(${m.crown/24})`);
+  c.append('path').attr('d','M3.2 12.6 L2 4.8 L7.6 8.6 L12 2.6 L16.4 8.6 L22 4.8 L20.8 12.6 Z').attr('stroke-linejoin','round');
+  c.append('rect').attr('x',3).attr('y',11.6).attr('width',18).attr('height',3).attr('rx',1);
+  for(const [x,y] of [[2,4.6],[12,2.4],[22,4.6]]) c.append('circle').attr('cx',x).attr('cy',y).attr('r',1.4);
+  const t=el.append('g').attr('class','reign').attr('transform',`translate(${mid-m.w/2},${PY+PH-m.lap})`);
+  t.append('rect').attr('width',m.w).attr('height',m.h).attr('rx',4);
+  t.append('text').attr('x',m.w/2).attr('y',m.h/2+m.size*.36).attr('text-anchor','middle').style('font-size',m.size+'px').text(`${r.from}–${r.to||''}`);
+  if(p.occupation) for(const g of [c,t]) g.append('title').text(p.occupation);
+}
 let treeZoom=null;
 /** Zoom the tree onto a person. If they aren't in the current tree, rebuild it around them (unless locked). */
 /* Locked tree, step 2: someone outside the locked tree was picked (from search, the panel or a link).
@@ -609,12 +624,14 @@ function renderTree(fresh){
     el.append('text').attr('class','yr').attr('x',tx).attr('y',yy+20).text(lifespan(p)||'år okänt');
     const pl=placeName(p.birthPlace)||p.occupation||''; el.append('text').attr('class','pl').attr('x',tx).attr('y',yy+37).text(pl.length>maxc+3?pl.slice(0,maxc+2)+'…':pl);
     }
+    drawReign(el,p);
     const nc=(p.citations||[]).length; if(!nc){el.append('circle').attr('cx',CW-11).attr('cy',FORMAT==='compact'?14:11).attr('r',3.5).style('fill','var(--warn)').append('title').text('Ingen källa ännu');}
     if(cert){ el.selectAll('text.nm title').each(function(){ this.textContent+=' · '+CERT_SV[cert]; });
       if(cert==='unverified'){ const g=el.append('g').attr('class','certq').attr('transform',`translate(${CW-1},-1)`);
         g.append('circle').attr('r',7.5); g.append('text').attr('y',4).attr('text-anchor','middle').text('?'); g.append('title').text(CERT_SV[cert]); } }
-    {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const g=el.append('g').attr('class','newbadge').attr('transform','translate(6,-8)');
-      g.append('rect').attr('width',nw==='Ny'?26:46).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
+    {const nw=NEWS&&(NEWS.added[p.id]?'Ny':NEWS.changed[p.id]?'Ändrad':''); if(nw){const w=nw==='Ny'?26:46, x=!p.reign?6:FORMAT==='compact'?Math.min(6,PX+8-w):PX+PW/2+16; // beside the crown, not on it
+      const g=el.append('g').attr('class','newbadge').attr('transform',`translate(${x},-8)`);
+      g.append('rect').attr('width',w).attr('height',15).attr('rx',7.5); g.append('text').attr('x',nw==='Ny'?13:23).attr('y',11).attr('text-anchor','middle').text(nw);
       g.append('title').text(nw==='Ny'?'Ny sedan du var här senast':'Ändrad sedan du var här senast: '+(NEWS.changed[p.id]||[]).join(', '));}}
     {const oq=openCount(p.id); if(oq){const g=el.append('g').attr('class','qbadge').attr('transform',FORMAT==='compact'?'translate(16,18)':`translate(${CW-(nc?13:26)},${CH-15})`);
       g.append('path').attr('d','M-8 -6h16a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-9l-4 3v-3h-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z');
