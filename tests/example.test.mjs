@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import core from '../src/core.js';
 
@@ -41,5 +42,31 @@ describe('the example: years', () => {
     for (const p of regents) expect(p.occupation).toContain(p.reign.to ? `${p.reign.from}–${p.reign.to}` : `sedan ${p.reign.from}`);
     expect(regents.filter((p) => !p.reign.to).map((p) => p.id)).toEqual(['p_carl16']);
     expect(person.p_sigismund.reign).toEqual({ from: 1592, to: 1599 });
+  });
+});
+
+describe('the example: portraits', () => {
+  const DIR = 'examples/portraits/', listed = JSON.parse(readFileSync(DIR + 'portraits.json', 'utf8'));
+  it('has a file and a person for every entry, and an entry for every file', () => {
+    expect(Object.keys(listed)).toHaveLength(22);
+    expect(Object.keys(listed).filter((id) => !person[id])).toEqual([]);
+    expect(Object.values(listed).map((e) => e.file).sort()).toEqual(readdirSync(DIR).filter((f) => /\.jpe?g$/i.test(f)).sort());
+    for (const [id, e] of Object.entries(listed)) expect(e.file).toBe(id + '.jpg');
+  });
+  it('keeps the files light, and says where they come from and that they are free', () => {
+    for (const e of Object.values(listed)) {
+      expect(readFileSync(DIR + e.file).length, e.file).toBeLessThanOrEqual(30_000);
+      expect(e.source.startsWith('https://commons.wikimedia.org/wiki/File:'), e.source).toBe(true);
+      expect(e.caption.endsWith('Public domain.'), e.caption).toBe(true);
+    }
+  });
+  it('gives the people in the list their portrait as profile picture, with its caption, and nobody else', () => {
+    const media = Object.fromEntries(data.persons.filter((p) => p.media.length).map((p) => [p.id, p.media]));
+    expect(media).toEqual(Object.fromEntries(Object.entries(listed).map(([id, e]) => [id, [{ url: DIR + e.file, contentType: 'image/jpeg', name: e.file, caption: e.caption, profile: true }]])));
+  });
+  it('has no picture of anyone alive', () => {
+    const alive = data.persons.filter((p) => p.living || !p.deathDate).map((p) => p.id);
+    expect(alive.sort()).toEqual(['p_carl16', 'p_silvia', 'p_victoria_kp']);
+    for (const id of alive) { expect(listed[id]).toBeUndefined(); expect(person[id].media).toEqual([]); }
   });
 });

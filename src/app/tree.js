@@ -309,16 +309,20 @@ function nameLines(p,avail){
 }
 /** Does the empty picture on a card ask for a photo? Not in the example: there it is part of the card, and a click selects the person. */
 const slotAsks=()=>Store.canEdit&&!Store.demo;
+/** A picture that can't be fetched (no such file, no connection) gives way to the empty picture, drawn by `slot` in its place. */
+const orSlot=(im,slot)=>im.on('error',function(){const g=d3.select(this.parentNode).insert('g',()=>this); this.remove(); slot(g);});
 function drawUprightCard(el,p,{w,h,px,py,pw,ph,addPhoto}){
   el.append('rect').attr('x',8).attr('y',0).attr('width',w-16).attr('height',5).attr('rx',2).style('fill',sexColor(p));
   const av=avatarUrl(p);
-  if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
-    if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
-    else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');}
-  else{const sl=el.append('g').attr('class','ph-slot'+(addPhoto?' can':''));
+  const slot=sl=>{ sl.attr('class','ph-slot'+(addPhoto?' can':''));
     sl.append('rect').attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('rx',6);
     sl.append('text').attr('class','ini').attr('x',px+pw/2).attr('y',py+ph/2+5).attr('text-anchor','middle').text(initials(p));
-    if(addPhoto){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }}
+    if(addPhoto){ sl.append('title').text('Lägg till en bild'); sl.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);}); }};
+  if(av){const c=cropPct(avatarMedia(p),pw/ph), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
+    if(c) im.attr('x',px+c.l/100*pw).attr('y',py+c.t/100*ph).attr('width',c.w/100*pw).attr('height',c.h/100*ph).attr('preserveAspectRatio','none');
+    else im.attr('x',px).attr('y',py).attr('width',pw).attr('height',ph).attr('preserveAspectRatio','xMidYMin slice');
+    orSlot(im,slot);}
+  else slot(el.append('g'));
   const {nm,size,lines}=nameLines(p,w-10), y0=py+ph+16, LH=14;
   const t=el.append('text').attr('class','nm').attr('x',w/2).attr('y',y0).attr('text-anchor','middle').style('font-size',size+'px');
   lines.forEach((l,i)=>t.append('tspan').attr('x',w/2).attr('dy',i?LH:0).text(l)); t.append('title').text(nm);
@@ -587,15 +591,17 @@ function renderTree(fresh){
     if(FORMAT==='compact') drawUprightCard(el,p,{w:CW,h:CH,px:PX,py:PY,pw:PW,ph:PH,addPhoto:slotAsks()});
     else {    el.append('rect').attr('width',5).attr('height',CH-16).attr('x',0).attr('y',8).attr('rx',2).style('fill',sexColor(p));
     const av=avatarUrl(p), tx=PX+PW+12, maxc=MAXC, LH=16, Y0=28;
-    if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
-      if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
-      else im.attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('preserveAspectRatio','xMidYMin slice');}
-    else{const ph=el.append('g').attr('class','ph-slot'+(slotAsks()?' can':''));
+    const slot=ph=>{ ph.attr('class','ph-slot'+(slotAsks()?' can':''));
       ph.append('rect').attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('rx',6);
       ph.append('text').attr('class','ini').attr('x',PX+PW/2).attr('y',PY+PH/2+2).attr('text-anchor','middle').text(initials(p));
       if(slotAsks()){ph.append('text').attr('class','add').attr('x',PX+PW/2).attr('y',PY+PH-9).attr('text-anchor','middle').text('+ bild');
         ph.append('title').text('Lägg till en bild');
-        ph.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);});}}
+        ph.on('click',ev=>{ev.stopPropagation(); pickImageFor(p.id);});}};
+    if(av){const c=cropPct(avatarMedia(p),PW/PH), im=el.append('image').attr('href',av).attr('clip-path','url(#avclip)');
+      if(c) im.attr('x',PX+c.l/100*PW).attr('y',PY+c.t/100*PH).attr('width',c.w/100*PW).attr('height',c.h/100*PH).attr('preserveAspectRatio','none');
+      else im.attr('x',PX).attr('y',PY).attr('width',PW).attr('height',PH).attr('preserveAspectRatio','xMidYMin slice');
+      orSlot(im,slot);}
+    else slot(el.append('g'));
     const nm=fullName(p), words=nm.split(' '), lines=['']; for(const w of words){const cur=lines[lines.length-1]; if(cur&&(cur+' '+w).length>maxc){if(lines.length===2){lines[1]+=' '+w; continue;} lines.push(w);} else lines[lines.length-1]=cur?cur+' '+w:w;}
     const L=lines.map(l=>l.length>maxc+1?l.slice(0,maxc)+'…':l);
     const t0=el.append('text').attr('class','nm').attr('x',tx).attr('y',Y0); L.forEach((l,i)=>t0.append('tspan').attr('x',tx).attr('dy',i?LH:0).text(l)); t0.append('title').text(nm);

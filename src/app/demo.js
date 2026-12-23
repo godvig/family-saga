@@ -6,6 +6,32 @@ import { Hist, Store } from './store.js?v=74';
 import { $, clone, toast, uid } from './util.js?v=74';
 
 /* ============ Demo ============ */
+/* Portraits in the example: person id → caption. The files are examples/portraits/<id>.jpg, and portraits.json beside
+   them has the same captions with their sources; tests/example.test.mjs compares the two. Nobody alive has one. */
+const PORTRAITS={
+  p_gustav1:'Gustav Vasa. Tillskriven Cornelius Arendtz, 1600-talet. Nationalmuseum (NMGrh 3842). Foto: Nationalmuseum. Public domain.',
+  p_margareta:'Margareta Leijonhufvud. Tillskriven Johan Baptista van Uther, 1500-talet. Nationalmuseum (NMGrh 434). Foto: Erik Cornelius/Nationalmuseum. Public domain.',
+  p_kat_stenbock:'Katarina Stenbock. Okänd konstnär. Nationalmuseum (NMGrh 320). Foto: Nationalmuseum. Public domain.',
+  p_erik14:'Erik XIV. Tillskriven Domenicus Verwilt, 1560-talet. Nationalmuseum (NM 1410). Foto: Erik Cornelius/Nationalmuseum. Public domain.',
+  p_karin:'Karin Månsdotter. Miniatyr av Erik Utterhielm, sent 1600-tal eller tidigt 1700-tal. Nationalmuseum (NMB 2213). Foto: Erik Cornelius/Nationalmuseum. Public domain.',
+  p_johan3:'Johan III. Kopia efter Johan Baptista van Uther. Nationalmuseum (NMGrh 404). Foto: Nationalmuseum. Public domain.',
+  p_katjag:'Katarina Jagellonica. Lucas Cranach d.y., omkring 1556. Czartoryskimuseet, Nationalmuseum i Kraków (XII-543). Foto: Nationalmuseum i Kraków. Public domain.',
+  p_karl9:'Karl IX. Okänd konstnär. Nationalmuseum (NMGrh 456). Foto: Nationalmuseum. Public domain.',
+  p_kristina_hg:'Kristina av Holstein-Gottorp. Okänd konstnär, 1600-talet. Nationalmuseum (NMGrh 425). Foto: Nationalmuseum. Public domain.',
+  p_sigismund:'Sigismund. Okänd konstnär, kopia från 1600-talet. Nationalmuseum (NMGrh 405). Foto: Nationalmuseum. Public domain.',
+  p_ga2:'Gustav II Adolf. Okänd konstnär. Nationalmuseum (NMGrh 2052). Foto: Nationalmuseum. Public domain.',
+  p_maria_el:'Maria Eleonora av Brandenburg. Efter Michiel Jansz. van Mierevelt, 1619. Nationalmuseum (NMGrh 2245). Foto: Erik Cornelius/Nationalmuseum. Public domain.',
+  p_kristina:'Kristina. Pierre Signac efter Sébastien Bourdon, 1600-talet. Emaljminiatyr. Nationalmuseum (NMB 1021). Foto: Erik Cornelius/Nationalmuseum. Public domain.',
+  p_karl10:'Karl X Gustav. Kopia efter Sébastien Bourdon. Nationalmuseum (NMGrh 415). Foto: Nationalmuseum. Public domain.',
+  p_karl14:'Karl XIV Johan. Fredric Westin, 1800-talet. Nationalmuseum (NMGrh 1705). Foto: Nationalmuseum. Public domain.',
+  p_desideria:'Desideria. Tillskriven Fredric Westin, 1822. Nationalmuseum (NMGrh 421). Foto: Hans Thorwid/Nationalmuseum. Public domain.',
+  p_oscar1:'Oscar I. Fredric Westin, 1825. Nationalmuseum (NMRbg 79). Foto: Nationalmuseum. Public domain.',
+  p_josefina:'Josefina av Leuchtenberg. Sophie Adlersparre, 1841. Nationalmuseum (NMGrh 422). Foto: Nationalmuseum. Public domain.',
+  p_karl15:'Karl XV. Gottfrid Virgin. Nationalmuseum (NMGrh 1774). Foto: Nationalmuseum. Public domain.',
+  p_lovisa_nl:'Lovisa av Nederländerna. Amalia Lindegren. Nationalmuseum (NMGrh 1911). Foto: Nationalmuseum. Public domain.',
+  p_oscar2:'Oscar II. Oscar Björck, omkring 1897. Nationalmuseum (NMGrh 2075). Foto: Nationalmuseum. Public domain.',
+  p_sofia_nassau:'Sofia av Nassau. Anders Zorn, 1909. Prins Eugens Waldemarsudde. Public domain.'
+};
 function demoData(){
   const now=new Date().toISOString();
   const pl=(id,name,lat,lon,county,country='Sverige',notes='')=>({kind:'place',id,name,lat,lon,county,country,notes});
@@ -224,6 +250,7 @@ function demoData(){
     per('p_silvia','Silvia','Sommerlath','K','1943-12-23','pl_heidelberg','','','Drottning','','',['p_carl16'],{living:true,citations:[c('s_kungahuset','','Drottning Silvia')]}),
     per('p_victoria_kp','Victoria','','K','1977-07-14','pl_solna','','','Kronprinsessa','p_carl16','p_silvia',[],{living:true,notes:'Tronföljare. Blir den första regerande drottningen sedan Ulrika Eleonora.',citations:[c('s_kungahuset','','Kronprinsessan Victoria')]}),
   ];
+  for(const p of persons) if(PORTRAITS[p.id]) p.media=[{url:`examples/portraits/${p.id}.jpg`,contentType:'image/jpeg',name:p.id+'.jpg',caption:PORTRAITS[p.id],profile:true}];
   return {places,sources,persons};
 }
 let _demoIds=null;
