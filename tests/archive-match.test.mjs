@@ -270,6 +270,10 @@ describe('a given name that nobody knows', () => {
     const r = candidateScore(son, birth('Elof', '1887-05-02', 'Ek, '), { persons: { s: son, f: { ...father, given: 'Olof' } }, role: 'birth' });
     expect(codes(r)).toEqual(['name-given', 'date-exact', 'parent-surname']);
   });
+  it('is no name in common, when both have it for the first of two', () => {
+    const says = (tree, book) => candidateScore({ ...son, given: tree }, birth(book, '1887-05-02'), { persons: {}, role: 'birth' }).reasons[0].code;
+    expect(says('? Maria', '? Anna')).toBe('name-differs'); expect(says('? Maria', '? Maria')).toBe('name-given'); expect(says('… Maria', 'Maria')).toBe('name-given');
+  });
   it('is not held against the person, or against a partner', () => {
     const wife = { id: 'e', surname: 'Strand', sex: 'K' }, olof = { id: 'o', given: 'Olof', surname: 'Ek', sex: 'M', birthDate: '1855', spouseIds: ['e'] };
     const as = (o, e, mother) => codes(candidateScore(o, birth('Elof', '1887', 'Ek, Olof', mother), { persons: { o, e }, role: 'child' }));

@@ -1181,11 +1181,11 @@
   function givenMatch(p, got) {
     const have = givenTokens(p), near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || (a.length >= 5 && lev(a, b) <= 1);
     const close = (/** @type {string} */ x, /** @type {string} */ y) => {
-      const fx = foldName(x), fy = foldName(y), lx = longGiven(fx), ly = longGiven(fy);
+      const fx = foldName(x), fy = foldName(y), lx = longGiven(fx), ly = longGiven(fy); if (!fx || !fy) return '';
       if (fx === fy) return x.toLowerCase() === y.toLowerCase() ? 'same' : 'variant';
       if (near(fx, fy) || ((lx !== fx || ly !== fy) && near(lx, ly))) return 'variant';
       const [short, long, written] = fx.length < fy.length ? [fx, fy, x] : [fy, fx, y];
-      return !short || !long.startsWith(short) ? '' : short.length === 1 ? 'initial' : written.endsWith('.') ? 'variant' : '';
+      return !long.startsWith(short) ? '' : short.length === 1 ? 'initial' : written.endsWith('.') ? 'variant' : '';
     };
     /** Is one of these names nowhere among the others? What somebody was called, "Kalle" or (Kalle), is not asked for. */
     const lacking = (/** @type {string[]} */ names, /** @type {string[]} */ others) => names.some((x) => isName(x) && !/^["'”“(]/.test(x) && !others.some((y) => close(x, y)));
@@ -1466,7 +1466,8 @@
   /**
    * What is worth looking for in the registers about a person: their own birth, their marriages and the children they had.
    * Each question says who to look up and as what (`names`, in the order to try them), where the tree has it that it took
-   * place, and between which years. Its `role` goes to candidateScore with the records that turn up.
+   * place, and between which years. A surname that nobody knows is empty. Its `role` goes to candidateScore with the records
+   * that turn up.
    *
    * `near`: may names that are spelt nearly the same be looked for as well, when these lead nowhere? That takes many files,
    * and for somebody who is not in the registers it mostly turns up somebody else. So only when the user asks for it
