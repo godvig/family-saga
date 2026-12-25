@@ -1100,8 +1100,8 @@
   const lastWord = (s) => String(s || '').toLowerCase().replace(/[.:,()?"'*]/g, '').trim().split(/\s+/).pop() || '';
   /** Does this look like a patronymic (Olofsson, Persdotter, or the register's abbreviation Olofss)? @param {string} s */
   const isPatronymic = (s) => { const w = lastWord(s); return SON_END.test(w) || DAUGHTER_END.test(w); };
-  /** What a short form of a patronymic stands for as well: Olsson is Olofsson, and Ersson is Eriksson. */
-  const SHORT_FOR = /** @type {Record<string,string>} */ ({ ol: 'olof', ohl: 'olof', er: 'erik' });
+  /** What a short form of a patronymic stands for as well: Olsson is Olofsson, Ersson is Eriksson, and Jansson is Jonsson or Johansson. */
+  const SHORT_FOR = /** @type {Record<string,string[]>} */ ({ ol: ['olof'], ohl: ['olof'], er: ['erik'], jan: ['jon', 'johan'], john: ['jon', 'johan'] });
 
   /**
    * The father's given name a patronymic stands for, in the spellings it may have: Olofsson → olof,
@@ -1112,7 +1112,7 @@
     const w = lastWord(patronym), m = w.match(DAUGHTER_END) || w.match(SON_END); if (!m) return [];
     const stem = w.slice(0, w.length - m[0].length);
     const stems = [...new Set([stem, stem.replace(/s$/, ''), stem + (/^s[sd]/.test(m[0]) ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
-    return stems.flatMap((x) => (SHORT_FOR[x] ? [x, SHORT_FOR[x]] : [x]));
+    return stems.flatMap((x) => [x, ...(SHORT_FOR[x] || [])]);
   }
 
   /** Is this patronymic (Olofsson, Olsson, Olofss) formed from this father's given name? @param {string} patronym @param {string|undefined} fatherGiven */
@@ -1183,13 +1183,15 @@
     return /** @type {const} */ (['same', 'variant', 'other', 'unknown']).find((m) => got.includes(m)) || 'none';
   }
 
-  /** @param {string} a @param {string} b */
+  /**
+   * Is this the same surname? One letter may be wrong in a name of five or more. For two patronymics that goes for the
+   * fathers' names, so that Hansson is not Månsson.
+   * @param {string} a @param {string} b
+   */
   function sameSurname(a, b) {
-    const x = foldName(String(a).trim().split(/\s+/).pop()), y = foldName(String(b).trim().split(/\s+/).pop());
-    if (!x || !y) return false;
-    if (x === y || (x.length >= 5 && lev(x, y) <= 1)) return true;
-    const sx = patronymStems(a), sy = patronymStems(b);
-    return sx.length > 0 && sy.length > 0 && sx.some((s) => sy.includes(s));
+    const near = (/** @type {string} */ x, /** @type {string} */ y) => !!x && !!y && (x === y || (Math.max(x.length, y.length) >= 5 && lev(x, y) <= 1));
+    const sx = patronymStems(a), sy = patronymStems(b), bare = (/** @type {string} */ x) => x.replace(/s$/, '');
+    return sx.length && sy.length ? sx.some((x) => sy.some((y) => near(bare(x), bare(y)))) : near(foldName(lastWord(a)), foldName(lastWord(b)));
   }
 
   /** What a place in the tree can be that is no parish, besides a county: the provinces, and the country. */

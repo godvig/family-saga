@@ -373,11 +373,22 @@ describe('a patronymic in its short and its long form', () => {
   it('counts Ersson and Eriksson as the same too', () => {
     for (const [a, b] of [['Ersson', 'Eriksson'], ['Eriksson', 'Ersson'], ['Erichsson', 'Erss.'], ['Ersdotter', 'Eriksdotter']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
   });
+  it('counts Jansson as either of Jonsson and Johansson, which are two names', () => {
+    for (const a of ['Jansson', 'Johnsson']) for (const b of ['Jonsson', 'Johansson']) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
+    expect(surnameOf('Jonsson', 'Johansson')).toBe('surname-differs');
+  });
   it('knows a daughter by it in every way that it is shortened', () => {
     for (const a of ['Olofsd:r', 'Olofsdr.', 'Olsd.', 'Olofsdtr', 'Olofsdot.']) { expect(surnameOf(a, 'Olofsdotter'), a).toBe('surname'); expect(surnameOf('Olsdotter', a), a).toBe('surname'); }
   });
   it('keeps the sons of different fathers apart', () => {
     for (const [a, b] of [['Olsson', 'Persson'], ['Olofsson', 'Nilsson'], ['Olsson', 'Ohlin'], ['Ersson', 'Andersson'], ['Ersson', 'Olsson']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs');
+  });
+  it('does so when their names are one letter apart, too', () => {
+    for (const [a, b] of [['Hansson', 'Månsson'], ['Månsson', 'Mattsson'], ['Persson', 'Ersson'], ['Svensson', 'Stensson'], ['Hansdotter', 'Månsdotter']]) { expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs'); expect(surnameOf(b, a), `${b} / ${a}`).toBe('surname-differs'); }
+  });
+  it('bears with a letter that is wrong in a longer one, and in a family name', () => {
+    for (const [a, b] of [['Andersson', 'Andesson'], ['Gustafsson', 'Gustasson'], ['Mårtensson', 'Martinsson'], ['Göransson', 'Jöransson'], ['Ekelöv', 'Ekelöw'], ['Lindmark', 'Lindmarck'], ['Strand', 'Stran']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
+    expect(surnameOf('Ekelöv', 'Ekelund')).toBe('surname-differs'); expect(surnameOf('Berg', 'Borg')).toBe('surname-differs');
   });
 });
 
