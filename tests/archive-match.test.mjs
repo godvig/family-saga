@@ -468,8 +468,8 @@ describe('names that are spelt nearly the same', () => {
 });
 
 describe('a record where the given name and the surname belong to different people', () => {
-  // A child of some Olof Nilsson and some Britta Ekelöv is no child of Olof Ekelöv, though both his names are on the record.
-  const mixed = birth('Karl', '1888-04-02', 'Nilsson, Olof', 'Ekelöv, Britta', 'Sälgsjö');
+  // A child of some Olof Larsson and some Britta Ekelöv is no child of Olof Ekelöv, though both his names are on the record.
+  const mixed = birth('Karl', '1888-04-02', 'Larsson, Olof', 'Ekelöv, Britta', 'Sälgsjö');
   const real = birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
   it('scores low and is not a strong match', () => {
     const r = score('olof', mixed, 'child');
