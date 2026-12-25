@@ -185,6 +185,39 @@ describe('a patronymic in its short and its long form', () => {
   });
 });
 
+describe('a surname in the tree that looks like a patronymic, when the father is not in the tree', () => {
+  /** What the surname says of a father, for somebody without parents in the tree. */
+  const says = (person, father, extra = {}) => { const p = { id: 'p', birthDate: '1885', ...person }; return codes(candidateScore(p, { ...birth(p.given, '1885-01-01', father), ...extra }, { persons: { p }, role: 'birth' })).find((c) => c.startsWith('parent-')); };
+  const per = { given: 'Per', surname: 'Andersson', sex: 'M' };
+  it('speaks for a father with the given name it is made from', () => {
+    expect(says(per, 'Larsson, Anders')).toBe('parent-patronym');
+  });
+  it('says nothing of a father who has the surname himself: then it is a fixed one', () => {
+    expect(says(per, 'Andersson, Nils')).toBeUndefined();
+    expect(says(per, 'Andersson Berg, Nils')).toBeUndefined();
+    expect(says(per, 'Anderss, Nils')).toBeUndefined();
+    expect(says(per, 'Anders:, Nils', { normalised: { father: 'Andersson, Nils' } })).toBeUndefined();
+  });
+  it('speaks against a father with neither', () => {
+    expect(says(per, 'Larsson, Nils')).toBe('parent-patronym-differs');
+  });
+  it('holds a name in -dotter to the father\'s given name alone, since it was not handed down', () => {
+    const anna = { given: 'Anna', surname: 'Andersdotter', sex: 'K' };
+    expect(says(anna, 'Larsson, Anders')).toBe('parent-patronym');
+    expect(says(anna, 'Andersson, Nils')).toBe('parent-patronym-differs');
+  });
+  it('says nothing when the record lacks what it would take to know', () => {
+    expect(says(per, 'Nils')).toBeUndefined();
+    expect(says(per, 'Larsson,')).toBeUndefined();
+    expect(says({ given: 'Anna', surname: 'Andersdotter' }, 'Nils')).toBe('parent-patronym-differs');
+  });
+  it('goes by the surname at birth, not by the one from a marriage', () => {
+    const anna = { given: 'Anna', surname: 'Andersson', sex: 'K', formerNames: [{ type: 'birth', surname: 'Nilsdotter' }] };
+    expect(says(anna, 'Larsson, Nils')).toBe('parent-patronym');
+    expect(says(anna, 'Larsson, Anders')).toBe('parent-patronym-differs');
+  });
+});
+
 describe('a name that is spelt in two ways', () => {
   // The register has a name as it is written in the book, and Riksarkivet's normalised spelling where that is another one.
   const kerstin = { id: 'k', given: 'Kerstin', surname: 'Ekelöv', sex: 'K', birthDate: '1850-02-03', fatherId: 'o', motherId: 's' };

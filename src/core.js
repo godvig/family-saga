@@ -1266,6 +1266,7 @@
         reasons.push(d);
         if (d.code === 'date-far' && d.years >= 15) reasons.push({ code: 'generation', text: 'troligen en annan generation', points: -15 });
       }
+      const atBirth = surnamesOf(person)[0] || '';
       for (const [key, side, who] of [['fatherId', 'father', 'faderns'], ['motherId', 'mother', 'moderns']]) {
         const { rec, spelt, surnames } = named(side); if (!rec) continue;
         const tp = persons[person[key]];
@@ -1275,9 +1276,13 @@
           else if (m === 'other') reasons.push({ code: 'parent-given', text: `${who} namn stämmer delvis (${rec})`, points: 7 });
           else reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
           if (surnamesOf(tp).some((a) => surnames.some((b) => sameSurname(a, b)))) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
-        } else if (key === 'fatherId' && person.surname && isPatronymic(person.surname)) {
-          if (spelt.some((n) => patronymMatches(person.surname, n.given[0]))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${person.surname} passar faderns förnamn (${rec})`, points: 6 });
-          else reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${person.surname} passar inte faderns förnamn (${rec})`, points: -8 });
+        } else if (key === 'fatherId' && isPatronymic(atBirth)) {
+          // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
+          // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter
+          // was always made from his given name.
+          const given = spelt.map((n) => n.given[0]).filter(Boolean), handedDown = !/(dotter|dtr|dr)$/i.test(atBirth) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
+          if (given.some((g) => patronymMatches(atBirth, g))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${atBirth} passar faderns förnamn (${rec})`, points: 6 });
+          else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
         }
       }
       const home = person.birthPlace ? placeName(person.birthPlace) : '';
