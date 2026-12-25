@@ -1299,12 +1299,15 @@
      * @returns {Reason[]}
      */
     const partnerReasons = (/** @type {string} */ side) => {
-      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => ({ p, given: bestGiven(givenTokens(p), spelt) })).filter((x) => x.given !== 'unknown');
+      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => {
+        const fit = surnameFit(p, surnames); return { given: bestGiven(givenTokens(p), spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs' };
+      }).filter((p) => p.given !== 'unknown');
       if (!known.length) return [];
-      const alike = known.filter(({ given }) => given === 'same' || given === 'variant');
-      if (!alike.length) return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
-      if (alike.some(({ p }) => { const fit = surnameFit(p, surnames); return !fit || fit.own || fit.patronym; })) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
-      return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
+      const alike = known.filter((p) => p.given === 'same' || p.given === 'variant');
+      if (alike.some((p) => p.surname !== 'differs')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
+      if (known.some((p) => p.given === 'other' && p.surname === 'fits')) return [{ code: 'partner', text: `partnerns efternamn och ett av förnamnen stämmer (${rec})`, points: 12 }];
+      if (alike.length) return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
+      return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
     };
 
     const by = yearOf(person.birthDate), dy = yearOf(person.deathDate), cy = yearOf(cand.date);

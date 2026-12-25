@@ -184,6 +184,11 @@ describe('the person as a parent', () => {
     it('is not doubted for a surname that nobody has written', () => {
       expect(partner(mother('Erika')).code).toBe('partner'); expect(partner(mother('Berg, Erika', { surname: '' })).code).toBe('partner');
     });
+    it('can go by the second of the given names, when the surname fits', () => {
+      const r = mother('Strand, Stina', { given: 'Anna Stina' });
+      expect(partner(r)).toEqual({ code: 'partner', text: 'partnerns efternamn och ett av förnamnen stämmer (Strand, Stina)', points: 12 }); expect(r.level).toBe('strong');
+      expect(partner(mother('Berg, Stina', { given: 'Anna Stina' })).code).toBe('partner-differs');
+    });
     it('is the best of those the tree has', () => {
       const second = { anna: { id: 'anna', given: 'Erika', surname: 'Berg', sex: 'K' }, hans: { id: 'hans', given: 'Hans', surname: 'Ekelöv', fatherId: 'olof', motherId: 'anna' } };
       expect(partner(mother('Berg, Erika', {}, second)).code).toBe('partner');
