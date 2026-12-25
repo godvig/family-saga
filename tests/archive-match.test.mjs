@@ -223,6 +223,32 @@ describe('a name that is spelt in two ways', () => {
   });
 });
 
+describe('one search, many records', () => {
+  /** The same tree, which notes every time somebody goes through all of it. */
+  const watched = () => { const seen = { times: 0 }; return { seen, persons: new Proxy(persons, { ownKeys: (t) => { seen.times++; return Reflect.ownKeys(t); } }) }; };
+  const children = Array.from({ length: 40 }, (_, i) => birth(['Elin', 'Hilda', 'Karl'][i % 3], `${1880 + (i % 12)}-01-01`, 'Nilsson Ekelöv, Olof', i % 2 ? 'Strand, Erika' : 'Berg, Anna', 'Sälgsjö'));
+  it('goes through the tree once for all the records of a search', () => {
+    const { seen, persons: tree } = watched(), search = { persons: tree, placeName, role: 'child' };
+    for (const c of children) candidateScore(tree.olof, c, search);
+    expect(seen.times).toBe(1);
+  });
+  it('does not go through it at all for a person\'s own birth, which needs the parents only', () => {
+    const { seen, persons: tree } = watched(), search = { persons: tree, placeName, role: 'birth' };
+    for (const c of children) candidateScore(tree.elin, c, search);
+    expect(seen.times).toBe(0);
+  });
+  it('comes to the same as one search for each record', () => {
+    const search = ctx('child');
+    for (const c of children) expect(candidateScore(persons.olof, c, search)).toEqual(score('olof', c, 'child'));
+  });
+  it('sees a child that was added before the next search', () => {
+    const late = { ...persons, ida: { id: 'ida', given: 'Ida', fatherId: 'nils', motherId: 'brita' }, brita: { id: 'brita', given: 'Brita' } };
+    const c = birth('Ida', '1850-01-01', 'Ekelöv, Nils', 'Persdotter, Brita');
+    expect(codes(candidateScore(persons.nils, c, { persons, role: 'child' }))).not.toContain('partner');
+    expect(codes(candidateScore(late.nils, c, { persons: late, role: 'child' }))).toContain('partner');
+  });
+});
+
 describe('which searches to make', () => {
   const q = (id, extra) => archiveQueriesFor(persons[id], { persons, nowYear: 2026, ...extra });
   it('refuses a living person, even when called directly', () => {

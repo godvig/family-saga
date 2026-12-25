@@ -1151,7 +1151,7 @@
   }
 
   /** The best that any spelling of a name on a record gives. @param {string[]} have @param {{given:string[]}[]} spelt */
-  const bestGiven = (have, spelt) => /** @type {const} */ (['same', 'variant', 'other']).find((m) => spelt.some((n) => givenMatch(have, n.given) === m)) || 'none';
+  const bestGiven = (have, spelt) => { const got = spelt.map((n) => givenMatch(have, n.given)); return /** @type {const} */ (['same', 'variant', 'other']).find((m) => got.includes(m)) || 'none'; };
 
   /** @param {string} a @param {string} b */
   function sameSurname(a, b) {
@@ -1168,6 +1168,9 @@
     const pa = strip(parish); if (!pa) return false;
     return String(place).split(',').some((part) => { const x = strip(part); return !!x && (x === pa || (x.length >= 4 && pa.length >= 4 && (x.startsWith(pa) || pa.startsWith(x)))); });
   }
+
+  /** Who is whose child in the whole tree: worked out the first time that a search needs it, and kept in the `ctx` of that search. @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx */
+  const kidsIn = (ctx) => ctx.kids || (ctx.kids = kidsIndex(ctx.persons));
 
   /**
    * How a tree date and a register date compare. Exact date, same year, a couple of years off,
@@ -1195,14 +1198,15 @@
    * A record is `{kind:'birth', date, parish, child, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`, with
    * names as "Surname, Given". `normalised` can hold Riksarkivet's normalised spelling of any of them. The better of the two
    * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
+   *
+   * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
    * @param {any} person @param {any} cand the record
-   * @param {{persons:Record<string,any>, role?:'birth'|'child'|'marriage', placeName?:(id:string)=>string}} ctx
+   * @param {{persons:Record<string,any>, role?:'birth'|'child'|'marriage', placeName?:(id:string)=>string, kids?:Map<string,any[]>}} ctx
    * @returns {{score:number, level:'strong'|'maybe'|'weak', reasons:{code:string, text:string, points:number}[]}}
    */
   function candidateScore(person, cand, ctx) {
     const persons = ctx.persons || {}, placeName = ctx.placeName || ((/** @type {string} */ id) => String(id || ''));
     const role = ctx.role || (cand.kind === 'marriage' ? 'marriage' : 'birth');
-    const kids = kidsIndex(persons);
     /** @typedef {{code:string, text:string, points:number}} Reason */
     const none = { score: 0, level: /** @type {'weak'} */ ('weak'), reasons: /** @type {Reason[]} */ ([]) };
     if ((role === 'marriage') !== (cand.kind === 'marriage')) return none;
@@ -1234,7 +1238,7 @@
     const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
       const { rec, spelt } = named(side); if (!rec) return [];
       const ids = new Set(person.spouseIds || []);
-      for (const c of kids.get(person.id) || []) { const o = c.fatherId === person.id ? c.motherId : c.fatherId; if (o) ids.add(o); }
+      for (const c of kidsIn(ctx).get(person.id) || []) { const o = c.fatherId === person.id ? c.motherId : c.fatherId; if (o) ids.add(o); }
       const partners = [...ids].map((id) => persons[id]).filter(Boolean);
       if (!partners.length) return [];
       if (partners.some((p) => ['same', 'variant'].includes(bestGiven(givenTokens(p), spelt)))) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
