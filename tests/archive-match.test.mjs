@@ -44,7 +44,7 @@ describe('register names', () => {
 
 describe('name folding', () => {
   it('merges spellings of the same given name', () => {
-    for (const set of [['Pehr', 'Per', 'Pär'], ['Carl', 'Karl'], ['Christina', 'Kristina'], ['Elisabeth', 'Elisabet'], ['Britta', 'Brita'], ['Gustaf', 'Gustav'], ['Eric', 'Erik', 'Erick'], ['Olof', 'Olov']])
+    for (const set of [['Pehr', 'Per', 'Pär'], ['Carl', 'Karl'], ['Christina', 'Kristina'], ['Elisabeth', 'Elisabet'], ['Britta', 'Brita'], ['Gustaf', 'Gustav'], ['Eric', 'Erik', 'Erick'], ['Olof', 'Olov', 'Ola', 'Oluf', 'Olav'], ['Per', 'Pehr', 'Pähr', 'Påhr', 'Peer']])
       expect(new Set(set.map(foldName)).size, set.join('/')).toBe(1);
   });
   it('keeps different names apart', () => {
@@ -56,7 +56,7 @@ describe('name folding', () => {
     for (const s of ['Ekelöv', 'Strand', 'Lindmark']) expect(isPatronymic(s), s).toBe(false);
   });
   it('matches a patronymic to the father\'s given name, whichever way it is written', () => {
-    for (const [pat, father] of [['Olofsson', 'Olof'], ['Olsson', 'Olof'], ['Olofss', 'Olof'], ['Persson', 'Pehr'], ['Andersson', 'Anders'], ['Karlsson', 'Carl'], ['Gustafsson', 'Gustav'], ['Nilsdotter', 'Nils'], ['Jonsson', 'Jonas']])
+    for (const [pat, father] of [['Olofsson', 'Olof'], ['Olsson', 'Olof'], ['Olofss', 'Olof'], ['Olsson', 'Ola'], ['Olofsson', 'Ola'], ['Persson', 'Pehr'], ['Andersson', 'Anders'], ['Karlsson', 'Carl'], ['Gustafsson', 'Gustav'], ['Nilsdotter', 'Nils'], ['Jonsson', 'Jonas']])
       expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(true);
     for (const [pat, father] of [['Nilsson', 'Olof'], ['Jonsson', 'Johan'], ['Andersson', 'Per'], ['Ekelöv', 'Olof']])
       expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(false);
@@ -167,6 +167,21 @@ describe('the person as bride or groom', () => {
   });
   it('scores a record of the wrong kind for the role as nothing', () => {
     expect(score('olof', real, 'birth').score).toBe(0); expect(score('olof', birth('Elin', '1887'), 'marriage').score).toBe(0);
+  });
+});
+
+describe('a patronymic in its short and its long form', () => {
+  // The surname in the tree against the one on the record, for a man as the father of a child.
+  const surnameOf = (inTree, onRecord) => {
+    const p = { id: 'p', given: 'Olof', surname: inTree, sex: 'M', birthDate: '1820' };
+    return codes(candidateScore(p, birth('Elin', '1850-01-01', `${onRecord}, Olof`), { persons: { p }, role: 'child' }))[1];
+  };
+  it('counts Olsson and Olofsson as the same, in every way they are written', () => {
+    for (const a of ['Olsson', 'Olofsson', 'Olofsdotter', 'Olss', 'Olufsson', 'Olovsson', 'Ohlsson']) for (const b of ['Olsson', 'Olofsson', 'Olsdotter'])
+      expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
+  });
+  it('keeps the sons of different fathers apart', () => {
+    for (const [a, b] of [['Olsson', 'Persson'], ['Olofsson', 'Nilsson'], ['Olsson', 'Ohlin']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs');
   });
 });
 

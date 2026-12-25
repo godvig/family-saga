@@ -1074,11 +1074,11 @@
   const ARCHIVE_SCORE = { strong: 70, weak: 40 };
 
   /** Spellings that fold to one given name once the general rules in foldName have run. */
-  const NAME_SPELLINGS = /** @type {Record<string,string>} */ ({ pehr: 'per', par: 'per', olov: 'olof', olaf: 'olof', gustaf: 'gustav', niels: 'nils' });
+  const NAME_SPELLINGS = /** @type {Record<string,string>} */ ({ pehr: 'per', par: 'per', pahr: 'per', olov: 'olof', olaf: 'olof', oluf: 'olof', olav: 'olof', ola: 'olof', gustaf: 'gustav', niels: 'nils' });
 
   /**
    * Fold a name for comparison: lower case, no diacritics, old and new spellings merged
-   * (Pehr/Per/Pär, Carl/Karl, Christina/Kristina, Elisabeth/Elisabet, Britta/Brita).
+   * (Pehr/Per/Pär, Ola/Oluf/Olof, Carl/Karl, Christina/Kristina, Elisabeth/Elisabet, Britta/Brita).
    * @param {string|undefined|null} s
    */
   function foldName(s) {
@@ -1093,15 +1093,16 @@
   const isPatronymic = (s) => PATRONYM_END.test(String(s || '').trim().toLowerCase().split(/\s+/).pop() || '');
 
   /**
-   * The father's given name a patronymic stands for, in the spellings it may have: Olsson → ol,
-   * Olofsson → olof, Andersson → ander/anders. Used with prefix matching, so Olsson fits Olof.
+   * The father's given name a patronymic stands for, in the spellings it may have: Olofsson → olof,
+   * Andersson → ander/anders. Olsson and Ohlsson are Olofsson in short, so they stand for Olof as well.
    * @param {string} patronym @returns {string[]}
    */
   function patronymStems(patronym) {
     const w = String(patronym || '').trim().toLowerCase().split(/\s+/).pop() || '';
     const m = w.match(PATRONYM_END); if (!m) return [];
     const stem = w.slice(0, w.length - m[0].length);
-    return [...new Set([stem, stem.replace(/s$/, ''), stem + (m[0] === 'sson' || m[0] === 'ssen' ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
+    const stems = [...new Set([stem, stem.replace(/s$/, ''), stem + (m[0] === 'sson' || m[0] === 'ssen' ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
+    return stems.some((x) => x === 'ol' || x === 'ohl') ? [...stems, 'olof'] : stems;
   }
 
   /** Is this patronymic (Olofsson, Olsson, Olofss) formed from this father's given name? @param {string} patronym @param {string|undefined} fatherGiven */
