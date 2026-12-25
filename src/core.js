@@ -1133,6 +1133,8 @@
     const patronym = lt.length >= 2 && isPatronymic(lt[0]) ? lt[0] : '';
     return { raw, given: first.split(/[\s-]+/).filter(Boolean), patronym, family: patronym ? lt.slice(1).join(' ') : last };
   }
+  /** Read the name of a child in a birth record, where the registers have given names only: the last of them is no surname. @param {string} s */
+  const parseChildName = (s) => ({ raw: s, given: s.split(/[\s,-]+/).filter(Boolean), patronym: '', family: '' });
 
   /** Given names to compare: the given names, then the call name. @param {any} p */
   const givenTokens = (p) => {
@@ -1221,8 +1223,9 @@
    * evidence against subtracts, and what the tree does not know counts for nothing either way.
    *
    * A record is `{kind:'birth', date, parish, child, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`, with
-   * names as "Surname, Given". `normalised` can hold Riksarkivet's normalised spelling of any of them. The better of the two
-   * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
+   * names as "Surname, Given", and the child by its given names alone. `normalised` can hold Riksarkivet's normalised
+   * spelling of any of them. The better of the two spellings counts, name by name: a tree can have one name as in the book
+   * and the next in its modern form.
    *
    * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
    * So sort by level first, then by score.
@@ -1241,7 +1244,7 @@
 
     /** The name of one person on the record: as shown, the ways it is spelt, and the surnames in them. @param {string} side */
     const named = (side) => {
-      const both = [cand[side], (cand.normalised || {})[side]].filter(Boolean), spelt = both.map(parseRegisterName);
+      const both = [cand[side], (cand.normalised || {})[side]].filter(Boolean), spelt = both.map(side === 'child' ? parseChildName : parseRegisterName);
       return { rec: both[0] || '', spelt, surnames: spelt.flatMap((n) => [n.family, n.patronym]).filter(Boolean) };
     };
 

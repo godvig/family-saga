@@ -110,6 +110,13 @@ describe('a person\'s own birth', () => {
     const r = candidateScore(bare, right, { persons: { b: bare }, role: 'birth' });
     expect(r.reasons.map((x) => x.code)).toEqual(['name-given']); expect(r.score).toBe(30);
   });
+  it('knows a child by any of its given names, since the register has no surname for it', () => {
+    const maria = { id: 'm', given: 'Maria', birthDate: '1850-03-05' };
+    const by = (child, extra = {}) => candidateScore(maria, { ...birth(child, '1850-03-05'), ...extra }, { persons: { m: maria }, role: 'birth' }).reasons[0];
+    for (const child of ['Anna Maria', 'Anna-Maria', 'Anna, Maria', 'Anna Stina Maria']) expect(by(child), child).toMatchObject({ code: 'name-given', text: `ett av förnamnen stämmer (${child})` });
+    expect(by('Anna Marja', { normalised: { child: 'Anna Maria' } }).code).toBe('name-given');
+    expect(by('Anna Stina').code).toBe('name-differs');
+  });
   it('treats an approximate date as weaker evidence than a full one', () => {
     const approx = { ...persons.elin, birthDate: 'ca 1887' };
     const r = candidateScore(approx, right, { persons, placeName, role: 'birth' });
