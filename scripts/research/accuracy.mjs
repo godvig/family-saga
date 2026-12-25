@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /* How often the right record comes first, for each way of reaching the registers. 300 births are drawn at random from
    the file; each becomes a person in a small family tree (given names, "ca" and a year, the parents' names, a parish),
-   which is then searched for with the matching from feat/archive-search. The same people are searched for again with
-   worse information. The API's answer is worked out from the files: the records where every word asked for is among the
-   names, as written or normalised. With --live, 15 of the searches are also made for real, within the limit in api.mjs,
-   to see how well that agrees. Prints shares only:
+   which is then searched for with the matching from feat/archive-search, or with that of the app when CORE_REF is
+   main:src/core.js (see registers.mjs). The same people are searched for again with worse information. The API's answer
+   is worked out from the files: the records where every word asked for is among the names, as written or normalised.
+   With --live, 15 of the searches are also made for real, within the limit in api.mjs, to see how well that agrees.
+   Prints shares only:
      fetched      the right record is among those the matching gets to choose from
      first, five  it comes first, or among the first five (records with the same score come in any order)
      likely       it scores high enough for the app to call it likely
@@ -17,7 +18,9 @@ import { ask, calls } from './api.mjs';
 import { BUCKETS, apiWords as words, bucketOf, fromBranch, loadCore, nameKeys, nearKey, random, recordId, records, saveResult, yearIn } from './registers.mjs';
 
 const SAMPLE = 300, LIVE = 15, WINDOW = 3;
-const core = loadCore(), { candidateScore, archiveQueriesFor, foldName, lev } = core, keys = nameKeys(foldName);
+const { candidateScore, foldName, lev } = loadCore(), keys = nameKeys(foldName);
+// The questions to the API are those of the branch, whichever version scores the answers.
+const { archiveQueriesFor } = loadCore('feat/archive-search:src/core.js', 'core-questions.cjs');
 // Sequences of their own, so that a change in one part draws the same people and the same mistakes as before.
 const rnd = random(1914), slip = random(1915), pages = random(1916), pagesWithout = random(1917);
 /** A parish code to search without, as if that parish were not in the register. */ let leaveOut = null;
@@ -80,8 +83,12 @@ function tree(t) {
   const persons = { p: { id: 'p', given: t.child, surname: t.surname || '', birthDate: t.date || `ca ${t.year}`, birthPlace: t.parish ? 'home' : '' } };
   if (t.fg || t.fs) { persons.f = { id: 'f', given: t.fg, surname: t.fs, sex: 'M' }; persons.p.fatherId = 'f'; }
   if (t.mg || t.ms) { persons.m = { id: 'm', given: t.mg, surname: t.ms, sex: 'K' }; persons.p.motherId = 'm'; }
-  return { persons, placeName: () => t.parish };
+  return { persons, placeName: () => t.parish, places: { home: { name: t.parish } } };
 }
+/** What to sort the hits by: the level first, then the score. To the branch that is the score alone; since then a record from another parish is possible at most. */
+const LEVELS = { strong: 2000, maybe: 1000, weak: 0 }, LIKELY = LEVELS.strong;
+/** @param {ReturnType<typeof tree>} tr @param {any} c */
+const rank = (tr, c) => { const r = candidateScore(tr.persons.p, c, { ...tr, role: 'birth' }); return LEVELS[r.level] + r.score; };
 
 /* What each way of reaching the registers gives the matching to choose from. */
 const inYears = (list, t) => (list || []).filter((i) => Math.abs(R.year[i] - t.year) <= WINDOW && R.code[i] !== leaveOut);
@@ -160,15 +167,15 @@ function take(steps, t, api, score) {
 
 /** Chance that the right one is among the first k, when those with the same score come in any order. */
 const chance = (above, level, k) => (above >= k ? 0 : Math.min(1, (k - above) / (level + 1)));
-const result = { eligible: able / n, scenarios: {} }, seen = new Map(), LIKELY = core.ARCHIVE_SCORE.strong;
+const result = { eligible: able / n, scenarios: {} }, seen = new Map();
 console.log(`${(100 * able / n).toFixed(1)} % of the births can be made into such a person. ${SAMPLE} drawn.`);
 for (const [title, make] of Object.entries(SCENARIOS)) {
   const sum = Object.fromEntries(Object.keys(WAYS).map((w) => [w, { fetched: 0, first: 0, five: 0, likely: 0, other: 0, absent: 0, choice: [], steps: [], nearFiles: [] }])), apiSizes = [];
   for (const i of sample) {
-    const t = make(i), { persons, placeName } = tree(t), api = apiHits(t).hits, scores = new Map(); apiSizes.push(api.length);
+    const t = make(i), tr = tree(t), api = apiHits(t).hits, scores = new Map(); apiSizes.push(api.length);
     leaveOut = R.code[i]; const apiWithout = apiHits(t).hits; leaveOut = null;
-    const raw = (j) => { let s = scores.get(j); if (s === undefined) { s = candidateScore(persons.p, candidate(j), { persons, role: 'birth', placeName }).score; scores.set(j, s); } return s; };
-    const best = new Map(), either = (j) => { let s = best.get(j); if (s === undefined) { s = Math.max(raw(j), candidateScore(persons.p, normalised(j), { persons, role: 'birth', placeName }).score); best.set(j, s); } return s; };
+    const raw = (j) => { let s = scores.get(j); if (s === undefined) { s = rank(tr, candidate(j)); scores.set(j, s); } return s; };
+    const best = new Map(), either = (j) => { let s = best.get(j); if (s === undefined) { s = Math.max(raw(j), rank(tr, normalised(j)), rank(tr, { ...candidate(j), normalised: normalised(j) })); best.set(j, s); } return s; };
     for (const [w, steps] of Object.entries(WAYS)) {
       const s = sum[w], score = BOTH.has(w) ? either : raw, mine = score(i), { c, used, nearFiles } = take(steps, t, api, score);
       s.choice.push(c.size); s.steps.push(used); if (nearFiles >= 0) s.nearFiles.push(nearFiles);
@@ -209,9 +216,9 @@ if (process.argv.includes('--live')) {
   const file = fromBranch('supabase/functions/archive-search/adapters/riksarkivet.mjs', 'adapter.mjs', process.env.ADAPTER_REF);
   const { riksarkivet } = await import(pathToFileURL(file).href), live = { asked: 0, sameTotal: 0, moreInApi: 0, fewerInApi: 0, widest: [0, 0], onPage: 0, expected: 0, first: 0, five: 0, over50: 0, idsMatch: 0, items: 0 };
   for (const i of sample.slice(0, LIVE)) {
-    const { t, api } = seen.get(i), { persons, placeName } = tree(t), { request } = apiHits(t);
+    const { t, api } = seen.get(i), tr = tree(t), { request } = apiHits(t);
     const res = await ask(`live-${live.asked}`, riksarkivet.buildRequest({ ...request, offset: 0 }).url), got = riksarkivet.parse(res.body, { kind: 'birth' }), want = recordId('births', R.id[i]);
-    const ids = new Set(api.map((j) => recordId('births', R.id[j]))), scored = got.candidates.map((c) => ({ id: c.id, s: candidateScore(persons.p, c, { persons, role: 'birth', placeName }).score })), me = scored.find((c) => c.id === want);
+    const ids = new Set(api.map((j) => recordId('births', R.id[j]))), scored = got.candidates.map((c) => ({ id: c.id, s: rank(tr, c) })), me = scored.find((c) => c.id === want);
     live.asked++; live.items += got.candidates.length; live.idsMatch += got.candidates.filter((c) => ids.has(c.id)).length; if (got.total === api.length) live.sameTotal++; else if (got.total > api.length) live.moreInApi++; else live.fewerInApi++; if (got.total > 50) live.over50++;
     if (Math.abs(got.total - api.length) > Math.abs(live.widest[0] - live.widest[1])) live.widest = [got.total, api.length]; live.expected += Math.min(1, 50 / got.total);
     if (me) { const above = scored.filter((c) => c.s > me.s).length, level = scored.filter((c) => c.s === me.s).length - 1; live.onPage++; live.first += chance(above, level, 1); live.five += chance(above, level, 5); }

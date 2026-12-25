@@ -45,13 +45,14 @@ One limit weighs more than the choice between the three. The registers hold part
 | `score-time.mjs` | Section 5: the time it takes to score a record, by the size of the family tree | `node scripts/research/score-time.mjs` |
 | `database-size.mjs` | Section 6: size in PostgreSQL and SQLite | `node --max-old-space-size=3000 scripts/research/database-size.mjs` |
 | `accuracy.mjs` | Section 8: how often the right record comes first | `node --max-old-space-size=4500 scripts/research/accuracy.mjs --live` |
+| `accuracy-children.mjs` | The end of section 8: how well somebody's children are told from other people's | `node --max-old-space-size=3500 scripts/research/accuracy-children.mjs`, and again with `mother` |
 | `measure-seamen.mjs` | Section 14: the register of seamen's houses | `node scripts/research/fetch.mjs seamen && node scripts/research/measure-seamen.mjs` |
 
 `registers.mjs`, `names.mjs` and `api.mjs` are shared by the others. Every script prints counts, sizes and shares, and saves the same as JSON in `private/registers/results/`.
 
 **Tools.** There is no new dependency in `package.json`. Three things are needed beside it. `unzip`, because Node cannot open zip archives by itself. `podman` or `docker`, because only PostgreSQL can tell how large a PostgreSQL database becomes; without either, only SQLite is measured, with the module built into Node. And the Chromium that comes with Playwright, which the repository already uses for its browser tests. Everything was run with Node 26.
 
-**The matching** (`candidateScore`, `archiveQueriesFor`) is read out of `feat/archive-search`, commit 895509e, with `git show`. That branch has not been pushed, so in a fresh clone the scripts stop and ask for it.
+**The matching** (`candidateScore`, `archiveQueriesFor`) is read out of `feat/archive-search`, commit 895509e, with `git show`. In a fresh clone, run `git fetch origin feat/archive-search:feat/archive-search` first. With `CORE_REF=main:src/core.js` before a command, the matching that is in the app now is measured instead.
 
 **Rules kept.** The files are in `private/`, which git ignores, and `fetch.mjs` refuses to run if it does not. The API got 35 calls of the 40 allowed, at least 1.5 seconds apart. 15 of them asked for parents' names, taken from Riksarkivet's own file of births. Nothing on sok.riksarkivet.se was opened, not even the page that describes the files, so the lists of fields come from the files themselves, and the licence (CC0) and the date of publication (2024-05-29) from the request for this study. The deployed Supabase project was not touched.
 
