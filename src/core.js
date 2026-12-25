@@ -1149,6 +1149,9 @@
     return 'none';
   }
 
+  /** The best that any spelling of a name on a record gives. @param {string[]} have @param {{given:string[]}[]} spelt */
+  const bestGiven = (have, spelt) => /** @type {const} */ (['same', 'variant', 'other']).find((m) => spelt.some((n) => givenMatch(have, n.given) === m)) || 'none';
+
   /** @param {string} a @param {string} b */
   function sameSurname(a, b) {
     const x = foldName(String(a).trim().split(/\s+/).pop()), y = foldName(String(b).trim().split(/\s+/).pop());
@@ -1187,7 +1190,11 @@
    * searched for: 'birth' (the person's own birth record), 'child' (the person is a parent in a
    * birth record) or 'marriage' (the person is the bride or groom). Starts at 0: evidence for adds,
    * evidence against subtracts, and what the tree does not know counts for nothing either way.
-   * @param {any} person @param {any} cand a candidate as the archive-search function returns it
+   *
+   * A record is `{kind:'birth', date, parish, child, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`, with
+   * names as "Surname, Given". `normalised` can hold Riksarkivet's normalised spelling of any of them. The better of the two
+   * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
+   * @param {any} person @param {any} cand the record
    * @param {{persons:Record<string,any>, role?:'birth'|'child'|'marriage', placeName?:(id:string)=>string}} ctx
    * @returns {{score:number, level:'strong'|'maybe'|'weak', reasons:{code:string, text:string, points:number}[]}}
    */
@@ -1199,33 +1206,37 @@
     const none = { score: 0, level: /** @type {'weak'} */ ('weak'), reasons: /** @type {Reason[]} */ ([]) };
     if ((role === 'marriage') !== (cand.kind === 'marriage')) return none;
 
+    /** The name of one person on the record: as shown, the ways it is spelt, and the surnames in them. @param {string} side */
+    const named = (side) => {
+      const both = [cand[side], (cand.normalised || {})[side]].filter(Boolean), spelt = both.map(parseRegisterName);
+      return { rec: both[0] || '', spelt, surnames: spelt.flatMap((n) => [n.family, n.patronym]).filter(Boolean) };
+    };
+
     /** Evidence from a name: the given names and the family name. @returns {Reason[]} */
-    const nameReasons = (/** @type {string} */ rec, /** @type {string} */ who) => {
-      const pn = parseRegisterName(rec), out = /** @type {Reason[]} */ ([]);
-      const m = givenMatch(givenTokens(person), pn.given);
+    const nameReasons = (/** @type {string} */ side, /** @type {string} */ who) => {
+      const { rec, spelt, surnames: theirs } = named(side), out = /** @type {Reason[]} */ ([]);
+      const m = bestGiven(givenTokens(person), spelt);
       if (m === 'same') out.push({ code: 'name-given', text: `förnamnet stämmer (${rec})`, points: 26 });
       else if (m === 'variant') out.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${rec})`, points: 22 });
       else if (m === 'other') out.push({ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: 14 });
       else out.push({ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 });
-      const mine = surnamesOf(person), theirs = [pn.family, pn.patronym].filter(Boolean);
+      const mine = surnamesOf(person), father = persons[person.fatherId];
       if (mine.length && theirs.length) {
         if (mine.some((a) => theirs.some((b) => sameSurname(a, b)))) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
-        else if (patronymStems(pn.patronym).length && person.fatherId && persons[person.fatherId] && patronymMatches(pn.patronym, persons[person.fatherId].given)) out.push({ code: 'surname', text: `${who} patronymikon passar faderns namn`, points: 10 });
-        else out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${pn.family || pn.patronym})`, points: -12 });
+        else if (father && spelt.some((n) => patronymMatches(n.patronym, father.given))) out.push({ code: 'surname', text: `${who} patronymikon passar faderns namn`, points: 10 });
+        else out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${theirs[0]})`, points: -12 });
       }
       return out;
     };
 
     /** Evidence from the other person on the record: a parent of the child, or the other spouse. @returns {Reason[]} */
-    const partnerReasons = (/** @type {string} */ rec, /** @type {number} */ penalty) => {
-      if (!rec) return [];
+    const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
+      const { rec, spelt } = named(side); if (!rec) return [];
       const ids = new Set(person.spouseIds || []);
       for (const c of kids.get(person.id) || []) { const o = c.fatherId === person.id ? c.motherId : c.fatherId; if (o) ids.add(o); }
       const partners = [...ids].map((id) => persons[id]).filter(Boolean);
       if (!partners.length) return [];
-      const pn = parseRegisterName(rec);
-      const best = partners.map((p) => givenMatch(givenTokens(p), pn.given)).sort((a, b) => ['same', 'variant', 'other', 'none'].indexOf(a) - ['same', 'variant', 'other', 'none'].indexOf(b))[0];
-      if (best === 'same' || best === 'variant') return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
+      if (partners.some((p) => ['same', 'variant'].includes(bestGiven(givenTokens(p), spelt)))) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
     };
 
@@ -1237,29 +1248,30 @@
 
     if (role === 'birth') {
       const noun = { date: 'födelsedatum', year: 'födelseår' };
-      if (cand.child) {
-        const m = givenMatch(givenTokens(person), parseRegisterName(cand.child).given);
-        if (m === 'same') reasons.push({ code: 'name-given', text: `förnamnet stämmer (${cand.child})`, points: 30 });
-        else if (m === 'variant') reasons.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${cand.child})`, points: 26 });
-        else if (m === 'other') reasons.push({ code: 'name-given', text: `ett av förnamnen stämmer (${cand.child})`, points: 18 });
-        else reasons.push({ code: 'name-differs', text: `förnamnet stämmer inte (${cand.child})`, points: -40 });
+      const child = named('child');
+      if (child.rec) {
+        const m = bestGiven(givenTokens(person), child.spelt);
+        if (m === 'same') reasons.push({ code: 'name-given', text: `förnamnet stämmer (${child.rec})`, points: 30 });
+        else if (m === 'variant') reasons.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${child.rec})`, points: 26 });
+        else if (m === 'other') reasons.push({ code: 'name-given', text: `ett av förnamnen stämmer (${child.rec})`, points: 18 });
+        else reasons.push({ code: 'name-differs', text: `förnamnet stämmer inte (${child.rec})`, points: -40 });
       }
       const d = dateEvidence(person.birthDate, cand.date, noun);
       if (d) {
         reasons.push(d);
         if (d.code === 'date-far' && d.years >= 15) reasons.push({ code: 'generation', text: 'troligen en annan generation', points: -15 });
       }
-      for (const [key, rec, who] of /** @type {[string,string,string][]} */ ([['fatherId', cand.father, 'faderns'], ['motherId', cand.mother, 'moderns']])) {
-        if (!rec) continue;
-        const pn = parseRegisterName(rec), tp = persons[person[key]];
+      for (const [key, side, who] of [['fatherId', 'father', 'faderns'], ['motherId', 'mother', 'moderns']]) {
+        const { rec, spelt, surnames } = named(side); if (!rec) continue;
+        const tp = persons[person[key]];
         if (tp) {
-          const m = givenMatch(givenTokens(tp), pn.given);
+          const m = bestGiven(givenTokens(tp), spelt);
           if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} namn stämmer (${rec})`, points: 14 });
           else if (m === 'other') reasons.push({ code: 'parent-given', text: `${who} namn stämmer delvis (${rec})`, points: 7 });
           else reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
-          if (surnamesOf(tp).some((a) => [pn.family, pn.patronym].filter(Boolean).some((b) => sameSurname(a, b)))) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
+          if (surnamesOf(tp).some((a) => surnames.some((b) => sameSurname(a, b)))) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
         } else if (key === 'fatherId' && person.surname && isPatronymic(person.surname)) {
-          if (patronymMatches(person.surname, pn.given[0])) reasons.push({ code: 'parent-patronym', text: `efternamnet ${person.surname} passar faderns förnamn (${rec})`, points: 6 });
+          if (spelt.some((n) => patronymMatches(person.surname, n.given[0]))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${person.surname} passar faderns förnamn (${rec})`, points: 6 });
           else reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${person.surname} passar inte faderns förnamn (${rec})`, points: -8 });
         }
       }
@@ -1271,8 +1283,8 @@
       const other = { father: 'mother', mother: 'father', groom: 'bride', bride: 'groom' };
       let best = /** @type {Reason[]|null} */ (null), bestSum = -Infinity;
       for (const side of sides) {
-        const mine = cand[side]; if (!mine) continue;
-        const rs = [...nameReasons(mine, role === 'child' ? (side === 'father' ? 'faderns' : 'moderns') : 'personens'), ...partnerReasons(cand[/** @type {'father'} */ (other[/** @type {'father'} */ (side)])], role === 'child' ? -8 : -15)];
+        if (!named(side).rec) continue;
+        const rs = [...nameReasons(side, role === 'child' ? (side === 'father' ? 'faderns' : 'moderns') : 'personens'), ...partnerReasons(other[/** @type {'father'} */ (side)], role === 'child' ? -8 : -15)];
         const sum = rs.reduce((a, r) => a + r.points, 0);
         if (sum > bestSum) { best = rs; bestSum = sum; }
       }

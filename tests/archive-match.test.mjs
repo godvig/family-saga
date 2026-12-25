@@ -170,6 +170,44 @@ describe('the person as bride or groom', () => {
   });
 });
 
+describe('a name that is spelt in two ways', () => {
+  // The register has a name as it is written in the book, and Riksarkivet's normalised spelling where that is another one.
+  const kerstin = { id: 'k', given: 'Kerstin', surname: 'Ekelöv', sex: 'K', birthDate: '1850-02-03', fatherId: 'o', motherId: 's' };
+  const olof = { id: 'o', given: 'Olof', surname: 'Persson', sex: 'M' }, sissa = { id: 's', given: 'Cecilia', surname: 'Berg', sex: 'K' };
+  const tree = (over = {}) => ({ k: { ...kerstin, ...over }, o: olof, s: sissa });
+  const written = { ...birth('Kjersti', '1850-02-03', 'Pehrs., Oluf', 'Berg, Sissa'), normalised: { child: 'Kerstin', father: 'Persson, Olof', mother: 'Berg, Cecilia' } };
+  const own = (persons, cand) => candidateScore(persons.k, cand, { persons, role: 'birth' });
+  const points = (r) => r.reasons.map((x) => [x.code, x.points]);
+
+  it('counts the normalised spelling when the tree has that one', () => {
+    const plain = birth('Kerstin', '1850-02-03', 'Persson, Olof', 'Berg, Cecilia');
+    expect(points(own(tree(), written))).toEqual(points(own(tree(), plain)));
+    expect(own(tree(), written).score).toBe(100);
+  });
+  it('counts the name as it is written when the tree has that one', () => {
+    expect(points(own(tree({ given: 'Kjersti' }), written))[0]).toEqual(['name-given', 30]);
+  });
+  it('takes the better spelling for each name, not for the record as a whole', () => {
+    // The child as in the book, the parents as normalised: neither spelling fits all three.
+    expect(points(own(tree({ given: 'Kjersti' }), written))).toEqual(points(own(tree(), written)));
+  });
+  it('shows the name as the book has it', () => {
+    const texts = own(tree(), written).reasons.map((x) => x.text).join(' | ');
+    expect(texts).toContain('förnamnet stämmer (Kjersti)'); expect(texts).toContain('moderns namn stämmer (Berg, Sissa)');
+    expect(texts).not.toContain('Cecilia');
+  });
+  it('does the same for the person as a parent and as a spouse', () => {
+    const persons = { o: { ...olof, birthDate: '1820', deathDate: '1880', spouseIds: ['s'] }, s: { ...sissa, birthDate: '1822', spouseIds: ['o'] } };
+    const asFather = candidateScore(persons.o, written, { persons, role: 'child' });
+    expect(codes(asFather)).toEqual(expect.arrayContaining(['name-given', 'surname', 'partner']));
+    const banns = { ...wedding('Pehrs., Oluf', 'Berg, Sissa', '1848-01-01'), normalised: { groom: 'Persson, Olof', bride: 'Berg, Cecilia' } };
+    expect(codes(candidateScore(persons.s, banns, { persons, role: 'marriage' }))).toEqual(expect.arrayContaining(['name-given', 'surname', 'partner']));
+  });
+  it('keeps to the name as written when the record has no other spelling', () => {
+    expect(codes(own(tree(), { ...written, normalised: undefined }))).toContain('name-differs');
+  });
+});
+
 describe('which searches to make', () => {
   const q = (id, extra) => archiveQueriesFor(persons[id], { persons, nowYear: 2026, ...extra });
   it('refuses a living person, even when called directly', () => {
