@@ -1182,15 +1182,25 @@
   /** What a place in the tree can be that is no parish, besides a county: the provinces, and the country. */
   const LARGER_PLACES = new Set(['Blekinge', 'Bohuslän', 'Dalarna', 'Dalsland', 'Gotland', 'Gästrikland', 'Halland', 'Hälsingland', 'Härjedalen', 'Jämtland', 'Lappland', 'Medelpad', 'Norrbotten',
     'Närke', 'Skåne', 'Småland', 'Södermanland', 'Uppland', 'Värmland', 'Västerbotten', 'Västergötland', 'Västmanland', 'Ångermanland', 'Öland', 'Östergötland', 'Sverige', 'Sweden'].map(foldName));
-  /** @param {string} s */
-  const parishName = (s) => foldName(s.replace(/\b(församling|socken|sn|fs|kyrkoarkiv)\b/gi, ' '));
-  /** The parts of a place in the tree that can be a parish, folded: "Byn, Gudmundrå sn, Ångermanland" → byn, gudmundra. @param {string} place */
-  const parishesIn = (place) => String(place || '').split(',').map(parishName).filter((x) => x && !LARGER_PLACES.has(x) && !/\blan$/.test(x));
+  /** Words that say what kind of parish it is and not which, as foldName leaves them: in the registers Helsingborgs stadsförsamling is Helsingborg Stad. */
+  const PARISH_KIND = /^((stad|land|domkyrko|lap|garnison|slot|hospital|amiralitet)s?)?(forsamling|[ls]?fs|soken|sn|kyrkoarkiv)?$/;
+  /** The first word of a name that goes together with the next, in the ways it is written: N. Mellby and N:a Mellby are Norra Mellby. */
+  const PARISH_FIRST = /** @type {[RegExp, string][]} */ ([[/^(n|na|nora) /, 'nora'], [/^(s|sa|sodra) /, 'sodra'], [/^(o|oa|ostra) /, 'ostra'], [/^(v|va|vastra) /, 'vastra'], [/(^| )(st|sta|sankta?) /, '$1st']]);
+  /** The words that tell a parish from the others: Helsingborgs stadsförsamling → helsingborgs, Malmö S:t Petri → malmo, stpetri. @param {string} s */
+  function parishWords(s) {
+    const all = foldName(s).split(/[\s-]+/).filter(Boolean), telling = all.filter((w) => !PARISH_KIND.test(w));
+    return PARISH_FIRST.reduce((name, [re, first]) => name.replace(re, first), (telling.length ? telling : all).join(' ')).split(' ');
+  }
+  /** The parts of a place in the tree that can be a parish: "Byn, Gudmundrå sn, Ångermanland" → Byn, Gudmundrå sn. @param {any} place @returns {string[]} */
+  const parishesIn = (place) => String(place || '').split(',').filter((x) => { const f = foldName(x); return f && !LARGER_PLACES.has(f) && !/\blan$/.test(f); });
 
-  /** Does a register parish name fit a place name from the tree ("Gudmundrå sn", "Gudmundrås socken", "Byn, Gudmundrå")? Torp is not Torpa. @param {string} place @param {string} parish */
+  /** Can a place in the tree ("Gudmundrå sn", "Gudmundrås socken", "Byn, Gudmundrå") be this parish of the registers? One name can go on where the other ends, but Torp is not Torpa. @param {string} place @param {string} parish */
   function parishMatch(place, parish) {
-    const pa = parishName(parish), begins = (/** @type {string} */ x, /** @type {string} */ y) => x === y || x === `${y}s` || x.startsWith(`${y} `);
-    return !!pa && parishesIn(place).some((x) => begins(x, pa) || begins(pa, x));
+    const there = parishWords(parish), same = (/** @type {string} */ x, /** @type {string} */ y) => x === y || x === `${y}s` || y === `${x}s`;
+    return there.length > 0 && parishesIn(place).map(parishWords).some((here) => {
+      const [short, long] = here.length < there.length ? [here, there] : [there, here];
+      return short.every((w, i) => same(w, long[i])) || here.join('') === there.join('');
+    });
   }
 
   /** Who is whose child in the whole tree: worked out the first time that a search needs it, and kept in the `ctx` of that search. @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx */
@@ -1199,13 +1209,14 @@
   const partnersIn = (person, ctx) => [...new Set([...(person.spouseIds || []), ...(kidsIn(ctx).get(person.id) || []).map((c) => (c.fatherId === person.id ? c.motherId : c.fatherId))])].map((id) => ctx.persons[id]).filter(Boolean);
 
   /**
-   * Where the tree has it that something took place, by name: the birthplace for somebody's own birth; for a marriage or
-   * a child, everywhere that the person, the partners and the children are known from. A place that is no parish is left out.
-   * @param {any} person @param {'birth'|'child'|'marriage'} role @param {{persons:Record<string,any>, placeName?:(id:string)=>string, kids?:Map<string,any[]>}} ctx @returns {string[]}
+   * Where the tree has it that something took place: the birthplace for somebody's own birth; for a marriage or a child,
+   * everywhere that the person, the partners and the children are known from. Each by its parish when the tree has that,
+   * else by its name, which can be one. A place that is no parish is left out.
+   * @param {any} person @param {'birth'|'child'|'marriage'} role @param {{persons:Record<string,any>, places?:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {string[]}
    */
   function placesOf(person, role, ctx) {
     const ids = role === 'birth' ? [person.birthPlace] : [...[person, ...partnersIn(person, ctx)].flatMap((p) => [p.birthPlace, p.deathPlace, ...(p.events || []).map((/** @type {any} */ e) => e.placeId)]), ...(kidsIn(ctx).get(person.id) || []).map((c) => c.birthPlace)];
-    return [...new Set(ids.filter(Boolean).map((id) => (ctx.placeName ? ctx.placeName(id) : String(id))))].filter((name) => parishesIn(name).length > 0);
+    return [...new Set(ids.map((id) => { const place = (ctx.places || {})[id] || {}; return [place.parish, place.name].find((x) => parishesIn(x).length > 0); }).filter(Boolean))];
   }
 
   /**
@@ -1242,7 +1253,7 @@
    *
    * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
    * @param {any} person @param {any} cand the record
-   * @param {{persons:Record<string,any>, role?:'birth'|'child'|'marriage', placeName?:(id:string)=>string, kids?:Map<string,any[]>}} ctx
+   * @param {{persons:Record<string,any>, places?:Record<string,any>, role?:'birth'|'child'|'marriage', kids?:Map<string,any[]>}} ctx
    * @returns {{score:number, level:'strong'|'maybe'|'weak', reasons:{code:string, text:string, points:number}[]}}
    */
   function candidateScore(person, cand, ctx) {
@@ -1385,7 +1396,7 @@
    * Nobody counted as living is looked for (`refused: 'living'`), nor anybody by the name of a living parent.
    * What the tree has too little for is listed in `skipped` with the reason.
    * @param {any} person
-   * @param {{persons:Record<string,any>, placeName?:(id:string)=>string, nowYear?:number, near?:boolean, covers?:(kind:'birth'|'marriage', place:string, yearMin:number, yearMax:number)=>boolean, kids?:Map<string,any[]>}} ctx
+   * @param {{persons:Record<string,any>, places?:Record<string,any>, nowYear?:number, near?:boolean, covers?:(kind:'birth'|'marriage', place:string, yearMin:number, yearMax:number)=>boolean, kids?:Map<string,any[]>}} ctx
    * @returns {{queries:ArchiveQuery[], skipped:{role:string, label:string, reason:string}[], refused?:'living'|'unknown'}}
    */
   function archiveQueriesFor(person, ctx) {
