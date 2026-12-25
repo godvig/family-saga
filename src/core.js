@@ -1147,6 +1147,9 @@
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
   const surnamesOf = (p) => [...new Set([...(p.formerNames || []).filter((/** @type {any} */ n) => n.type === 'birth' && n.surname).map((/** @type {any} */ n) => n.surname), p.surname].filter(Boolean))];
 
+  /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
+  const surnamesIn = (n) => [n.family, n.patronym].filter(Boolean);
+
   /** @param {string[]} have @param {string[]} got @returns {'same'|'variant'|'other'|'none'} first names: same spelling, another spelling, some other given name, or no match */
   function givenMatch(have, got) {
     const close = (/** @type {string} */ x, /** @type {string} */ y) => {
@@ -1252,7 +1255,7 @@
     /** The name of one person on the record: as shown, the ways it is spelt, and the surnames in them. @param {string} side */
     const named = (side) => {
       const both = [cand[side], (cand.normalised || {})[side]].filter(Boolean), spelt = both.map(side === 'child' ? parseChildName : parseRegisterName);
-      return { rec: both[0] || '', spelt, surnames: spelt.flatMap((n) => [n.family, n.patronym]).filter(Boolean) };
+      return { rec: both[0] || '', spelt, surnames: spelt.flatMap(surnamesIn) };
     };
 
     /** Evidence from the person's given names, worth `points` when they are spelt the same. @returns {Reason[]} */
@@ -1264,24 +1267,34 @@
       return [{ code: 'name-given', text: `förnamnet stämmer${m === 'variant' ? ', med annan stavning' : ''} (${rec})`, points: m === 'variant' ? points - 4 : points }];
     };
 
-    /** Evidence from a name: the given names and the family name. @returns {Reason[]} */
+    /** Is one of the surnames on the record that of somebody in the tree, or else a patronymic made from their father's given name? Null when the tree or the record has none. @param {any} p @param {string[]} theirs */
+    const surnameFit = (p, theirs) => {
+      const mine = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))), father = persons[p.fatherId]; if (!mine.length || !theirs.length) return null;
+      return { own: mine.some((a) => theirs.some((b) => sameSurname(a, b))), patronym: (father && theirs.find((b) => patronymMatches(b, father.given))) || '' };
+    };
+
+    /** Evidence from the person's name: the given names and the surname. @returns {Reason[]} */
     const nameReasons = (/** @type {string} */ side) => {
-      const theirs = named(side).surnames, out = givenReasons(side, 26);
-      const mine = surnamesOf(person), father = persons[person.fatherId], patronym = father && theirs.find((b) => patronymMatches(b, father.given));
-      if (mine.length && theirs.length) {
-        if (mine.some((a) => theirs.some((b) => sameSurname(a, b)))) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
-        else if (patronym) out.push({ code: 'surname', text: `patronymikonet ${patronym} stämmer med personens far (${givenTokens(father)[0]})`, points: 10 });
-        else out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${theirs[0]})`, points: -12 });
-      }
+      const theirs = named(side).surnames, out = givenReasons(side, 26), fit = surnameFit(person, theirs);
+      if (fit && fit.own) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
+      else if (fit && fit.patronym) out.push({ code: 'surname', text: `patronymikonet ${fit.patronym} stämmer med personens far (${givenTokens(persons[person.fatherId])[0]})`, points: 10 });
+      else if (fit) out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${theirs[0]})`, points: -12 });
       return out;
     };
 
-    /** Evidence from the other person on the record: a parent of the child, or the other spouse. @returns {Reason[]} */
+    /**
+     * Evidence from the other person on the record: a parent of the child, or the other spouse. One in twenty of the couples
+     * where he has the same name as in the tree also has a wife with the same given name, and that is as many as those who
+     * are the right couple with another surname in the book. So the given name alone says nothing.
+     * @returns {Reason[]}
+     */
     const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
-      const { rec, spelt } = named(side), got = partnersIn(person, ctx).map((p) => bestGiven(givenTokens(p), spelt)).filter((m) => m !== 'unknown');
-      if (!got.length) return [];
-      if (got.some((m) => m === 'same' || m === 'variant')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
-      return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
+      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => ({ p, given: bestGiven(givenTokens(p), spelt) })).filter((x) => x.given !== 'unknown');
+      if (!known.length) return [];
+      const alike = known.filter(({ given }) => given === 'same' || given === 'variant');
+      if (!alike.length) return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
+      if (alike.some(({ p }) => { const fit = surnameFit(p, surnames); return !fit || fit.own || fit.patronym; })) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
+      return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
     };
 
     const by = yearOf(person.birthDate), dy = yearOf(person.deathDate), cy = yearOf(cand.date);
@@ -1305,7 +1318,8 @@
           if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} namn stämmer (${rec})`, points: 14 });
           else if (m === 'other') reasons.push({ code: 'parent-given', text: `${who} namn stämmer delvis (${rec})`, points: 7 });
           else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
-          if (surnamesOf(tp).some((a) => surnames.some((b) => sameSurname(a, b)))) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
+          const fit = surnameFit(tp, surnames);
+          if (fit && fit.own) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
         } else if (key === 'fatherId' && isPatronymic(atBirth)) {
           // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
           // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter

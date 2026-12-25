@@ -166,12 +166,42 @@ describe('the person as a parent', () => {
     expect(score('olof', other, 'child').score).toBeLessThan(score('olof', child, 'child').score);
     expect(codes(score('olof', other, 'child'))).toContain('partner-differs');
   });
+  describe('and the other parent', () => {
+    /** What the record's mother says when Olof has the wife `wife` in the tree, or its father when Erika is the one looked at. */
+    const partner = (r) => r.reasons.find((x) => x.code.startsWith('partner'));
+    const mother = (rec, wife = {}, more = {}) => { const tree = { ...persons, erika: { ...persons.erika, ...wife }, ...more }; return candidateScore(tree.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', rec, 'Sälgsjö'), { persons: tree, placeName, role: 'child' }); };
+    it('is another one when only the given name is the same', () => {
+      const r = mother('Berg, Erika');
+      expect(partner(r)).toEqual({ code: 'partner-given', text: 'partnerns förnamn stämmer, men inte efternamnet (Berg, Erika)', points: 0 });
+      expect(r.level).toBe('maybe'); expect(mother('Strand, Erika').level).toBe('strong');
+      expect(partner(score('erika', birth('Hilda', '1889-01-01', 'Larsson Berg, Olof', 'Strand, Erika', 'Sälgsjö'), 'child')).code).toBe('partner-given');
+    });
+    it('is known by any of the surnames the tree has, or by a patronymic made from the father\'s name', () => {
+      expect(partner(mother('Berg, Erika', { formerNames: [{ type: 'birth', surname: 'Berg' }] })).code).toBe('partner');
+      expect(partner(mother('Persdotter, Erika', { fatherId: 'per' }, { per: { id: 'per', given: 'Pehr', surname: 'Strand', sex: 'M' } })).code).toBe('partner');
+      expect(partner(mother('Persdotter, Erika')).code).toBe('partner-given');
+      expect(partner(score('erika', birth('Hilda', '1889-01-01', 'Nilsson, Olof', 'Strand, Erika', 'Sälgsjö'), 'child')).code).toBe('partner');
+    });
+    it('is not doubted for a surname that nobody has written', () => {
+      expect(partner(mother('Erika')).code).toBe('partner'); expect(partner(mother('Berg, Erika', { surname: '' })).code).toBe('partner');
+    });
+    it('is the best of those the tree has', () => {
+      const second = { anna: { id: 'anna', given: 'Erika', surname: 'Berg', sex: 'K' }, hans: { id: 'hans', given: 'Hans', surname: 'Ekelöv', fatherId: 'olof', motherId: 'anna' } };
+      expect(partner(mother('Berg, Erika', {}, second)).code).toBe('partner');
+    });
+  });
   it('takes a patronymic for right when it fits the person\'s own father, with or without a family name after it', () => {
     const surname = (father) => score('olof', birth('Hilda', '1890-01-01', father, 'Strand, Erika', 'Sälgsjö'), 'child').reasons.find((x) => x.code.startsWith('surname'));
     expect(surname('Nilsson, Olof')).toEqual({ code: 'surname', text: 'patronymikonet Nilsson stämmer med personens far (Nils)', points: 10 });
     expect(surname('Nilsson Berg, Olof')).toEqual(surname('Nilsson, Olof'));
     expect(surname('Larsson, Olof').code).toBe('surname-differs');
     expect(surname('Nilsson Ekelöv, Olof').text).toBe('efternamnet stämmer');
+  });
+  it('knows either half of a surname that the tree has both the patronymic and the family name in', () => {
+    const olof = { ...persons.olof, surname: 'Nilsson Ekelöv', fatherId: undefined }, tree = { ...persons, olof };
+    const surname = (father) => candidateScore(olof, birth('Hilda', '1890-01-01', father, 'Strand, Erika', 'Sälgsjö'), { persons: tree, placeName, role: 'child' }).reasons.find((x) => x.code.startsWith('surname')).code;
+    for (const father of ['Nilsson, Olof', 'Ekelöv, Olof', 'Nilsson Ekelöv, Olof', 'Nilss, Olof']) expect(surname(father), father).toBe('surname');
+    expect(surname('Larsson, Olof')).toBe('surname-differs');
   });
   it('rejects a child born after the parent died', () => {
     const late = birth('Hilda', '1935-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
