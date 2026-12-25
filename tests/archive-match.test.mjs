@@ -562,7 +562,7 @@ describe('a patronymic in its short and its long form', () => {
     for (const [a, b] of [['Hansson', 'Månsson'], ['Månsson', 'Mattsson'], ['Persson', 'Ersson'], ['Svensson', 'Stensson'], ['Hansdotter', 'Månsdotter']]) { expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs'); expect(surnameOf(b, a), `${b} / ${a}`).toBe('surname-differs'); }
   });
   it('bears with a letter that is wrong in a longer one, and in a family name', () => {
-    for (const [a, b] of [['Andersson', 'Andesson'], ['Gustafsson', 'Gustasson'], ['Mårtensson', 'Martinsson'], ['Göransson', 'Jöransson'], ['Ekelöv', 'Ekelöw'], ['Lindmark', 'Lindmarck'], ['Strand', 'Stran']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
+    for (const [a, b] of [['Andersson', 'Andesson'], ['Andersson', 'Anderssn'], ['Gustafsson', 'Gustasson'], ['Mårtensson', 'Martinsson'], ['Göransson', 'Jöransson'], ['Ekelöv', 'Ekelöw'], ['Lindmark', 'Lindmarck'], ['Strand', 'Stran']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
     expect(surnameOf('Ekelöv', 'Ekelund')).toBe('surname-differs'); expect(surnameOf('Berg', 'Borg')).toBe('surname-differs');
   });
 });
@@ -883,16 +883,17 @@ describe('what to look for', () => {
     expect(last('erika', '1890-05-05')).toBe(1890); expect(last('olof', '1890-05-05')).toBe(1891);
   });
   it('looks for neither a wedding nor children of somebody who died as a child', () => {
-    const at = (deathDate) => { const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', birthDate: '1850-01-01', deathDate, birthPlace: 'pl_sa' }, r = archiveQueriesFor(p, { persons: { p }, places, nowYear: 2026 }); return [r.queries.map((x) => x.role), r.skipped.map((x) => x.reason)]; };
+    const at = (deathDate, birthDate = '1850-01-01') => { const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', birthDate, deathDate, birthPlace: 'pl_sa' }, r = archiveQueriesFor(p, { persons: { p }, places, nowYear: 2026 }); return [r.queries.map((x) => x.role), r.skipped.map((x) => x.reason)]; };
     expect(at('1861-01-01')).toEqual([['birth'], ['dog före 16 års ålder', 'personen dog före barnafödande ålder']]);
     expect(at('1865-12-01')[1]).toContain('dog före 16 års ålder'); expect(at('1866-01-01')).toEqual([['birth', 'marriage', 'child'], []]);
+    expect(at('1872-01-01', 'mellan 1850 och 1860')).toEqual([['birth', 'marriage', 'child'], []]); // he can have been twenty-two
   });
   it('searches an undated marriage over the years it can have happened, narrowed by the first child', () => {
     const m = about(archiveQueriesFor(unwed.olof, { persons: unwed, nowYear: 2026 }), 'marriage');
     expect(m).toMatchObject({ yearMin: 1875, yearMax: 1888 }); expect(m.label).toContain('årtal okänt');
     // A child from before the parent was grown up: one of the years is wrong, and the child's is the one that a wedding goes with.
-    const early = { ...unwed, olof: { ...unwed.olof, birthDate: '1880' } }; expect(about(archiveQueriesFor(early.olof, { persons: early, nowYear: 2026 }), 'marriage')).toMatchObject({ yearMin: 1875, yearMax: 1888 });
-    const grown = { ...unwed, olof: { ...unwed.olof, birthDate: '1872' } }; expect(about(archiveQueriesFor(grown.olof, { persons: grown, nowYear: 2026 }), 'marriage')).toMatchObject({ yearMin: 1888, yearMax: 1888 });
+    const born = (birthDate) => { const tree = { ...unwed, olof: { ...unwed.olof, birthDate } }, r = about(archiveQueriesFor(tree.olof, { persons: tree, nowYear: 2026 }), 'marriage'); return [r.yearMin, r.yearMax]; };
+    expect(born('1880')).toEqual([1875, 1888]); expect(born('1873')).toEqual([1875, 1888]); expect(born('1872')).toEqual([1888, 1888]);
   });
   it('uses the birth surname for a married woman', () => {
     const stina = { id: 'stina', given: 'Stina', surname: 'Ekelöv', sex: 'K', birthDate: '1870', deathDate: '1950', formerNames: [{ type: 'birth', surname: 'Berg' }], events: [{ type: 'Vigsel', date: '1900-06-01' }] };
