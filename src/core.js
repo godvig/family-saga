@@ -1348,28 +1348,40 @@
     return { score, level: score >= ARCHIVE_SCORE.strong && !elsewhere ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
   }
 
+  /** @typedef {{role:'birth'|'marriage'|'child', kind:'birth'|'marriage', label:string, names:{as:'father'|'mother'|'groom'|'bride', given:string, surname:string}[], places:string[], yearMin:number, yearMax:number, near:boolean}} ArchiveQuery */
+
   /**
-   * Which register searches are worth making for a person: their own birth, their marriages and
-   * the children they had. Each comes with the request to send to the archive-search function
-   * (a year window worked out from what the tree knows) and the `role` to pass back to candidateScore.
-   * Nothing is asked for a person counted as living, nor with a living parent's name: `refused: 'living'`.
-   * Searches the tree has too little to base a year window on are listed in `skipped` with the reason.
-   * @param {any} person @param {{persons:Record<string,any>, nowYear?:number}} ctx
-   * @returns {{queries:{role:'birth'|'marriage'|'child', label:string, request:{source:string, kind:'birth'|'marriage', name:string, yearMin:number, yearMax:number, limit:number}, fallback?:{reason:string, label:string, request:any}}[], skipped:{role:string, label:string, reason:string}[], refused?:'living'|'unknown'}}
+   * What is worth looking for in the registers about a person: their own birth, their marriages and the children they had.
+   * Each question says who to look up and as what (`names`, in the order to try them), where the tree has it that it took
+   * place, and between which years. Its `role` goes to candidateScore with the records that turn up.
+   *
+   * `near`: may names that are spelt nearly the same be looked for as well, when these lead nowhere? That takes many files,
+   * and for somebody who is not in the registers it mostly turns up somebody else. So only when the user asks for it
+   * (`ctx.near`), or when the registers cover one of the places in those years (`ctx.covers`) and the record ought to be there.
+   *
+   * Nobody counted as living is looked for (`refused: 'living'`), nor anybody by the name of a living parent.
+   * What the tree has too little for is listed in `skipped` with the reason.
+   * @param {any} person
+   * @param {{persons:Record<string,any>, placeName?:(id:string)=>string, nowYear?:number, near?:boolean, covers?:(kind:'birth'|'marriage', place:string, yearMin:number, yearMax:number)=>boolean, kids?:Map<string,any[]>}} ctx
+   * @returns {{queries:ArchiveQuery[], skipped:{role:string, label:string, reason:string}[], refused?:'living'|'unknown'}}
    */
   function archiveQueriesFor(person, ctx) {
-    const MAX_MARRIAGE_QUERIES = 3;
-    const persons = ctx.persons || {}, nowYear = ctx.nowYear || new Date().getFullYear();
+    const persons = ctx.persons || {}, nowYear = ctx.nowYear || new Date().getFullYear(), covers = ctx.covers || (() => false);
     /** @type {any[]} */ const queries = [], skipped = [];
     if (!person || !person.id) return { queries, skipped, refused: 'unknown' };
-    const kids = kidsIndex(persons);
-    if (isLiving(person, persons, nowYear, kids)) return { queries, skipped, refused: 'living' };
+    const kids = kidsIn(ctx), living = (/** @type {any} */ p) => isLiving(p, persons, nowYear, kids);
+    if (living(person)) return { queries, skipped, refused: 'living' };
 
-    const searchName = (/** @type {any} */ p) => [givenTokens(p)[0], surnamesOf(p)[0]].filter(Boolean).join(' ');
-    const usable = (/** @type {any} */ p) => !!p && searchName(p).replace(/[^\p{L}]/gu, '').length >= 2 && !isLiving(p, persons, nowYear, kids);
+    /** Somebody as they are looked up: the first given name, and the surname at birth. */
+    const named = (/** @type {string} */ as, /** @type {any} */ p) => ({ as, given: givenTokens(p)[0] || '', surname: surnamesOf(p)[0] || '' });
+    const usable = (/** @type {any} */ p) => { const n = named('', p); return (n.given + n.surname).replace(/[^\p{L}]/gu, '').length >= 2 && !living(p); };
+    /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
+    const self = (/** @type {string} */ man, /** @type {string} */ woman) => (person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person));
     const window = (/** @type {number} */ a, /** @type {number} */ b) => { const lo = Math.max(1500, Math.round(a)), hi = Math.min(nowYear, Math.round(b)); return lo <= hi && hi - lo <= 60 ? { yearMin: lo, yearMax: hi } : null; };
-    const add = (/** @type {'birth'|'marriage'|'child'} */ role, /** @type {string} */ label, /** @type {string} */ name, /** @type {any} */ w) =>
-      queries.push({ role, label, request: { source: 'riksarkivet', kind: role === 'marriage' ? 'marriage' : 'birth', name, ...w, limit: 50 } });
+    const add = (/** @type {'birth'|'marriage'|'child'} */ role, /** @type {string} */ label, /** @type {any[]} */ names, /** @type {{yearMin:number, yearMax:number}} */ w) => {
+      const kind = role === 'marriage' ? 'marriage' : 'birth', places = placesOf(person, role, ctx);
+      queries.push({ role, kind, label, names, places, ...w, near: names.length > 0 && (!!ctx.near || places.some((place) => covers(kind, place, w.yearMin, w.yearMax))) });
+    };
     const skip = (/** @type {string} */ role, /** @type {string} */ label, /** @type {string} */ reason) => skipped.push({ role, label, reason });
 
     /** Years either side of a recorded date to search: 3 for "ca"/"före"/etc., else 1, even for a full date, since the
@@ -1377,8 +1389,8 @@
      *  covers a date next to New Year, where the record may be written in the other year. */
     const radius = (/** @type {any} */ d) => (/^(ca|cirka|omkr|före|efter|mellan)/i.test(String(d || '').trim()) ? 3 : 1);
     const by = yearOf(person.birthDate), dy = yearOf(person.deathDate);
-    const parents = ['fatherId', 'motherId'].map((k) => persons[person[k]]).filter(Boolean);
-    const parentYears = parents.map((p) => yearOf(p.birthDate)).filter((y) => !!y);
+    const parents = [['father', persons[person.fatherId]], ['mother', persons[person.motherId]]].filter(([, p]) => p);
+    const parentYears = parents.map(([, p]) => yearOf(p.birthDate)).filter((y) => !!y);
     const kidYears = (kids.get(person.id) || []).map((c) => yearOf(c.birthDate)).filter((y) => !!y);
 
     /** Years the person can have been born in: their own date, else bounded by parents and children. */
@@ -1394,84 +1406,50 @@
     const mid = born ? (born[0] + born[1]) / 2 : null;
     const noYears = 'trädet har inga årtal att utgå från';
 
-    // Own birth. The register has the child's given names only, so search on a parent's name when there is one.
+    // Own birth. The register has the child's given names only, so it is found by the parents, or in the parish.
     {
-      const label = 'Födelse', w = born && window(born[0], born[1]);
-      const parent = parents.find((p) => p.id === person.fatherId && usable(p)) || parents.find((p) => usable(p));
-      const livingParent = parents.some((p) => isLiving(p, persons, nowYear, kids));
+      const label = 'Födelse', w = born && window(born[0], born[1]), names = parents.filter(([, p]) => usable(p)).map(([as, p]) => named(as, p));
       if (!w) skip('birth', label, noYears);
-      else if (parent) add('birth', parent.id === person.fatherId ? 'Födelse (sökt på faderns namn)' : 'Födelse (sökt på moderns namn)', searchName(parent), w);
-      else if (livingParent) skip('birth', label, 'föräldern räknas som levande, så namnet skickas inte');
-      else if (usable(person)) add('birth', 'Födelse (sökt på personens eget namn)', searchName(person), w);
-      else skip('birth', label, 'namn saknas');
+      else if (names.length || placesOf(person, 'birth', ctx).length) add('birth', label, names, w);
+      else skip('birth', label, parents.some(([, p]) => living(p)) ? 'föräldern räknas som levande, så appen söker inte på namnet' : 'trädet har varken föräldrar eller födelseort');
     }
 
     // Marriages, by the person's own name (the birth surname for someone with a former name).
     {
-      const label = 'Vigsel', name = searchName(person);
+      const label = 'Vigsel', names = self('groom', 'bride');
       const dated = (person.events || []).filter((/** @type {any} */ e) => e.type === 'Vigsel' && yearOf(e.date));
       if (!usable(person)) skip('marriage', label, 'namn saknas');
       else if (dated.length) {
-        // One search per distinct wedding year, the earliest three at most (each search is a call to Riksarkivet).
-        const seen = new Set(), weddings = [];
+        // One question for each year with a wedding.
+        const seen = new Set();
         for (const e of [...dated].sort((a, b) => /** @type {number} */ (dateKey(a.date)) - /** @type {number} */ (dateKey(b.date)))) {
-          const y = /** @type {number} */ (yearOf(e.date));
-          if (seen.has(y)) continue; seen.add(y); weddings.push({ y, r: radius(e.date) });
+          const y = /** @type {number} */ (yearOf(e.date)), r = radius(e.date), w = window(y - r, y + r);
+          if (w && !seen.has(y)) add('marriage', `Vigsel ${y}`, names, w);
+          seen.add(y);
         }
-        for (const { y, r } of weddings.slice(0, MAX_MARRIAGE_QUERIES)) { const w = window(y - r, y + r); if (w) add('marriage', `Vigsel ${y}`, name, w); }
-        if (weddings.length > MAX_MARRIAGE_QUERIES)
-          skip('marriage', 'Vigsel', `${weddings.length} vigselår i trädet, söker de ${MAX_MARRIAGE_QUERIES} första; hoppade över ${weddings.slice(MAX_MARRIAGE_QUERIES).map((x) => x.y).join(', ')}`);
       } else {
         const first = kidYears.length ? Math.min(...kidYears) : null, fromBirth = mid ? [mid + 16, Math.min(mid + 55, dy || Infinity)] : null;
         let range = fromBirth;
         if (first) range = fromBirth && fromBirth[0] <= first + 1 ? [Math.max(fromBirth[0], first - 12), Math.min(fromBirth[1], first + 1)] : [first - 12, first + 1];
         const w = range && window(range[0], range[1]);
         if (dy && by && dy - by < 16) skip('marriage', label, 'dog före 16 års ålder');
-        else if (w) add('marriage', `Vigsel (årtal okänt, söker ${w.yearMin}–${w.yearMax})`, name, w);
+        else if (w) add('marriage', `Vigsel (årtal okänt, söker ${w.yearMin}–${w.yearMax})`, names, w);
         else skip('marriage', label, noYears);
       }
     }
 
     // Children: the person is searched as a parent. Mothers bear children to about 46, fathers to about 60.
     {
-      const label = 'Barn', name = searchName(person);
-      const span = person.sex === 'K' ? 46 : 60;
+      const label = 'Barn', span = person.sex === 'K' ? 46 : 60;
       const w = mid && window(mid + 16, Math.min(mid + span, (dy || Infinity) + (person.sex === 'K' ? 0 : 1)));
       if (!usable(person)) skip('child', label, 'namn saknas');
       else if (!w) skip('child', label, mid ? 'personen dog före barnafödande ålder' : noYears);
-      else {
-        // The other parent's given name narrows the search a lot (all words must be in the record, in any role), but only
-        // when there is exactly one known partner: with several, the name would hide the children of the others.
-        const partnerIds = new Set([...(person.spouseIds || []), ...(kids.get(person.id) || []).map((c) => (c.fatherId === person.id ? c.motherId : c.fatherId))].filter(Boolean));
-        const partner = partnerIds.size === 1 ? persons[[...partnerIds][0]] : null;
-        const pg = partner && usable(partner) ? givenTokens(partner)[0] : '';
-        if (!pg) add('child', 'Barn (sökt på personens namn som förälder)', name, w);
-        else {
-          add('child', 'Barn (sökt på personens och partnerns namn)', `${name} ${pg}`, w);
-          // If the partner's name finds nothing (misspelt, or recorded otherwise), runArchiveQuery searches again without it.
-          queries[queries.length - 1].fallback = { reason: 'partner_name_dropped', label: 'Barn (sökt på personens namn som förälder)', request: { ...queries[queries.length - 1].request, name } };
-        }
-      }
+      else add('child', label, self('father', 'mother'), w);
     }
     return { queries, skipped };
   }
 
-  /**
-   * Runs one query from archiveQueriesFor with `search` (request → the function's answer). When the query has a
-   * fallback and the first search finds nothing at all (total 0), it searches once more with the fallback request and
-   * marks the answer with `fallback` (e.g. 'partner_name_dropped'), so the app can say why. Never otherwise.
-   * `request` in the result is the one that produced the answer, to ask for further pages with.
-   * @param {{request:any, fallback?:{reason:string, label:string, request:any}}} query
-   * @param {(request:any)=>Promise<{total:number, offset:number, more:boolean, candidates:any[]}>} search
-   */
-  async function runArchiveQuery(query, search) {
-    const first = await search(query.request);
-    if (!query.fallback || !first || first.total !== 0) return { ...first, request: query.request, fallback: null };
-    const second = await search(query.fallback.request);
-    return { ...second, request: query.fallback.request, fallback: query.fallback.reason };
-  }
-
-  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, runArchiveQuery, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

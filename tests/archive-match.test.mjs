@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import core from '../src/core.js';
 
-const { foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, runArchiveQuery, ARCHIVE_SCORE } = core;
+const { foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, ARCHIVE_SCORE } = core;
 
 /* A made-up family. Olof Ekelöv (1855–1930) and Erika Strand (1860–1940) had Elin (1887) and Karl (1890);
  * Olof's father is Nils Ekelöv. Places are ids, as in the app. */
@@ -22,8 +22,8 @@ const ctx = (role, extra = {}) => ({ persons, placeName, role, nowYear: 2026, ..
 const score = (id, cand, role) => candidateScore(persons[id], cand, ctx(role));
 const codes = (r) => r.reasons.map((x) => x.code);
 
-const birth = (child, date, father, mother, parish) => ({ source: 'riksarkivet', kind: 'birth', id: 'x', url: '', date, parish, child, father, mother });
-const wedding = (groom, bride, date, parish) => ({ source: 'riksarkivet', kind: 'marriage', id: 'y', url: '', date, parish, groom, bride });
+const birth = (child, date, father, mother, parish) => ({ kind: 'birth', date, parish, child, father, mother });
+const wedding = (groom, bride, date, parish) => ({ kind: 'marriage', date, parish, groom, bride });
 
 describe('register names', () => {
   it('reads "Surname, Given" with a patronymic before the family name', () => {
@@ -331,8 +331,9 @@ describe('one search, many records', () => {
   });
 });
 
-describe('which searches to make', () => {
-  const q = (id, extra) => archiveQueriesFor(persons[id], { persons, nowYear: 2026, ...extra });
+describe('what to look for', () => {
+  const q = (id, extra) => archiveQueriesFor(persons[id], { persons, placeName, nowYear: 2026, ...extra });
+  const about = (r, role) => r.queries.find((x) => x.role === role);
   it('refuses a living person, even when called directly', () => {
     const r = q('maja'); expect(r.refused).toBe('living'); expect(r.queries).toEqual([]);
     const zack = { id: 'z', given: 'Zack', birthDate: '1990-01-01' };
@@ -341,77 +342,65 @@ describe('which searches to make', () => {
     expect(archiveQueriesFor(unknownAge, { persons: { u: unknownAge }, nowYear: 2026 }).refused).toBe('living');
     expect(archiveQueriesFor(null, { persons }).refused).toBe('unknown');
   });
-  it('searches Olof\'s birth on his father\'s name, with a tight window', () => {
-    const b = q('olof').queries.find((x) => x.role === 'birth');
-    expect(b.request).toMatchObject({ source: 'riksarkivet', kind: 'birth', name: 'Nils Ekelöv', yearMin: 1854, yearMax: 1856 });
-    expect(b.label).toContain('faderns namn');
+  it('looks for a person\'s own birth by the parents, the father first, and where the tree has it', () => {
+    expect(about(q('elin'), 'birth')).toMatchObject({ kind: 'birth', names: [{ as: 'father', given: 'Olof', surname: 'Ekelöv' }, { as: 'mother', given: 'Erika', surname: 'Strand' }], places: ['Sälgsjö'], yearMin: 1886, yearMax: 1888 });
+    expect(about(q('olof'), 'birth')).toMatchObject({ names: [{ as: 'father', given: 'Nils', surname: 'Ekelöv' }], places: ['Tallmora'], yearMin: 1854, yearMax: 1856 });
   });
-  it('searches the marriage on the wedding year, and the children over his fathering years', () => {
-    const { queries } = q('olof');
-    expect(queries.find((x) => x.role === 'marriage').request).toMatchObject({ kind: 'marriage', name: 'Olof Ekelöv', yearMin: 1883, yearMax: 1885 });
-    expect(queries.find((x) => x.role === 'child').request).toMatchObject({ kind: 'birth', name: 'Olof Ekelöv Erika', yearMin: 1871, yearMax: 1915 });
+  it('looks for a marriage by the person\'s own name in the wedding year, and for children over the years of having them', () => {
+    const r = q('olof');
+    expect(about(r, 'marriage')).toMatchObject({ kind: 'marriage', names: [{ as: 'groom', given: 'Olof', surname: 'Ekelöv' }], yearMin: 1883, yearMax: 1885 });
+    expect(about(r, 'child')).toMatchObject({ kind: 'birth', names: [{ as: 'father', given: 'Olof', surname: 'Ekelöv' }], yearMin: 1871, yearMax: 1915 });
+    expect(about(r, 'child').places.sort()).toEqual(['Sälgsjö', 'Tallmora']); // where the children were born, and he himself
+    expect(about(q('erika'), 'marriage').names[0].as).toBe('bride'); expect(about(q('erika'), 'child').names[0].as).toBe('mother');
+  });
+  it('looks on both sides when the sex is unknown', () => {
+    const r = archiveQueriesFor({ ...persons.olof, sex: '' }, { persons, nowYear: 2026 });
+    expect(about(r, 'marriage').names.map((n) => n.as)).toEqual(['groom', 'bride']); expect(about(r, 'child').names.map((n) => n.as)).toEqual(['father', 'mother']);
   });
   it('searches a year alone or a full date one year either side, and a "ca" date three', () => {
-    const at = (birthDate) => archiveQueriesFor({ ...persons.nils, birthDate }, { persons, nowYear: 2026 }).queries.find((x) => x.role === 'birth');
-    expect(at('1820').request).toMatchObject({ yearMin: 1819, yearMax: 1821 });
-    expect(at('ca 1820').request).toMatchObject({ yearMin: 1817, yearMax: 1823 });
-    expect(at('1820-06-15').request).toMatchObject({ yearMin: 1819, yearMax: 1821 });
+    const at = (birthDate) => about(archiveQueriesFor({ ...persons.nils, birthDate }, { persons, nowYear: 2026 }), 'child');
+    const own = (birthDate) => about(archiveQueriesFor({ ...persons.olof, birthDate }, { persons, nowYear: 2026 }), 'birth');
+    expect(own('1820')).toMatchObject({ yearMin: 1819, yearMax: 1821 });
+    expect(own('ca 1820')).toMatchObject({ yearMin: 1817, yearMax: 1823 });
+    expect(own('1820-06-15')).toMatchObject({ yearMin: 1819, yearMax: 1821 });
+    expect(at('1820')).toMatchObject({ yearMin: 1836, yearMax: 1880 });
   });
   it('keeps the neighbouring year when a firm date is next to New Year', () => {
-    const at = (birthDate) => archiveQueriesFor({ ...persons.nils, birthDate }, { persons, nowYear: 2026 }).queries.find((x) => x.role === 'birth');
-    expect(at('1820-12-30').request).toMatchObject({ yearMin: 1819, yearMax: 1821 });
-    expect(at('1820-01-02').request).toMatchObject({ yearMin: 1819, yearMax: 1821 });
+    const at = (birthDate) => about(archiveQueriesFor({ ...persons.olof, birthDate }, { persons, nowYear: 2026 }), 'birth');
+    expect(at('1820-12-30')).toMatchObject({ yearMin: 1819, yearMax: 1821 });
+    expect(at('1820-01-02')).toMatchObject({ yearMin: 1819, yearMax: 1821 });
   });
-  it('searches at most three weddings, the earliest, and says which it left out', () => {
-    const ev = ['1900-05-05', '1884-02-28', '1910-01-01', '1893-07-07', '1884-09-09', '1925-03-03'].map((date) => ({ type: 'Vigsel', date }));
-    const many = { ...persons.olof, spouseIds: [], events: ev };
-    const r = archiveQueriesFor(many, { persons: { ...persons, olof: many }, nowYear: 2026 });
-    const m = r.queries.filter((x) => x.role === 'marriage');
-    expect(m.map((x) => x.request.yearMin)).toEqual([1883, 1892, 1899]);
-    const note = r.skipped.find((x) => x.role === 'marriage');
-    expect(note.reason).toContain('1910'); expect(note.reason).toContain('1925'); expect(note.reason).toContain('3');
-  });
-  it('does not mention a skipped wedding when there are three or fewer', () => {
-    expect(q('olof').skipped.filter((x) => x.role === 'marriage')).toEqual([]);
-  });
-  it('adds the partner\'s given name to the children search only for one known, dead partner', () => {
-    const child = (r) => r.queries.find((x) => x.role === 'child').request.name;
-    expect(child(q('olof'))).toBe('Olof Ekelöv Erika');
-    expect(child(q('erika'))).toBe('Erika Strand Olof');
-    // a second partner: the name would hide that partner's children
-    const two = { ...persons, olof: { ...persons.olof, spouseIds: ['erika', 'anna'] }, anna: { id: 'anna', given: 'Anna', surname: 'Holm', sex: 'K', birthDate: '1865', deathDate: '1900' } };
-    expect(child(archiveQueriesFor(two.olof, { persons: two, nowYear: 2026 }))).toBe('Olof Ekelöv');
-    // a living partner is never sent
-    const alive = { ...persons, erika: { ...persons.erika, deathDate: '', birthDate: '1990-01-01' } };
-    expect(child(archiveQueriesFor(alive.olof, { persons: alive, nowYear: 2026 }))).toBe('Olof Ekelöv');
-  });
-  it('takes the partner from the children when no spouse link is recorded', () => {
-    const bare = { ...persons, olof: { ...persons.olof, spouseIds: [] } };
-    expect(archiveQueriesFor(bare.olof, { persons: bare, nowYear: 2026 }).queries.find((x) => x.role === 'child').request.name).toBe('Olof Ekelöv Erika');
+  it('asks once for each year with a wedding, the earliest first', () => {
+    const events = ['1900-05-05', '1884-02-28', '1910-01-01', '1893-07-07', '1884-09-09'].map((date) => ({ type: 'Vigsel', date }));
+    const r = archiveQueriesFor({ ...persons.olof, events }, { persons, nowYear: 2026 });
+    expect(r.queries.filter((x) => x.role === 'marriage').map((x) => x.label)).toEqual(['Vigsel 1884', 'Vigsel 1893', 'Vigsel 1900', 'Vigsel 1910']);
   });
   it('limits a woman\'s children to her childbearing years and her lifetime', () => {
-    const c = q('erika').queries.find((x) => x.role === 'child').request;
-    expect(c).toMatchObject({ yearMin: 1876, yearMax: 1906 });
+    expect(about(q('erika'), 'child')).toMatchObject({ yearMin: 1876, yearMax: 1906 });
   });
   it('searches an undated marriage over the years it can have happened, narrowed by the first child', () => {
     const undated = { ...persons, olof: { ...persons.olof, events: [] } };
-    const m = archiveQueriesFor(undated.olof, { persons: undated, nowYear: 2026 }).queries.find((x) => x.role === 'marriage');
-    expect(m.request).toMatchObject({ yearMin: 1875, yearMax: 1888 }); expect(m.label).toContain('årtal okänt');
+    const m = about(archiveQueriesFor(undated.olof, { persons: undated, nowYear: 2026 }), 'marriage');
+    expect(m).toMatchObject({ yearMin: 1875, yearMax: 1888 }); expect(m.label).toContain('årtal okänt');
   });
   it('uses the birth surname for a married woman', () => {
     const stina = { id: 'stina', given: 'Stina', surname: 'Ekelöv', sex: 'K', birthDate: '1870', deathDate: '1950', formerNames: [{ type: 'birth', surname: 'Berg' }], events: [{ type: 'Vigsel', date: '1900-06-01' }] };
-    const r = archiveQueriesFor(stina, { persons: { stina }, nowYear: 2026 });
-    expect(r.queries.find((x) => x.role === 'marriage').request.name).toBe('Stina Berg');
+    expect(about(archiveQueriesFor(stina, { persons: { stina }, nowYear: 2026 }), 'marriage').names).toEqual([{ as: 'bride', given: 'Stina', surname: 'Berg' }]);
   });
-  it('sends a person\'s own name only as a last resort, and never a living parent\'s', () => {
-    const lone = { id: 'l', given: 'Lisa', surname: 'Ek', sex: 'K', birthDate: '1870-01-01', deathDate: '1930' };
-    expect(archiveQueriesFor(lone, { persons: { l: lone }, nowYear: 2026 }).queries.find((x) => x.role === 'birth').label).toContain('eget namn');
+  it('looks in the parish alone for somebody without parents in the tree, since the register has no surname for a child', () => {
+    const lisa = { id: 'l', given: 'Lisa', surname: 'Ek', sex: 'K', birthDate: '1870-01-01', deathDate: '1930', birthPlace: 'pl_sa' };
+    expect(about(archiveQueriesFor(lisa, { persons: { l: lisa }, placeName, nowYear: 2026 }), 'birth')).toMatchObject({ names: [], places: ['Sälgsjö'], near: false });
+    const nowhere = archiveQueriesFor({ ...lisa, birthPlace: '' }, { persons: { l: lisa }, placeName, nowYear: 2026 });
+    expect(about(nowhere, 'birth')).toBeUndefined(); expect(nowhere.skipped.find((x) => x.role === 'birth').reason).toBe('trädet har varken föräldrar eller födelseort');
+  });
+  it('never looks by a living parent\'s name', () => {
     const parent = { id: 'f', given: 'Fredrik', surname: 'Ek', sex: 'M', birthDate: '1960-01-01' };
     const kid = { id: 'k', given: 'Kim', surname: 'Ek', sex: 'M', birthDate: '1985-01-01', deathDate: '2005-01-01', fatherId: 'f' };
-    const r = archiveQueriesFor(kid, { persons: { f: parent, k: kid }, nowYear: 2026 });
-    expect(r.queries.find((x) => x.role === 'birth')).toBeUndefined();
-    expect(JSON.stringify(r)).not.toContain('Fredrik');
-    expect(r.skipped.find((x) => x.role === 'birth').reason).toContain('levande');
+    const r = archiveQueriesFor(kid, { persons: { f: parent, k: kid }, placeName, nowYear: 2026 });
+    expect(about(r, 'birth')).toBeUndefined(); expect(r.skipped.find((x) => x.role === 'birth').reason).toContain('levande');
+    const known = { ...kid, birthPlace: 'pl_sa' }, placed = archiveQueriesFor(known, { persons: { f: parent, k: known }, placeName, nowYear: 2026 });
+    expect(about(placed, 'birth')).toMatchObject({ names: [], places: ['Sälgsjö'] });
+    expect(JSON.stringify([r, placed])).not.toContain('Fredrik');
   });
   it('says what it could not search when the tree has no years', () => {
     const brita = { id: 'br', given: 'Brita', surname: 'Ek', deathDate: '1902-01-01' };
@@ -422,21 +411,42 @@ describe('which searches to make', () => {
     const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', fatherId: 'f', deathDate: '1900-01-01' };
     const f = { id: 'f', given: 'Per', surname: 'Ek', sex: 'M', birthDate: '1800-01-01' };
     const c = { id: 'c', given: 'Nils', surname: 'Ek', birthDate: '1850-01-01', fatherId: 'p' };
-    const r = archiveQueriesFor(p, { persons: { p, f, c }, nowYear: 2026 }).queries.find((x) => x.role === 'birth');
-    expect(r.request).toMatchObject({ yearMin: 1816, yearMax: 1834, name: 'Per Ek' });
+    expect(about(archiveQueriesFor(p, { persons: { p, f, c }, nowYear: 2026 }), 'birth')).toMatchObject({ yearMin: 1816, yearMax: 1834, names: [{ as: 'father', given: 'Per', surname: 'Ek' }] });
   });
   it('never asks for more than 60 years or for a year in the future', () => {
-    for (const id of ['nils', 'olof', 'erika', 'elin', 'karl']) for (const x of q(id).queries) {
-      expect(x.request.yearMax - x.request.yearMin).toBeLessThanOrEqual(60); expect(x.request.yearMax).toBeLessThanOrEqual(2026); expect(x.request.limit).toBe(50);
-    }
+    for (const id of ['nils', 'olof', 'erika', 'elin', 'karl']) for (const x of q(id).queries) { expect(x.yearMax - x.yearMin).toBeLessThanOrEqual(60); expect(x.yearMax).toBeLessThanOrEqual(2026); }
   });
 });
 
-describe('a record whose search words belong to different people', () => {
-  // Riksarkivet needs every word somewhere in the record, so "Olof Ekelöv" also finds a child of
-  // some Olof Nilsson and some Britta Ekelöv. The score has to see that these are two people.
-  const mixed = { source: 'riksarkivet', kind: 'birth', id: 'm', url: '', date: '1888-04-02', parish: 'Sälgsjö', child: 'Karl', father: 'Nilsson, Olof', mother: 'Ekelöv, Britta' };
-  const real = { source: 'riksarkivet', kind: 'birth', id: 'r', url: '', date: '1887-05-02', parish: 'Sälgsjö', child: 'Elin', father: 'Ekelöv, Olof', mother: 'Strand, Erika' };
+describe('names that are spelt nearly the same', () => {
+  /** Registers with the births of Sälgsjö from 1860 to 1899 and nothing else. */
+  const covers = (kind, place, yearMin, yearMax) => kind === 'birth' && place === 'Sälgsjö' && yearMax >= 1860 && yearMin <= 1899;
+  const near = (id, extra) => Object.fromEntries(archiveQueriesFor(persons[id], { persons, placeName, nowYear: 2026, ...extra }).queries.map((x) => [x.role, x.near]));
+  it('are not looked for by themselves when nothing says that the parish is covered', () => {
+    expect(near('elin')).toMatchObject({ birth: false, marriage: false, child: false });
+    expect(near('olof', { covers: () => false })).toEqual({ birth: false, marriage: false, child: false });
+  });
+  it('are looked for when the registers cover the parish in those years', () => {
+    expect(near('elin', { covers })).toMatchObject({ birth: true, marriage: false }); // born there in 1887, but no marriages are covered
+    expect(near('olof', { covers })).toEqual({ birth: false, marriage: false, child: true }); // born in Tallmora, with a child born in Sälgsjö
+  });
+  it('are not when the parish is covered in other years only', () => {
+    const early = { ...persons, elin: { ...persons.elin, birthDate: '1840-01-01' } };
+    expect(archiveQueriesFor(early.elin, { persons: early, placeName, covers, nowYear: 2026 }).queries.find((x) => x.role === 'birth').near).toBe(false);
+  });
+  it('are looked for anywhere when the user asks', () => {
+    expect(near('olof', { near: true })).toEqual({ birth: true, marriage: true, child: true });
+  });
+  it('take a name to begin with', () => {
+    const lisa = { id: 'l', given: 'Lisa', birthDate: '1870-01-01', deathDate: '1930', birthPlace: 'pl_sa' };
+    expect(archiveQueriesFor(lisa, { persons: { l: lisa }, placeName, covers, near: true, nowYear: 2026 }).queries.find((x) => x.role === 'birth').near).toBe(false);
+  });
+});
+
+describe('a record where the given name and the surname belong to different people', () => {
+  // A child of some Olof Nilsson and some Britta Ekelöv is no child of Olof Ekelöv, though both his names are on the record.
+  const mixed = birth('Karl', '1888-04-02', 'Nilsson, Olof', 'Ekelöv, Britta', 'Sälgsjö');
+  const real = birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
   it('scores low and is not a strong match', () => {
     const r = score('olof', mixed, 'child');
     expect(r.level).not.toBe('strong'); expect(r.score).toBeLessThan(ARCHIVE_SCORE.weak);
@@ -446,36 +456,5 @@ describe('a record whose search words belong to different people', () => {
   });
   it('ranks the real record above the mixed one', () => {
     expect(score('olof', real, 'child').score).toBeGreaterThan(score('olof', mixed, 'child').score);
-  });
-});
-
-describe('dropping the partner\'s name when it finds nothing', () => {
-  const reply = (total, ids = []) => ({ source: 'riksarkivet', kind: 'birth', total, offset: 0, more: total > ids.length, candidates: ids.map((id) => ({ id })) });
-  const childQuery = () => archiveQueriesFor(persons.olof, { persons, nowYear: 2026 }).queries.find((x) => x.role === 'child');
-  it('offers a fallback without the partner\'s name, and none when no name was added', () => {
-    const c = childQuery();
-    expect(c.fallback).toMatchObject({ reason: 'partner_name_dropped', request: { ...c.request, name: 'Olof Ekelöv' } });
-    const two = { ...persons, olof: { ...persons.olof, spouseIds: ['erika', 'anna'] }, anna: { id: 'anna', given: 'Anna', surname: 'Holm', sex: 'K', birthDate: '1865', deathDate: '1900' } };
-    expect(archiveQueriesFor(two.olof, { persons: two, nowYear: 2026 }).queries.find((x) => x.role === 'child').fallback).toBeUndefined();
-  });
-  it('searches again without the name when the first search finds nothing, and says so', async () => {
-    const asked = [];
-    const search = async (req) => { asked.push(req.name); return req.name === 'Olof Ekelöv Erika' ? reply(0) : reply(2, ['AbCd1234', 'EfGh5678']); };
-    const r = await runArchiveQuery(childQuery(), search);
-    expect(asked).toEqual(['Olof Ekelöv Erika', 'Olof Ekelöv']);
-    expect(r).toMatchObject({ fallback: 'partner_name_dropped', total: 2, request: { name: 'Olof Ekelöv' } });
-  });
-  it('keeps the first answer when it found anything, however little', async () => {
-    const asked = [];
-    const search = async (req) => { asked.push(req.name); return reply(1, ['AbCd1234']); };
-    const r = await runArchiveQuery(childQuery(), search);
-    expect(asked).toEqual(['Olof Ekelöv Erika']);
-    expect(r).toMatchObject({ fallback: null, total: 1, request: { name: 'Olof Ekelöv Erika' } });
-  });
-  it('never searches twice for a query without a fallback', async () => {
-    const birthQuery = archiveQueriesFor(persons.olof, { persons, nowYear: 2026 }).queries.find((x) => x.role === 'birth');
-    let calls = 0;
-    const r = await runArchiveQuery(birthQuery, async () => { calls++; return reply(0); });
-    expect(calls).toBe(1); expect(r.fallback).toBeNull();
   });
 });
