@@ -126,6 +126,51 @@ describe('a person\'s own birth', () => {
   });
 });
 
+describe('a brother or a sister', () => {
+  // The same parents and the same parish. Only the name, the sex and the date tell them apart, and the tree often has the year alone.
+  const own = (given, sex, birthDate, record) => { const p = { ...persons.elin, given, sex, birthDate }; return candidateScore(p, { ...birth('', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), ...record }, { persons, places, role: 'birth' }); };
+  it('is another child when the record has the other sex', () => {
+    const brother = own('Johanna', 'K', '1887', { child: 'Johan', sex: 'M' });
+    expect(brother.level).toBe('maybe'); expect(brother.reasons.find((x) => x.code === 'sex-differs')).toEqual({ code: 'sex-differs', text: 'arkivet har en pojke', points: -40 });
+    expect(own('Johan', 'M', '1887', { child: 'Johanna', sex: 'K' }).reasons.find((x) => x.code === 'sex-differs').text).toBe('arkivet har en flicka');
+  });
+  it('is not told by a sex that either side leaves out, or that is the same', () => {
+    for (const [tree, book] of [['K', ''], ['K', undefined], ['', 'M'], ['K', 'K']]) expect(codes(own('Elin', tree, '1887', { child: 'Elin', sex: book })), `${tree} / ${book}`).not.toContain('sex-differs');
+  });
+  it('does not matter for the person as a parent: the sex on the record is the child\'s', () => {
+    expect(codes(score('olof', { ...birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), sex: 'K' }, 'child'))).not.toContain('sex-differs');
+  });
+  it('is possible at most when each has a given name that the other lacks', () => {
+    for (const [tree, book] of [['Karl Johan', 'Karl August'], ['Karl Johan', 'Johan August'], ['Karl Johan', 'Karl A.']]) {
+      const r = own(tree, 'M', '1887', { child: book }); expect(r.level, `${tree} / ${book}`).toBe('maybe'); expect(r.reasons[0], `${tree} / ${book}`).toEqual({ code: 'name-part', text: `förnamnen stämmer bara delvis (${book})`, points: 18 });
+    }
+    expect(own('Karl Johan', 'M', '1887-05-02', { child: 'Karl August' }).level).toBe('strong'); // born that very day
+  });
+  it('is not suspected when one of them only has more names than the other', () => {
+    for (const [tree, book] of [['Karl', 'Karl August'], ['Karl August', 'Karl'], ['Johan', 'Karl Johan'], ['Karl Johan', 'Karl J.'], ['Anna Maria', 'Anna Stina Maria'], ['Carl Johan', 'Karl Johann']]) expect(own(tree, '', '1887', { child: book }).level, `${tree} / ${book}`).toBe('strong');
+    // What he was called is no name that the book lacks, wherever the tree has it.
+    for (const kalle of [{ given: 'Karl', callName: 'Kalle' }, { given: 'Karl "Kalle"' }, { given: 'Karl (Kalle)' }, { given: 'Karl ?' }])
+      expect(candidateScore({ ...persons.elin, sex: 'M', birthDate: '1887', ...kalle }, birth('Karl August', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), { persons, places, role: 'birth' }).level, JSON.stringify(kalle)).toBe('strong');
+  });
+});
+
+describe('a given name in its short and its long form', () => {
+  // Each pair is how one and the same mother or father was written at two births, far more often than chance has it.
+  const mother = (tree, book) => { const m = { id: 'm', given: tree, surname: 'Strand', sex: 'K' }, c = { id: 'c', given: 'Elof', birthDate: '1857', motherId: 'm' }; return candidateScore(c, birth('Elof', '1857', undefined, `Strand, ${book}`), { persons: { c, m }, role: 'birth' }).reasons.find((x) => x.code.startsWith('parent-') && x.code !== 'parent-surname').code; };
+  it('is the same name', () => {
+    for (const [a, b] of [['Stina', 'Christina'], ['Kerstin', 'Kristina'], ['Karin', 'Catharina'], ['Cajsa', 'Katarina'], ['Greta', 'Margareta'], ['Greta', 'Margreta'], ['Lisa', 'Elisabeth'], ['Lisbeth', 'Elisabet'], ['Annika', 'Anna'], ['Elna', 'Elin'], ['Lena', 'Helena'],
+      ['Malin', 'Magdalena'], ['Agnes', 'Agneta'], ['Ulla', 'Ulrika'], ['Lotta', 'Charlotta'], ['Inger', 'Ingrid'], ['Brita', 'Birgitta'], ['Pernilla', 'Petronella'], ['Petter', 'Per'], ['Peter', 'Pehr'], ['Johannes', 'Johan'], ['Andreas', 'Anders'], ['Mattias', 'Mats']]) {
+      expect(mother(a, b), `${a} / ${b}`).toBe('parent-given'); expect(mother(b, a), `${b} / ${a}`).toBe('parent-given');
+    }
+  });
+  it('is not when they are only alike', () => {
+    for (const [a, b] of [['Hanna', 'Anna'], ['Hanna', 'Johanna'], ['Märta', 'Margareta'], ['Elin', 'Helena'], ['Stina', 'Karin'], ['Per', 'Pål'], ['Johan', 'Jöns']]) expect(mother(a, b), `${a} / ${b}`).toBe('parent-differs');
+  });
+  it('is what a patronymic can be made from', () => {
+    for (const [pat, father] of [['Persson', 'Petter'], ['Pettersson', 'Per'], ['Andersson', 'Andreas'], ['Andreasson', 'Anders'], ['Johansson', 'Johannes'], ['Mattsson', 'Mattias']]) expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(true);
+  });
+});
+
 describe('a date that the book does not have in full', () => {
   const dated = (tree, book) => candidateScore({ ...persons.elin, birthDate: tree }, birth('Elin', book), { persons, role: 'birth' }).reasons.find((x) => x.code.startsWith('date-'));
   it('is not held against a tree that has the day', () => {

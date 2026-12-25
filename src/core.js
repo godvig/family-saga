@@ -1115,10 +1115,19 @@
     return stems.flatMap((x) => [x, ...(SHORT_FOR[x] || [])]);
   }
 
+  /**
+   * Given names in a short form and in a long one, as foldName leaves them. In the births that follow each other in a family,
+   * the same mother or father has now the one and now the other, far more often than two people would by chance.
+   */
+  const LONG_GIVEN = /** @type {Record<string,string>} */ ({ stina: 'kristina', kerstin: 'kristina', karin: 'katarina', kajsa: 'katarina', greta: 'margareta', lisa: 'elisabet', lisbet: 'elisabet', anika: 'ana', elna: 'elin', lena: 'helena',
+    malin: 'magdalena', malena: 'magdalena', agnes: 'agneta', ula: 'ulrika', lota: 'karlota', inger: 'ingrid', brita: 'birgita', pernila: 'petronela', peter: 'per', johanes: 'johan', john: 'johan', andreas: 'anders', matias: 'mats' });
+  /** @param {string} f a name from foldName */
+  const longGiven = (f) => LONG_GIVEN[f] || f;
+
   /** Is this patronymic (Olofsson, Olsson, Olofss) formed from this father's given name? @param {string} patronym @param {string|undefined} fatherGiven */
   function patronymMatches(patronym, fatherGiven) {
     const fg = foldName(String(fatherGiven || '').split(/[\s-]+/)[0]);
-    return !!fg && patronymStems(patronym).some((st) => st === fg || fg.startsWith(st) || (fg.length >= 3 && st.startsWith(fg)));
+    return !!fg && patronymStems(patronym).some((st) => st === fg || fg.startsWith(st) || (fg.length >= 3 && st.startsWith(fg)) || longGiven(st) === longGiven(fg));
   }
 
   /** The given names in a name, one by one. A shortened one can stand right before the next: J.P. is J. and P. @param {string} s */
@@ -1158,29 +1167,34 @@
   const surnamesIn = (n) => [n.family, n.patronym].filter(isName);
 
   /**
-   * How the given names of two people compare: the first ones are the same or spelt in another way, some other one is the
-   * same, or none is. "Joh." is Johan. An initial that fits says too little to count: 'unknown'.
-   * @param {string[]} have @param {string[]} got @returns {'same'|'variant'|'other'|'unknown'|'none'}
+   * How the given names of somebody in the tree compare with those on a record: the first ones are the same, or another
+   * spelling or form of it; some other one is the same; one is, while each side has a name that the other lacks ('part');
+   * or none is. "Joh." is Johan. An initial that fits says too little to count: 'unknown'.
+   * @param {any} p @param {string[]} got @returns {'same'|'variant'|'other'|'part'|'unknown'|'none'}
    */
-  function givenMatch(have, got) {
+  function givenMatch(p, got) {
+    const have = givenTokens(p), near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || (a.length >= 5 && lev(a, b) <= 1);
     const close = (/** @type {string} */ x, /** @type {string} */ y) => {
-      const fx = foldName(x), fy = foldName(y);
+      const fx = foldName(x), fy = foldName(y), lx = longGiven(fx), ly = longGiven(fy);
       if (fx === fy) return x.toLowerCase() === y.toLowerCase() ? 'same' : 'variant';
-      if (fx.length >= 5 && lev(fx, fy) <= 1) return 'variant';
+      if (near(fx, fy) || ((lx !== fx || ly !== fy) && near(lx, ly))) return 'variant';
       const [short, long, written] = fx.length < fy.length ? [fx, fy, x] : [fy, fx, y];
       return !short || !long.startsWith(short) ? '' : short.length === 1 ? 'initial' : written.endsWith('.') ? 'variant' : '';
     };
-    const first = close(have[0], got[0]); if (first && first !== 'initial') return first;
+    /** Is one of these names nowhere among the others? What somebody was called, "Kalle" or (Kalle), is not asked for. */
+    const lacking = (/** @type {string[]} */ names, /** @type {string[]} */ others) => names.some((x) => isName(x) && !/^["'”“(]/.test(x) && !others.some((y) => close(x, y)));
+    const apart = () => lacking(got, have) && lacking(givenWords(String(p.given || '')), got);
+    const first = close(have[0], got[0]); if (first && first !== 'initial') return apart() ? 'part' : first;
     let initial = false;
-    for (const x of have) for (const y of got) { const m = close(x, y); if (m && m !== 'initial') return 'other'; if (m && (x === have[0] || y === got[0])) initial = true; }
+    for (const x of have) for (const y of got) { const m = close(x, y); if (m && m !== 'initial') return apart() ? 'part' : 'other'; if (m && (x === have[0] || y === got[0])) initial = true; }
     return initial ? 'unknown' : 'none';
   }
 
-  /** The best that any spelling of a name on a record gives. It is 'unknown' as well when the tree or the record has no given name. @param {string[]} have @param {{given:string[]}[]} spelt */
-  function bestGiven(have, spelt) {
-    const known = spelt.filter((n) => isName(n.given.join(' '))); if (!known.length || !isName(have.join(' '))) return 'unknown';
-    const got = known.map((n) => givenMatch(have, n.given));
-    return /** @type {const} */ (['same', 'variant', 'other', 'unknown']).find((m) => got.includes(m)) || 'none';
+  /** The best that any spelling of a name on a record gives. It is 'unknown' as well when the tree or the record has no given name. @param {any} p @param {{given:string[]}[]} spelt */
+  function bestGiven(p, spelt) {
+    const known = spelt.filter((n) => isName(n.given.join(' '))); if (!known.length || !isName(givenTokens(p).join(' '))) return 'unknown';
+    const got = known.map((n) => givenMatch(p, n.given));
+    return /** @type {const} */ (['same', 'variant', 'other', 'part', 'unknown']).find((m) => got.includes(m)) || 'none';
   }
 
   /**
@@ -1278,14 +1292,15 @@
    * birth record) or 'marriage' (the person is the bride or groom). Starts at 0: evidence for adds,
    * evidence against subtracts, and what the tree does not know counts for nothing either way.
    *
-   * A record is `{kind:'birth', date, parish, child, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`, with
-   * names as "Surname, Given", and the child by its given names alone. `normalised` can hold Riksarkivet's normalised
-   * spelling of any of them. The better of the two spellings counts, name by name: a tree can have one name as in the book
-   * and the next in its modern form.
+   * A record is `{kind:'birth', date, parish, child, sex, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`,
+   * with names as "Surname, Given", and the child by its given names alone. `sex` is the child's, 'M' or 'K', when the
+   * register has it. `normalised` can hold Riksarkivet's normalised spelling of any of the names. The better of the two
+   * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
    *
    * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
    * So sort by level first, then by score. The same goes for a child when the tree has no place for the family: then the
-   * names of two parents are all there is, and many couples share those.
+   * names of two parents are all there is, and many couples share those. And it goes for somebody's own birth when each side
+   * has a given name that the other lacks, unless the day is the same: Karl Johan had a brother Karl August.
    *
    * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
    * @param {any} person @param {any} cand the record
@@ -1307,10 +1322,11 @@
 
     /** Evidence from the person's given names, worth `points` when they are spelt the same. @returns {Reason[]} */
     const givenReasons = (/** @type {string} */ side, /** @type {number} */ points) => {
-      const { rec, spelt } = named(side), m = bestGiven(givenTokens(person), spelt);
+      const { rec, spelt } = named(side), m = bestGiven(person, spelt);
       if (m === 'unknown') return [];
       if (m === 'none') return [{ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 }];
       if (m === 'other') return [{ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: points - 12 }];
+      if (m === 'part') return [{ code: 'name-part', text: `förnamnen stämmer bara delvis (${rec})`, points: points - 12 }];
       return [{ code: 'name-given', text: `förnamnet stämmer${m === 'variant' ? ', med annan stavning' : ''} (${rec})`, points: m === 'variant' ? points - 4 : points }];
     };
 
@@ -1336,12 +1352,12 @@
      */
     const partnerReasons = (/** @type {string} */ side) => {
       const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => {
-        const fit = surnameFit(p, surnames); return { given: bestGiven(givenTokens(p), spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs' };
+        const fit = surnameFit(p, surnames); return { given: bestGiven(p, spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs' };
       }).filter((p) => p.given !== 'unknown');
       if (!known.length) return [];
       const alike = known.filter((p) => p.given === 'same' || p.given === 'variant');
       if (alike.some((p) => p.surname !== 'differs')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
-      if (known.some((p) => p.given === 'other' && p.surname === 'fits')) return [{ code: 'partner', text: `partnerns efternamn och ett av förnamnen stämmer (${rec})`, points: 12 }];
+      if (known.some((p) => (p.given === 'other' || p.given === 'part') && p.surname === 'fits')) return [{ code: 'partner', text: `partnerns efternamn och ett av förnamnen stämmer (${rec})`, points: 12 }];
       if (alike.length) return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
     };
@@ -1361,6 +1377,7 @@
     if (role === 'birth') {
       const noun = { date: 'födelsedatum', year: 'födelseår' };
       reasons.push(...givenReasons('child', 30));
+      if (/^[MK]{2}$/.test(`${person.sex}${cand.sex}`) && person.sex !== cand.sex) reasons.push({ code: 'sex-differs', text: `arkivet har en ${cand.sex === 'M' ? 'pojke' : 'flicka'}`, points: -40 });
       const d = dateEvidence(person.birthDate, cand.date, noun);
       if (d) {
         reasons.push(d);
@@ -1371,9 +1388,9 @@
         const { rec, spelt, surnames } = named(side); if (!rec) continue;
         const tp = persons[person[key]];
         if (tp) {
-          const m = bestGiven(givenTokens(tp), spelt);
+          const m = bestGiven(tp, spelt);
           if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} förnamn stämmer (${rec})`, points: 14 });
-          else if (m === 'other') reasons.push({ code: 'parent-given', text: `ett av ${who} förnamn stämmer (${rec})`, points: 7 });
+          else if (m === 'other' || m === 'part') reasons.push({ code: 'parent-given', text: `ett av ${who} förnamn stämmer (${rec})`, points: 7 });
           else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} förnamn stämmer inte (${rec})`, points: -14 });
           const fit = surnameFit(tp, surnames);
           if (fit && fit.own) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
@@ -1416,7 +1433,8 @@
       if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: -10 });
     }
     const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), placed = places.length ? !!here : role !== 'child';
-    return { score, level: score >= ARCHIVE_SCORE.strong && placed ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
+    const says = (/** @type {string} */ code) => reasons.some((r) => r.code === code), sibling = role === 'birth' && says('name-part') && !says('date-exact');
+    return { score, level: score >= ARCHIVE_SCORE.strong && placed && !sibling ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
   }
 
   /** @typedef {{role:'birth'|'marriage'|'child', kind:'birth'|'marriage', label:string, names:{as:'father'|'mother'|'groom'|'bride', given:string, surname:string}[], places:string[], yearMin:number, yearMax:number, near:boolean}} ArchiveQuery */
