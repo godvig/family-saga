@@ -172,6 +172,8 @@ CI runs all of it on every push and pull request, in two jobs:
 
 All test data is synthetic. Offline, point `E2E_LIB_DIR` at local copies of the CDN libraries and `PW_CHROME` at an installed Chrome.
 
+Once a month another workflow, *Registers at Riksarkivet*, looks whether Riksarkivet has changed its registers of births, marriages and deaths, and opens an issue if so. It compares size and ETag of the three files, and the number of records in the search API, with the ones that [family-saga-register-files](https://github.com/godvig/family-saga-register-files) is made from. It asks for no record and no name.
+
 ## Sharing (end-to-end encrypted)
 
 **Dela** creates a link you send to relatives. The tree is encrypted in the browser with AES-256-GCM; the key sits in the link's `#fragment`, which browsers never send to a server. Supabase stores only ciphertext and checks a write secret derived from the key, so neither the host nor the site owner can read a shared tree.

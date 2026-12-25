@@ -1,0 +1,33 @@
+# Once a month: has Riksarkivet changed the registers that the app's register files are made from? If so, an issue.
+# It is here and not in family-saga-register-files, because GitHub turns off scheduled jobs in a public repository where
+# nothing has happened for 60 days.
+name: Registers at Riksarkivet
+
+on:
+  schedule:
+    - cron: '17 5 4 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/check-registers.mjs > report.md
+      - name: Open an issue, unless one is open already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Riksarkivet has changed its registers
+        run: |
+          if [ ! -s report.md ]; then exit 0; fi
+          cat report.md
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq 'length')
+          if [ "$open" -gt 0 ]; then echo 'One is open already.'; exit 0; fi
+          gh issue create --title "$TITLE" --body-file report.md
