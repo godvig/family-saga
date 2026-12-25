@@ -1135,7 +1135,8 @@
 
   /**
    * Read a name as the registers write it: "Olsson Lindmark, Olof" (surname part, then given names).
-   * Without a comma it is read as "Given Surname". A leading patronymic before the family name is split off.
+   * Without a comma it is read as "Given Surname", so a record without a surname has to keep the comma: ", Anna Maria".
+   * A leading patronymic before the family name is split off.
    * @param {string|undefined|null} s
    * @returns {{raw:string, given:string[], patronym:string, family:string}}
    */
