@@ -410,10 +410,17 @@ describe('the person as a parent', () => {
       const second = { berta: { id: 'berta', given: 'Berta', surname: 'Holm', sex: 'K' }, hans: { id: 'hans', given: 'Hans', fatherId: 'olof', motherId: 'berta' } };
       expect(partner(mother('Strand, Stina', { given: 'Anna Stina' }, second)).points).toBe(12); expect(partner(mother('Strand, Stina', { given: 'Anna Stina', surname: '' }, second))).toBeUndefined();
     });
-    it('is nobody who was dead that year, or a child, or past having children', () => {
-      // Erika was born in 1860 and died in 1940 in the tree; the record is from 1889.
-      for (const wife of [{ deathDate: '1888-12-30' }, { deathDate: 'före 1880' }, { birthDate: '1876' }, { birthDate: 'efter 1880' }, { birthDate: '1838' }])
-        for (const rec of ['Strand, Erika', 'Berg, Anna']) expect(partner(mother(rec, wife)), `${rec} ${JSON.stringify(wife)}`).toBeUndefined();
+    // Erika was born in 1860 and died in 1940 in the tree, and the record is from 1889.
+    it('is nobody who was dead that year: he can have married again', () => {
+      for (const wife of [{ deathDate: '1888-12-30' }, { deathDate: 'före 1880' }]) for (const rec of ['Strand, Erika', 'Berg, Anna']) expect(partner(mother(rec, wife)), `${rec} ${JSON.stringify(wife)}`).toBeUndefined();
+    });
+    it('is nobody who was a child, or past having children, but another name still speaks against', () => {
+      for (const wife of [{ birthDate: '1876' }, { birthDate: 'efter 1880' }, { birthDate: '1838' }]) {
+        for (const rec of ['Strand, Erika', 'Berg, Erika', 'Erika']) expect(partner(mother(rec, wife)), `${rec} ${JSON.stringify(wife)}`).toBeUndefined();
+        expect(partner(mother('Berg, Anna', wife)).code, JSON.stringify(wife)).toBe('partner-differs');
+      }
+    });
+    it('is somebody who was there that year, as far as the tree knows', () => {
       for (const wife of [{ deathDate: '1889-01-01' }, { deathDate: 'efter 1880' }, { birthDate: '1875' }, { birthDate: 'före 1870' }, { birthDate: 'mellan 1870 och 1880' }, { birthDate: '1839' }, { birthDate: '', deathDate: '' }]) expect(partner(mother('Strand, Erika', wife)).code, JSON.stringify(wife)).toBe('partner');
     });
     it('can be a father who died before the child was born', () => {
@@ -734,7 +741,7 @@ describe('what the evidence is worth', () => {
   });
   it('for somebody\'s child', () => {
     expect(worth(of('olof', birth('Hilda', '1889', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), 'child'))).toEqual({ 'name-given': 26, surname: 14, partner: 24, age: 8, parish: 12 });
-    expect(worth(of('olof', birth('Hilda', '1935', 'Berg, Nils', 'Holm, Anna', 'Vinnarp'), 'child'))).toEqual({ 'name-differs': -40, 'surname-differs': -12, age: -40, 'after-death': -50, 'parish-differs': -10 });
+    expect(worth(of('olof', birth('Hilda', '1935', 'Berg, Nils', 'Holm, Anna', 'Vinnarp'), 'child'))).toEqual({ 'name-differs': -40, 'surname-differs': -12, 'partner-differs': -15, age: -40, 'after-death': -50, 'parish-differs': -10 });
     expect(worth(of('olof', birth('Hilda', '1889', 'Ekelöv, Per Olof', 'Holm, Anna'), 'child'))).toEqual({ 'name-given': 14, surname: 14, 'partner-differs': -15, age: 8 });
   });
   it('for somebody\'s wedding', () => {

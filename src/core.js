@@ -1369,21 +1369,21 @@
     };
 
     const born = yearsIn(birthOf(person)), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
-    /** Was somebody alive and grown up in the year of the record, and not too old to be a parent when it says so? A father can have died before the child was born. @param {any} p @param {string} side */
-    const inTheirTime = (p, side) => {
-      const b = yearsIn(birthOf(p)), d = yearsIn(p.deathDate);
-      return !cy || ((!b || (cy - b[0] >= 14 && !(cy - b[1] > OLDEST[side] + 4))) && (!d || cy <= d[1] + (side === 'father' ? 1 : 0)));
-    };
+    /** Was somebody alive in the year of the record? A father can have died before the child was born. @param {any} p @param {string} side */
+    const alive = (p, side) => { const d = yearsIn(p.deathDate); return !cy || !d || cy <= d[1] + (side === 'father' ? 1 : 0); };
+    /** Was somebody grown up that year, and not too old to have a child when the record is of one? @param {any} p @param {string} side */
+    const ofAge = (p, side) => { const b = yearsIn(birthOf(p)); return !cy || !b || (cy - b[0] >= 14 && !(cy - b[1] > OLDEST[side] + 4)); };
 
     /**
      * Evidence from the other person on the record: a parent of the child, or the other spouse. The same given name with
      * another surname says nothing: one namesake in twenty has such a wife, and the right one is written so about as often.
+     * Nor does a partner who was dead by then. One of the wrong age is somebody else, but another name still speaks against.
      * @returns {Reason[]}
      */
     const partnerReasons = (/** @type {string} */ side) => {
-      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).filter((p) => inTheirTime(p, side)).map((p) => {
-        const fit = surnameFit(p, surnames); return { given: bestGiven(p, spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs' };
-      }).filter((p) => p.given !== 'unknown');
+      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).filter((p) => alive(p, side)).map((p) => {
+        const fit = surnameFit(p, surnames); return { given: bestGiven(p, spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs', ofAge: ofAge(p, side) };
+      }).filter((p) => p.given !== 'unknown' && (p.ofAge || p.given === 'none'));
       if (!known.length) return [];
       const alike = known.filter((p) => p.given === 'same' || p.given === 'variant');
       if (alike.some((p) => p.surname !== 'differs')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
