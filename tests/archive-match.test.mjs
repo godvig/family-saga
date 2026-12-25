@@ -17,6 +17,8 @@ const people = [
   { id: 'maja', given: 'Maja', surname: 'Ekelöv', sex: 'K', birthDate: '1990-01-01', fatherId: 'karl' },
 ];
 const persons = Object.fromEntries(people.map((p) => [p.id, p]));
+/** The same tree without the date of the wedding. */
+const unwed = { ...persons, olof: { ...persons.olof, events: [] }, erika: { ...persons.erika, events: [] } };
 const ctx = (role, extra = {}) => ({ persons, places, role, nowYear: 2026, ...extra });
 const score = (id, cand, role) => candidateScore(persons[id], cand, ctx(role));
 const codes = (r) => r.reasons.map((x) => x.code);
@@ -217,7 +219,7 @@ describe('a date in the tree that leaves the year open', () => {
     expect(age('1820', '1856')).toEqual([8, 'rimlig ålder vid barnets födelse (36 år)']);
   });
   it('does the same for a spouse', () => {
-    const age = (birthDate, date) => { const r = candidateScore({ ...persons.olof, events: [], birthDate }, wedding('Ekelöv, Olof', 'Strand, Erika', date), { persons, role: 'marriage' }).reasons.find((x) => x.code === 'age'); return r && r.points; };
+    const age = (birthDate, date) => { const r = candidateScore({ ...unwed.olof, birthDate }, wedding('Ekelöv, Olof', 'Strand, Erika', date), { persons: unwed, role: 'marriage' }).reasons.find((x) => x.code === 'age'); return r && r.points; };
     expect(age('före 1850', '1856')).toBeUndefined(); expect(age('efter 1850', '1856')).toBe(-45); expect(age('mellan 1820 och 1830', '1856')).toBe(4);
   });
   it('says so when the person was not born yet', () => {
@@ -441,8 +443,7 @@ describe('the person as bride or groom', () => {
     const r = score('olof', namesake, 'marriage'); expect(r.score).toBe(0); expect(codes(r)).toEqual(expect.arrayContaining(['partner-differs', 'date-far']));
   });
   it('falls back on age when the tree has no wedding date', () => {
-    const noWedding = { ...persons.olof, events: [] };
-    const r = candidateScore(noWedding, real, ctx('marriage'));
+    const r = candidateScore(unwed.olof, real, ctx('marriage', { persons: unwed }));
     expect(codes(r)).toContain('age'); expect(r.level).toBe('strong');
   });
   it('rejects a wedding after the death', () => {
@@ -451,6 +452,21 @@ describe('the person as bride or groom', () => {
   });
   it('scores a record of the wrong kind for the role as nothing', () => {
     expect(score('olof', real, 'birth').score).toBe(0); expect(score('olof', birth('Elin', '1887'), 'marriage').score).toBe(0);
+  });
+});
+
+describe('a wedding that the tree has on one of the spouses', () => {
+  // The app saves it on the person whose card it was entered on, and shows it on both.
+  const tree = { ...persons, olof: { ...persons.olof, events: [] } }, search = { persons: tree, places, role: 'marriage', nowYear: 2026 };
+  it('gives the other one the date as well', () => {
+    const says = (date, more = {}) => codes(candidateScore(tree.olof, wedding('Ekelöv, Olof', 'Strand, Erika', date, 'Tallmora'), { ...search, ...more }));
+    expect(says('1884-02-28')).toContain('date-exact'); expect(says('1900-01-01')).toContain('date-far');
+    const others = { ...tree, erika: { ...persons.erika, events: [{ type: 'Vigsel', date: '1910-01-01', withId: 'nils' }, { type: 'Vigsel', date: '1911-01-01' }] } }; // her weddings with somebody else, or nobody knows whom
+    expect(says('1884-02-28', { persons: others })).toContain('age');
+  });
+  it('is looked for in its year from either card', () => {
+    const marriages = (id) => archiveQueriesFor(tree[id], search).queries.filter((x) => x.role === 'marriage').map((x) => [x.label, x.yearMin, x.yearMax]);
+    expect(marriages('olof')).toEqual([['Vigsel 1884', 1883, 1885]]); expect(marriages('erika')).toEqual(marriages('olof'));
   });
 });
 
@@ -579,13 +595,13 @@ describe('a record from another parish than the tree has', () => {
     expect(elin('Sälgsjö', right('')).level).toBe('strong');
   });
   it('does not take a province, a county or a country for a parish', () => {
-    for (const home of ['Ångermanland', 'Skåne', 'Västernorrlands län', 'Sverige', 'Sweden', 'Medelpad, Västernorrlands län, Sverige']) {
+    for (const home of ['Ångermanland', 'Skåne', 'Västernorrlands län', 'Sverige', 'Sweden', 'Medelpad, Västernorrlands län, Sverige', 'Västernorrland', 'Malmöhus', 'Skaraborg (R)', 'Y', '(AC)', 'Okänd', 'okänd ort', '?']) {
       const r = elin(home, right('Vinnarp'));
       expect(r.level, home).toBe('strong'); expect(codes(r).filter((c) => c.startsWith('parish')), home).toEqual([]);
     }
   });
   it('knows the parish by any of the ways it is written in the tree', () => {
-    for (const home of ['Sälgsjö', 'Sälgsjö sn', 'Sälgsjö socken', 'Sälgsjös socken', 'Sälgsjö församling', 'Sälgsjö kyrkoarkiv', 'Sälgsjö (Y)', 'Byn, Sälgsjö sn, Ångermanland'])
+    for (const home of ['Sälgsjö', 'Sälgsjö sn', 'Sälgsjö socken', 'Sälgsjös socken', 'Sälgsjö församling', 'Sälgsjö kyrkoarkiv', 'Sälgsjö (Y)', 'Byn, Sälgsjö sn, Ångermanland', 'Byn (Sälgsjö)', 'Byn i Sälgsjö socken', 'Sälgsjö i Ångermanland', 'Byn; Sälgsjö'])
       expect(codes(elin(home, right('Sälgsjö'))), home).toContain('parish');
     expect(codes(elin('Sälgsjö', right('Sälgsjö stadsförsamling')))).toContain('parish');
   });
@@ -601,7 +617,7 @@ describe('a record from another parish than the tree has', () => {
       expect(codes(elin(home, right(parish))), `${home} / ${parish}`).toContain('parish');
   });
   it('does not take one parish for another that begins in the same way', () => {
-    for (const [home, parish] of [['Tallmo', 'Tallmora'], ['Tallmora', 'Tallmo'], ['Sälgsjöås', 'Sälgsjö'], ['Östra Broby', 'Västra Broby'], ['Broby', 'Östra Broby'], ['Nora', 'Norra Mellby'], ['Malmö S:t Petri', 'Malmö Caroli'], ['Lands socken', 'Sälgsjö']]) expect(codes(elin(home, right(parish))), `${home} / ${parish}`).toContain('parish-differs');
+    for (const [home, parish] of [['Tallmo', 'Tallmora'], ['Tallmora', 'Tallmo'], ['Sälgsjöås', 'Sälgsjö'], ['Östra Broby', 'Västra Broby'], ['Broby', 'Östra Broby'], ['Nora', 'Norra Mellby'], ['Malmö S:t Petri', 'Malmö Caroli'], ['Lands socken', 'Sälgsjö'], ['Byn (Tallmora)', 'Sälgsjö'], ['Byn i Tallmora socken', 'Sälgsjö']]) expect(codes(elin(home, right(parish))), `${home} / ${parish}`).toContain('parish-differs');
   });
   it('is held against everywhere the family is known from, when the person is a parent or a spouse', () => {
     const child = (parish) => score('olof', birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', parish), 'child');
@@ -619,7 +635,7 @@ describe('a record from another parish than the tree has', () => {
     for (const mother of ['Berg, Anna', 'Berg, Erika', '']) expect(child(mother, 'Vinnarp'), mother).toBe('weak');
     expect(child('Strand, Erika', 'Vinnarp')).toBe('maybe'); // the same couple can have moved
     for (const mother of ['Berg, Anna', 'Berg, Erika', '']) expect(child(mother, 'Sälgsjö'), mother).toBe('maybe'); // at home it can be a wife the tree lacks
-    const undated = { ...persons.olof, events: [] }, banns = (bride, parish) => candidateScore(undated, wedding('Nilsson Ekelöv, Olof', bride, '1884-02-28', parish), ctx('marriage')).level;
+    const banns = (bride, parish) => candidateScore(unwed.olof, wedding('Nilsson Ekelöv, Olof', bride, '1884-02-28', parish), ctx('marriage', { persons: unwed })).level;
     expect(banns('Berg, Anna', 'Vinnarp')).toBe('weak'); expect(banns('Strand, Erika', 'Vinnarp')).toBe('maybe'); expect(banns('Strand, Erika', 'Sälgsjö')).toBe('strong');
   });
   it('leaves the other parent to decide for a child when the tree has no place for the family', () => {
@@ -714,7 +730,7 @@ describe('what to look for', () => {
     expect(own('mellan 1790 och 1800', '1840')).toEqual([1806, 1824]);
   });
   it('looks for a wedding in all the years that its date leaves', () => {
-    const at = (date) => { const r = about(archiveQueriesFor({ ...persons.olof, events: [{ type: 'Vigsel', date }] }, { persons, nowYear: 2026 }), 'marriage'); return [r.label, r.yearMin, r.yearMax]; };
+    const at = (date) => { const r = about(archiveQueriesFor({ ...unwed.olof, events: [{ type: 'Vigsel', date }] }, { persons: unwed, nowYear: 2026 }), 'marriage'); return [r.label, r.yearMin, r.yearMax]; };
     expect(at('mellan 1884 och 1888')).toEqual(['Vigsel mellan 1884 och 1888', 1883, 1889]);
     expect(at('före 1888')).toEqual(['Vigsel före 1888', 1871, 1889]); // sixteen years after his birth at the earliest
     expect(at('ca 1884')).toEqual(['Vigsel ca 1884', 1881, 1887]); expect(at('1884-02-28')).toEqual(['Vigsel 1884', 1883, 1885]);
@@ -733,8 +749,7 @@ describe('what to look for', () => {
     expect(about(q('erika'), 'child')).toMatchObject({ yearMin: 1876, yearMax: 1906 });
   });
   it('searches an undated marriage over the years it can have happened, narrowed by the first child', () => {
-    const undated = { ...persons, olof: { ...persons.olof, events: [] } };
-    const m = about(archiveQueriesFor(undated.olof, { persons: undated, nowYear: 2026 }), 'marriage');
+    const m = about(archiveQueriesFor(unwed.olof, { persons: unwed, nowYear: 2026 }), 'marriage');
     expect(m).toMatchObject({ yearMin: 1875, yearMax: 1888 }); expect(m.label).toContain('årtal okänt');
   });
   it('uses the birth surname for a married woman', () => {

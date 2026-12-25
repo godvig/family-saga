@@ -1213,9 +1213,10 @@
     return sx.length && sy.length ? sx.some((x) => sy.some((y) => near(bare(x), bare(y)))) : near(foldName(lastWord(a)), foldName(lastWord(b)));
   }
 
-  /** What a place in the tree can be that is no parish, besides a county: the provinces, and the country. */
+  /** What a place in the tree can be that is no parish: the provinces, the country, and the counties that are not named after a town. */
   const LARGER_PLACES = new Set(['Blekinge', 'Bohuslän', 'Dalarna', 'Dalsland', 'Gotland', 'Gästrikland', 'Halland', 'Hälsingland', 'Härjedalen', 'Jämtland', 'Lappland', 'Medelpad', 'Norrbotten',
-    'Närke', 'Skåne', 'Småland', 'Södermanland', 'Uppland', 'Värmland', 'Västerbotten', 'Västergötland', 'Västmanland', 'Ångermanland', 'Öland', 'Östergötland', 'Sverige', 'Sweden'].map(foldName));
+    'Närke', 'Skåne', 'Småland', 'Södermanland', 'Uppland', 'Värmland', 'Västerbotten', 'Västergötland', 'Västmanland', 'Ångermanland', 'Öland', 'Östergötland', 'Sverige', 'Sweden',
+    'Gävleborg', 'Kronoberg', 'Malmöhus', 'Skaraborg', 'Västernorrland', 'Västra Götaland', 'Älvsborg'].map(foldName));
   /** Words that say what kind of parish it is and not which, as foldName leaves them: in the registers Helsingborgs stadsförsamling is Helsingborg Stad. */
   const PARISH_KIND = /^((stad|land|domkyrko|lap|garnison|slot|hospital|amiralitet)s?)?(forsamling|[ls]?fs|soken|sn|kyrkoarkiv)?$/;
   /** The first word of a name that goes together with the next, in the ways it is written: N. Mellby and N:a Mellby are Norra Mellby. */
@@ -1225,8 +1226,8 @@
     const all = foldName(s).split(/[\s-]+/).filter(Boolean), telling = all.filter((w) => !PARISH_KIND.test(w));
     return PARISH_FIRST.reduce((name, [re, first]) => name.replace(re, first), (telling.length ? telling : all).join(' ')).split(' ');
   }
-  /** The parts of a place in the tree that can be a parish: "Byn, Gudmundrå sn, Ångermanland" → Byn, Gudmundrå sn. @param {any} place @returns {string[]} */
-  const parishesIn = (place) => String(place || '').split(',').filter((x) => { const f = foldName(x); return f && !LARGER_PLACES.has(f) && !/\blan$/.test(f); });
+  /** The parts of a place in the tree that can be a parish: "Byn, Gudmundrå sn, Ångermanland" → Byn, Gudmundrå sn. "Byn i Gudmundrå" and "Gudmundrå (Y)" have two parts as well. @param {any} place @returns {string[]} */
+  const parishesIn = (place) => String(place || '').split(/[,;()]|\si\s/).filter((x) => { const f = foldName(x); return f && !LARGER_PLACES.has(f) && !/\blan$|^okan[dt]\b/.test(f) && !(x.trim().toUpperCase() in COUNTY); });
 
   /** Can a place in the tree ("Gudmundrå sn", "Gudmundrås socken", "Byn, Gudmundrå") be this parish of the registers? One name can go on where the other ends, but Torp is not Torpa. @param {string} place @param {string} parish */
   function parishMatch(place, parish) {
@@ -1244,6 +1245,8 @@
   const kidsIn = (ctx) => ctx.kids || (ctx.kids = kidsIndex(ctx.persons));
   /** The partners the tree knows of: the spouses, and the other parent of each child. @param {any} person @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any[]} */
   const partnersIn = (person, ctx) => [...new Set([...(person.spouseIds || []), ...(kidsIn(ctx).get(person.id) || []).map((c) => (c.fatherId === person.id ? c.motherId : c.fatherId))])].map((id) => ctx.persons[id]).filter(Boolean);
+  /** The weddings of somebody that have a year. One can be saved with the partner: the app has it where it was entered, and shows it on both. @param {any} person @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any[]} */
+  const weddingsOf = (person, ctx) => [...(person.events || []), ...partnersIn(person, ctx).flatMap((p) => (p.events || []).filter((/** @type {any} */ e) => e.withId === person.id))].filter((e) => e.type === 'Vigsel' && yearOf(e.date));
 
   /**
    * Where the tree has it that something took place: the birthplace for somebody's own birth; for a marriage or a child,
@@ -1444,8 +1447,7 @@
         reasons.push(...ageReasons('vid barnets födelse', 15, oldest, oldest + 4, 8));
         if (died && cy && cy > died[1] + (parentSide === 'mother' ? 0 : 1)) reasons.push({ code: 'after-death', text: `barnet föddes ${cy}, efter personens död (${yearText(person.deathDate)})`, points: -50 });
       } else {
-        const wed = (person.events || []).filter((/** @type {any} */ e) => e.type === 'Vigsel' && e.date);
-        const ds = wed.map((/** @type {any} */ e) => dateEvidence(e.date, cand.date, { date: 'vigseldatum', year: 'vigselår' })).filter(Boolean).sort((a, b) => /** @type {any} */ (b).points - /** @type {any} */ (a).points);
+        const ds = weddingsOf(person, ctx).map((e) => dateEvidence(e.date, cand.date, { date: 'vigseldatum', year: 'vigselår' })).filter(Boolean).sort((a, b) => /** @type {any} */ (b).points - /** @type {any} */ (a).points);
         reasons.push(...(ds.length ? [/** @type {Reason} */ (ds[0])] : ageReasons('vid vigseln', 16, 70, Infinity, 4)));
         if (died && cy && cy > died[1]) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död (${yearText(person.deathDate)})`, points: -50 });
       }
@@ -1543,7 +1545,7 @@
     // Marriages, by the person's own name (the birth surname for someone with a former name).
     {
       const label = 'Vigsel', names = self('groom', 'bride');
-      const dated = (person.events || []).filter((/** @type {any} */ e) => e.type === 'Vigsel' && yearOf(e.date));
+      const dated = weddingsOf(person, ctx);
       if (!usable(person)) skip('marriage', label, 'namn saknas');
       else if (dated.length) {
         // One question for each year with a wedding.
