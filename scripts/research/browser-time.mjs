@@ -66,7 +66,7 @@ async function search({ q, col: c, sides, run }) {
     const texts = await Promise.all(packed.map((b) => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text()));
     spent.fetch += u - t; spent.unpack += performance.now() - u; bytes += packed.reduce((a, b) => a + b.byteLength, 0); return texts;
   };
-  const me = q.persons[q.who], ctx = { persons: q.persons, role: q.role, placeName: () => 'Example' }, seen = new Set(), hits = [], wanted = {}; let files = q.files;
+  const me = q.persons[q.who], ctx = { persons: q.persons, role: q.role, placeName: () => 'Example', places: { home: { name: 'Example' } } }, seen = new Set(), hits = [], wanted = {}; let files = q.files;
   for (const [side, p] of [['father', q.persons.f], ['mother', q.persons.m]]) wanted[side] = new Set([`${nk.given(p.given)}|${nk.surname(p.surname)}`]);
   if (q.near) { // the lists of names say which names one letter away there are, and so which files to fetch
     const found = new Set(), lists = await get(['top/names-births-father', 'top/names-births-mother']);

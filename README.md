@@ -108,7 +108,8 @@ flytt.html          receiving end of that move
 index.html          markup shell, loads D3 + topojson from vendor/, start-up guard
 404.html            what GitHub Pages shows for an unknown address; stands alone, without the app
 slakttrad/          three pages in Swedish that show the example as finished trees (see The pages under /slakttrad/)
-src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history
+src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history,
+                    and matching records in Riksarkivet's registers to people (nothing in the app calls that yet)
 src/app/            the UI as ES modules, one per area:
   main.js           everything that runs on load: header wiring, routing, start-up
   state.js          the archive in memory, the filtered view of it, UI state
@@ -167,7 +168,7 @@ npm run check     # eslint + tsc (JSDoc types on core.js) + vitest + Playwright
 
 CI runs all of it on every push and pull request, in two jobs:
 
-- **Unit tests (Vitest)** for the pure logic in `src/core.js`: Swedish kinship terms (including half and removed relationships), date parsing, GEDCOM import (character sets, dates, families, sources) and export dates, Swedish source citations, the undo history, three-way merge and encryption, CSV/Excel paste parsing, duplicate scoring and branch hiding.
+- **Unit tests (Vitest)** for the pure logic in `src/core.js`: Swedish kinship terms (including half and removed relationships), date parsing, GEDCOM import (character sets, dates, families, sources) and export dates, Swedish source citations, the undo history, three-way merge and encryption, CSV/Excel paste parsing, duplicate scoring, branch hiding, and the matching of records in Riksarkivet's registers.
 - **Browser tests (Playwright)** that drive the real app in Chromium, on a desktop and a phone viewport: the animated tree, the kinship path, undo/redo, GEDCOM and CSV import, backup and restore, pasted church-record citations, dropping a photo on a card, recording and playing a voice memory (with a fake microphone), and two relatives commenting on a shared tree at the same time against an in-memory stand-in for the Supabase functions, which also checks that nothing readable reaches the server.
 
 All test data is synthetic. Offline, point `E2E_LIB_DIR` at local copies of the CDN libraries and `PW_CHROME` at an installed Chrome.

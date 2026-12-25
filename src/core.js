@@ -1068,7 +1068,525 @@
     };
   }
 
-  const api = { onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  /* ------------------------------------------------------------ Archive search: matching */
+
+  /** From this score a hit is shown as a likely match; below `weak` it is folded away. */
+  const ARCHIVE_SCORE = { strong: 70, weak: 40 };
+
+  /** Spellings that fold to one given name once the general rules in foldName have run. */
+  const NAME_SPELLINGS = /** @type {Record<string,string>} */ ({ pehr: 'per', par: 'per', pahr: 'per', olov: 'olof', olaf: 'olof', oluf: 'olof', olav: 'olof', ola: 'olof', gustaf: 'gustav', niels: 'nils' });
+
+  /** Names already folded. A search meets the same names thousands of times. @type {Map<any, string>} */
+  const folded = new Map();
+
+  /**
+   * Fold a name for comparison: lower case, no diacritics, old and new spellings merged
+   * (Pehr/Per/Pär, Ola/Oluf/Olof, Carl/Karl, Christina/Kristina, Elisabeth/Elisabet, Britta/Brita).
+   * @param {string|undefined|null} s
+   */
+  function foldName(s) {
+    const known = folded.get(s); if (known !== undefined) return known;
+    const t = String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z\s-]/g, '')
+      .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/th/g, 't').replace(/ck/g, 'k').replace(/ch/g, 'k')
+      .replace(/c(?=[aou]|$)/g, 'k').replace(/q/g, 'k').replace(/z/g, 's').replace(/(.)\1+/g, '$1').trim();
+    const f = NAME_SPELLINGS[t] || t;
+    if (folded.size > 20000) folded.clear();
+    folded.set(s, f); return f;
+  }
+
+  /** The ends that a patronymic can have: Olofsson, Olofssön, Olofss; Olofsdotter, Olofsdtr, Olofsd. */
+  const SON_END = /(ss?[oö]n|ss?en|ss)$/, DAUGHTER_END = /(d[oå]tt?er|dtr|dr|sdott?|sdått?|sdt|sd)$/;
+  /** The last word of a surname, without the marks that a shortened one has: Olofsd:r, Olofss. @param {string|undefined|null} s */
+  const lastWord = (s) => String(s || '').toLowerCase().replace(/[.:,()?"'*]/g, '').trim().split(/\s+/).pop() || '';
+  /** Does this look like a patronymic (Olofsson, Persdotter, or the register's abbreviation Olofss)? @param {string} s */
+  const isPatronymic = (s) => { const w = lastWord(s); return SON_END.test(w) || DAUGHTER_END.test(w); };
+  /** What a short form of a patronymic stands for as well: Olsson is Olofsson, Ersson is Eriksson, and Jansson is Jonsson or Johansson. */
+  const SHORT_FOR = /** @type {Record<string,string[]>} */ ({ ol: ['olof'], ohl: ['olof'], er: ['erik'], jan: ['jon', 'johan'], john: ['jon', 'johan'] });
+
+  /**
+   * The father's given name a patronymic stands for, in the spellings it may have: Olofsson → olof,
+   * Andersson → ander/anders, Ersson → er/ers/erik.
+   * @param {string} patronym @returns {string[]}
+   */
+  function patronymStems(patronym) {
+    const w = lastWord(patronym), m = w.match(DAUGHTER_END) || w.match(SON_END); if (!m) return [];
+    const stem = w.slice(0, w.length - m[0].length);
+    const stems = [...new Set([stem, stem.replace(/s$/, ''), stem + (/^s[sd]/.test(m[0]) ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
+    return stems.flatMap((x) => [x, ...(SHORT_FOR[x] || [])]);
+  }
+
+  /**
+   * Given names in a short form and in a long one, as foldName leaves them. In the births that follow each other in a family,
+   * the same mother or father has now the one and now the other, far more often than two people would by chance.
+   */
+  const LONG_GIVEN = /** @type {Record<string,string>} */ ({ stina: 'kristina', kerstin: 'kristina', karin: 'katarina', kajsa: 'katarina', greta: 'margareta', lisa: 'elisabet', lisbet: 'elisabet', anika: 'ana', elna: 'elin', lena: 'helena',
+    malin: 'magdalena', malena: 'magdalena', agnes: 'agneta', ula: 'ulrika', lota: 'karlota', inger: 'ingrid', brita: 'birgita', pernila: 'petronela', peter: 'per', johanes: 'johan', john: 'johan', andreas: 'anders', matias: 'mats' });
+  /** @param {string} f a name from foldName */
+  const longGiven = (f) => LONG_GIVEN[f] || f;
+
+  /** Is this patronymic (Olofsson, Olsson, Olofss) formed from this father's given name? @param {string} patronym @param {string|undefined} fatherGiven */
+  function patronymMatches(patronym, fatherGiven) {
+    const fg = foldName(String(fatherGiven || '').split(/[\s-]+/)[0]);
+    return !!fg && patronymStems(patronym).some((st) => st === fg || fg.startsWith(st) || (fg.length >= 3 && st.startsWith(fg)) || longGiven(st) === longGiven(fg));
+  }
+
+  /** The given names in a name, one by one. A shortened one can stand right before the next: J.P. is J. and P. @param {string} s */
+  const givenWords = (s) => s.replace(/\*/g, '').replace(/\./g, '. ').split(/[\s,-]+/).filter(Boolean);
+
+  /**
+   * Read a name as the registers write it: "Olsson Lindmark, Olof" (surname part, then given names).
+   * Without a comma it is read as "Given Surname", so a record without a surname has to keep the comma: ", Anna Maria".
+   * A leading patronymic before the family name is split off.
+   * @param {string|undefined|null} s
+   * @returns {{raw:string, given:string[], patronym:string, family:string}}
+   */
+  function parseRegisterName(s) {
+    const raw = String(s || '').replace(/\s+/g, ' ').trim();
+    let last = '', first = '';
+    const i = raw.indexOf(',');
+    if (i >= 0) { last = raw.slice(0, i).trim(); first = raw.slice(i + 1).trim(); }
+    else { const t = raw.split(' '); if (t.length > 1) { last = t.pop() || ''; first = t.join(' '); } else first = raw; }
+    const lt = last.split(' ').filter(Boolean);
+    const patronym = lt.length >= 2 && isPatronymic(lt[0]) ? lt[0] : '';
+    return { raw, given: givenWords(first), patronym, family: patronym ? lt.slice(1).join(' ') : last };
+  }
+  /** Read the name of a child in a birth record, where the registers have given names only: the last of them is no surname. @param {string} s */
+  const parseChildName = (s) => ({ raw: s, given: givenWords(s), patronym: '', family: '' });
+
+  /** Given names to compare: the given names, then the call name and any former ones. @param {any} p @returns {string[]} */
+  const givenTokens = (p) => {
+    const g = givenWords(String(p.given || ''));
+    for (const c of [p.callName, ...(p.formerNames || []).map((/** @type {any} */ n) => n.given)]) for (const x of givenWords(String(c || ''))) if (!g.some((y) => foldName(y) === foldName(x))) g.push(x);
+    return g;
+  };
+  /** Does anybody know this name? Nothing, a question mark, "N.N." and "Okänd" are no names. @param {string|undefined|null} name */
+  const isName = (name) => !/^\P{L}*(n\P{L}*n|okän[dt])?\P{L}*$/iu.test(name || '');
+  /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
+  const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(isName))]; };
+  /**
+   * Is a husband's surname all that the tree has for this woman? The registers have her by the one she was born with, and so
+   * nobody knows hers. It is her own as well when her father has it, or when it is made from his given name.
+   * @param {any} p @param {any[]} partners @param {any} father
+   */
+  function hasHusbandsName(p, partners, father) {
+    const last = (/** @type {string} */ n) => foldName(lastWord(n)), own = surnamesOf(p), theirs = partners.flatMap(surnamesOf).map(last);
+    const fromFather = (/** @type {string} */ n) => !!father && (patronymMatches(n, father.given) || surnamesOf(father).map(last).includes(last(n)));
+    return p.sex === 'K' && own.length > 0 && own.every((n) => theirs.includes(last(n)) && !fromFather(n));
+  }
+
+  /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
+  const surnamesIn = (n) => [n.family, n.patronym].filter(isName);
+
+  /**
+   * How the given names of somebody in the tree compare with those on a record: the first ones are the same, or another
+   * spelling or form of it; some other one is the same; one is, while each side has a name that the other lacks ('part');
+   * or none is. "Joh." is Johan. An initial that fits says too little to count: 'unknown'.
+   * @param {any} p @param {string[]} got @returns {'same'|'variant'|'other'|'part'|'unknown'|'none'}
+   */
+  function givenMatch(p, got) {
+    const have = givenTokens(p), near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || (a.length >= 5 && lev(a, b) <= 1);
+    const close = (/** @type {string} */ x, /** @type {string} */ y) => {
+      const fx = foldName(x), fy = foldName(y), lx = longGiven(fx), ly = longGiven(fy); if (!fx || !fy) return '';
+      if (fx === fy) return x.toLowerCase() === y.toLowerCase() ? 'same' : 'variant';
+      if (near(fx, fy) || ((lx !== fx || ly !== fy) && near(lx, ly))) return 'variant';
+      const [short, long, written] = fx.length < fy.length ? [fx, fy, x] : [fy, fx, y];
+      return !long.startsWith(short) ? '' : short.length === 1 ? 'initial' : written.endsWith('.') ? 'variant' : '';
+    };
+    /** Is one of these names nowhere among the others? What somebody was called, "Kalle" or (Kalle), is not asked for. */
+    const lacking = (/** @type {string[]} */ names, /** @type {string[]} */ others) => names.some((x) => isName(x) && !/^["'”“(]/.test(x) && !others.some((y) => close(x, y)));
+    const apart = () => lacking(got, have) && lacking(givenWords(String(p.given || '')), got);
+    const first = close(have[0], got[0]); if (first && first !== 'initial') return apart() ? 'part' : first;
+    let initial = false;
+    for (const x of have) for (const y of got) { const m = close(x, y); if (m && m !== 'initial') return apart() ? 'part' : 'other'; if (m && (x === have[0] || y === got[0])) initial = true; }
+    return initial ? 'unknown' : 'none';
+  }
+
+  /** The best that any spelling of a name on a record gives. It is 'unknown' as well when the tree or the record has no given name. @param {any} p @param {{given:string[]}[]} spelt */
+  function bestGiven(p, spelt) {
+    const known = spelt.filter((n) => isName(n.given.join(' '))); if (!known.length || !isName(givenTokens(p).join(' '))) return 'unknown';
+    const got = known.map((n) => givenMatch(p, n.given));
+    return /** @type {const} */ (['same', 'variant', 'other', 'part', 'unknown']).find((m) => got.includes(m)) || 'none';
+  }
+
+  /**
+   * Is this the same surname? One letter may be wrong in a name of five or more. For two patronymics that goes for the
+   * fathers' names, so that Hansson is not Månsson.
+   * @param {string} a @param {string} b
+   */
+  function sameSurname(a, b) {
+    const near = (/** @type {string} */ x, /** @type {string} */ y) => !!x && !!y && (x === y || (Math.max(x.length, y.length) >= 5 && lev(x, y) <= 1));
+    const sx = patronymStems(a), sy = patronymStems(b), bare = (/** @type {string} */ x) => x.replace(/s$/, '');
+    return sx.length && sy.length ? sx.some((x) => sy.some((y) => near(bare(x), bare(y)))) : near(foldName(lastWord(a)), foldName(lastWord(b)));
+  }
+
+  /** What a place in the tree can be that is no parish: the provinces, the country, and the counties that are not named after a town. */
+  const LARGER_PLACES = new Set(['Blekinge', 'Bohuslän', 'Dalarna', 'Dalsland', 'Gotland', 'Gästrikland', 'Halland', 'Hälsingland', 'Härjedalen', 'Jämtland', 'Lappland', 'Medelpad', 'Norrbotten',
+    'Närke', 'Skåne', 'Småland', 'Södermanland', 'Uppland', 'Värmland', 'Västerbotten', 'Västergötland', 'Västmanland', 'Ångermanland', 'Öland', 'Östergötland', 'Sverige', 'Sweden',
+    'Gävleborg', 'Kronoberg', 'Malmöhus', 'Skaraborg', 'Västernorrland', 'Västra Götaland', 'Älvsborg'].map(foldName));
+  /** Words that say what kind of parish it is and not which, as foldName leaves them: in the registers Helsingborgs stadsförsamling is Helsingborg Stad. */
+  const PARISH_KIND = /^((stad|land|domkyrko|lap|garnison|slot|hospital|amiralitet)s?)?(forsamling|[ls]?fs|soken|sn|kyrkoarkiv)?$/;
+  /** The first word of a name that goes together with the next, in the ways it is written: N. Mellby and N:a Mellby are Norra Mellby. */
+  const PARISH_FIRST = /** @type {[RegExp, string][]} */ ([[/^(n|na|nora) /, 'nora'], [/^(s|sa|sodra) /, 'sodra'], [/^(o|oa|ostra) /, 'ostra'], [/^(v|va|vastra) /, 'vastra'], [/(^| )(st|sta|sankta?) /, '$1st']]);
+  /** The words that tell a parish from the others: Helsingborgs stadsförsamling → helsingborgs, Malmö S:t Petri → malmo, stpetri. @param {string} s */
+  function parishWords(s) {
+    const all = foldName(s).split(/[\s-]+/).filter(Boolean), telling = all.filter((w) => !PARISH_KIND.test(w));
+    return PARISH_FIRST.reduce((name, [re, first]) => name.replace(re, first), (telling.length ? telling : all).join(' ')).split(' ');
+  }
+  /** The parts of a place in the tree that can be a parish: "Byn, Gudmundrå sn, Ångermanland" → Byn, Gudmundrå sn. "Byn i Gudmundrå" and "Gudmundrå (Y)" have two parts as well. @param {any} place @returns {string[]} */
+  const parishesIn = (place) => String(place || '').split(/[,;()]|\si\s/).filter((x) => { const f = foldName(x); return f && !LARGER_PLACES.has(f) && !/\blan$|^okan[dt]\b/.test(f) && !(x.trim().toUpperCase() in COUNTY); });
+
+  /** Can a place in the tree ("Gudmundrå sn", "Gudmundrås socken", "Byn, Gudmundrå") be this parish of the registers? One name can go on where the other ends, but Torp is not Torpa. @param {string} place @param {string} parish */
+  function parishMatch(place, parish) {
+    const there = parishWords(parish), same = (/** @type {string} */ x, /** @type {string} */ y) => x === y || x === `${y}s` || y === `${x}s`;
+    return there.length > 0 && parishesIn(place).map(parishWords).some((here) => {
+      const [short, long] = here.length < there.length ? [here, there] : [there, here];
+      return short.every((w, i) => same(w, long[i])) || here.join('') === there.join('');
+    });
+  }
+
+  /** The age at which few still have children, for each parent. A few years more can happen. */
+  const OLDEST = /** @type {Record<string,number>} */ ({ mother: 46, father: 65 });
+
+  /** Who is whose child in the whole tree: worked out the first time that a search needs it, and kept in the `ctx` of that search. @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx */
+  const kidsIn = (ctx) => ctx.kids || (ctx.kids = kidsIndex(ctx.persons));
+  /** The partners the tree knows of: the spouses, and the other parent of each child. @param {any} person @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any[]} */
+  const partnersIn = (person, ctx) => [...new Set([...(person.spouseIds || []), ...(kidsIn(ctx).get(person.id) || []).map((c) => (c.fatherId === person.id ? c.motherId : c.fatherId))])].map((id) => ctx.persons[id]).filter(Boolean);
+  /** The weddings of somebody that have a year. One can be saved with the partner: the app has it where it was entered, and shows it on both. @param {any} person @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any[]} */
+  const weddingsOf = (person, ctx) => [...(person.events || []), ...partnersIn(person, ctx).flatMap((p) => (p.events || []).filter((/** @type {any} */ e) => e.withId === person.id))].filter((e) => e.type === 'Vigsel' && yearOf(e.date));
+
+  /**
+   * Where the tree has it that something took place: the birthplace for somebody's own birth; for a marriage or a child,
+   * everywhere that the person, the partners and the children are known from. Each by its parish when the tree has that,
+   * else by its name, which can be one. A place that is no parish is left out.
+   * @param {any} person @param {'birth'|'child'|'marriage'} role @param {{persons:Record<string,any>, places?:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {string[]}
+   */
+  function placesOf(person, role, ctx) {
+    const ids = role === 'birth' ? [person.birthPlace] : [...[person, ...partnersIn(person, ctx)].flatMap((p) => [p.birthPlace, p.deathPlace, ...(p.events || []).map((/** @type {any} */ e) => e.placeId)]), ...(kidsIn(ctx).get(person.id) || []).map((c) => c.birthPlace)];
+    return [...new Set(ids.map((id) => { const place = (ctx.places || {})[id] || {}; return [place.parish, place.name].find((x) => parishesIn(x).length > 0); }).filter(Boolean))];
+  }
+
+  /**
+   * The years that a date in the tree allows: one, or any between two ("mellan 1840 och 1850"), or all before or after one
+   * ("före 1850", "efter 1850"). "ca 1850" is 1850. Null when it has no year.
+   * @param {string|undefined} date @returns {[number, number]|null}
+   */
+  function yearsIn(date) {
+    const s = String(date || '').trim(), [a, b] = (s.match(/\d{4}/g) || []).map(Number); if (!a) return null;
+    if (/^(före|fore|innan)/i.test(s)) return [-Infinity, a];
+    if (/^efter/i.test(s)) return [a, Infinity];
+    return /^mellan/i.test(s) && b ? [Math.min(a, b), Math.max(a, b)] : [a, a];
+  }
+  /** Is this date about a year and no more? @param {string|undefined} date */
+  const isApprox = (date) => /^(ca|cirka|omkr|~)/i.test(String(date || '').trim());
+  /** A date in the tree as the reasons show it: the year, or the words when there are any. @param {string|undefined} date */
+  const yearText = (date) => (/^\d/.test(String(date).trim()) ? String(yearOf(date)) : String(date).trim());
+  /** When somebody was born, as the tree has it. Without a birth the year of the baptism will do. @param {any} p @returns {string|undefined} */
+  const birthOf = (p) => { const baptism = yearOf(p.birthDate) ? null : (p.events || []).find((/** @type {any} */ e) => e.type === 'Dop' && yearOf(e.date)); return baptism ? yearText(baptism.date) : p.birthDate; };
+  /** Month and day of a date, and nothing for what cannot be read: the registers have 1887-05-?? and 1887-00-00. @param {string|undefined} date */
+  const dayIn = (date) => (String(date).trim().match(/^\d{4}-(\d{1,2})(?:-(\d{1,2}))?/) || []).slice(1).map(Number);
+
+  /**
+   * How a tree date and a register date compare: the same day, the same year, a couple of years off, or far off. `years` is
+   * the gap in years, from the nearest one that the tree allows. Null when either side has no year.
+   * @param {string|undefined} have @param {string|undefined} got @param {{date:string, year:string}} noun
+   * @returns {{code:string, text:string, points:number, years:number}|null}
+   */
+  function dateEvidence(have, got, noun) {
+    const span = yearsIn(have), gy = yearOf(got); if (!span || !gy) return null;
+    const [lo, hi] = span, open = hi > lo, years = Math.max(lo - gy, gy - hi, 0), both = `(${gy} i arkivet, ${yearText(have)} i trädet)`;
+    if (!years && open) return { code: 'date-near', text: `${noun.year}et går ihop med trädet ${both}`, points: isFinite(hi - lo) ? 6 : 0, years };
+    if (!years) {
+      const [hm, hd] = dayIn(have), [gm, gd] = dayIn(got);
+      if (hm && hd && hm === gm && hd === gd) return { code: 'date-exact', text: `samma ${noun.date}`, points: 35, years };
+      return (hm && gm && hm !== gm) || (hd && gd && hd !== gd) ? { code: 'date-year', text: `samma ${noun.year}, men inte samma dag`, points: 8, years } : { code: 'date-year', text: `samma ${noun.year}`, points: 20, years };
+    }
+    if (years <= 2) return { code: 'date-near', text: `${noun.year}et skiljer ${years} år ${both}`, points: open ? 0 : 6, years };
+    if (years <= 5 && isApprox(have)) return { code: 'date-near', text: `${noun.year}et är ungefär detsamma ${both}`, points: 0, years };
+    return { code: 'date-far', text: `${noun.year}et stämmer inte ${both}`, points: -35, years };
+  }
+
+  /**
+   * Score how well one register hit fits a person, and say why. `ctx.role` tells what the hit was
+   * searched for: 'birth' (the person's own birth record), 'child' (the person is a parent in a
+   * birth record) or 'marriage' (the person is the bride or groom). Starts at 0: evidence for adds,
+   * evidence against subtracts, and what the tree does not know counts for nothing either way.
+   *
+   * A record is `{kind:'birth', date, parish, child, sex, father, mother}` or `{kind:'marriage', date, parish, groom, bride}`,
+   * with names as "Surname, Given", and the child by its given names alone. `sex` is the child's, 'M' or 'K', when the
+   * register has it. `normalised` can hold Riksarkivet's normalised spelling of any of the names. The better of the two
+   * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
+   *
+   * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
+   * So sort by level first, then by score. The same goes for a child when the tree has no place for the family: then the
+   * names of two parents are all there is, and many couples share those. And it goes for somebody's own birth when each side
+   * has a given name that the other lacks, unless the day is the same: Karl Johan had a brother Karl August.
+   *
+   * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
+   * @param {any} person @param {any} cand the record
+   * @param {{persons:Record<string,any>, places?:Record<string,any>, role?:'birth'|'child'|'marriage', kids?:Map<string,any[]>}} ctx
+   * @returns {{score:number, level:'strong'|'maybe'|'weak', reasons:{code:string, text:string, points:number}[]}}
+   */
+  function candidateScore(person, cand, ctx) {
+    const persons = ctx.persons || {};
+    const role = ctx.role || (cand.kind === 'marriage' ? 'marriage' : 'birth');
+    /** @typedef {{code:string, text:string, points:number}} Reason */
+    const none = { score: 0, level: /** @type {'weak'} */ ('weak'), reasons: /** @type {Reason[]} */ ([]) };
+    if ((role === 'marriage') !== (cand.kind === 'marriage')) return none;
+
+    /** The name of one person on the record: as shown, the ways it is spelt, and the surnames in them. @param {string} side */
+    const named = (side) => {
+      const both = [cand[side], (cand.normalised || {})[side]].filter(Boolean), spelt = both.map(side === 'child' ? parseChildName : parseRegisterName);
+      return { rec: both[0] || '', spelt, surnames: spelt.flatMap(surnamesIn) };
+    };
+
+    /** Evidence from the person's given names, worth `points` when they are spelt the same. @returns {Reason[]} */
+    const givenReasons = (/** @type {string} */ side, /** @type {number} */ points) => {
+      const { rec, spelt } = named(side), m = bestGiven(person, spelt);
+      if (m === 'unknown') return [];
+      if (m === 'none') return [{ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 }];
+      if (m === 'other') return [{ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: points - 12 }];
+      if (m === 'part') return [{ code: 'name-part', text: `förnamnen stämmer bara delvis (${rec})`, points: points - 12 }];
+      return [{ code: 'name-given', text: `förnamnet stämmer${m === 'variant' ? ', med annan stavning' : ''} (${rec})`, points: m === 'variant' ? points - 4 : points }];
+    };
+
+    /** The partners of somebody. For a parent of the person, the other parent and the spouses will do: it saves going through the whole tree. @param {any} p @returns {any[]} */
+    const partnersOf = (p) => (role === 'birth' ? [person.fatherId, ...(p.spouseIds || [])].map((id) => persons[id]).filter(Boolean) : partnersIn(p, ctx));
+
+    /** Is one of the surnames on the record that of somebody in the tree, or else a patronymic made from their father's given name? Null when the tree or the record has none to go by. @param {any} p @param {string[]} theirs */
+    const surnameFit = (p, theirs) => {
+      const mine = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))), father = persons[p.fatherId]; if (!mine.length || !theirs.length) return null;
+      const own = mine.some((a) => theirs.some((b) => sameSurname(a, b))), patronym = (father && theirs.find((b) => patronymMatches(b, father.given))) || '';
+      return own || patronym || !hasHusbandsName(p, partnersOf(p), father) ? { own, patronym } : null;
+    };
+
+    /** Evidence from the person's name: the given names and the surname. @returns {Reason[]} */
+    const nameReasons = (/** @type {string} */ side) => {
+      const theirs = named(side).surnames, out = givenReasons(side, 26), fit = surnameFit(person, theirs);
+      if (fit && fit.own) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
+      else if (fit && fit.patronym) out.push({ code: 'surname', text: `patronymikonet ${fit.patronym} stämmer med personens far (${givenTokens(persons[person.fatherId])[0]})`, points: 10 });
+      else if (fit) out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${theirs[0]})`, points: -12 });
+      return out;
+    };
+
+    const born = yearsIn(birthOf(person)), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
+    /** Was somebody alive in the year of the record? A father can have died before the child was born. @param {any} p @param {string} side */
+    const alive = (p, side) => { const d = yearsIn(p.deathDate); return !cy || !d || cy <= d[1] + (side === 'father' ? 1 : 0); };
+    /** Was somebody grown up that year, and not too old to have a child when the record is of one? @param {any} p @param {string} side */
+    const ofAge = (p, side) => { const b = yearsIn(birthOf(p)); return !cy || !b || (cy - b[0] >= 14 && !(cy - b[1] > OLDEST[side] + 4)); };
+
+    /**
+     * Evidence from the other person on the record: a parent of the child, or the other spouse. The same given name with
+     * another surname says nothing: one namesake in twenty has such a wife, and the right one is written so about as often.
+     * Nor does a partner who was dead by then. One of the wrong age is somebody else, but another name still speaks against.
+     * @returns {Reason[]}
+     */
+    const partnerReasons = (/** @type {string} */ side) => {
+      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).filter((p) => alive(p, side)).map((p) => {
+        const fit = surnameFit(p, surnames); return { given: bestGiven(p, spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs', ofAge: ofAge(p, side) };
+      }).filter((p) => p.given !== 'unknown' && (p.ofAge || p.given === 'none'));
+      if (!known.length) return [];
+      const alike = known.filter((p) => p.given === 'same' || p.given === 'variant');
+      if (alike.some((p) => p.surname !== 'differs')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
+      if (known.some((p) => (p.given === 'other' || p.given === 'part') && p.surname === 'fits')) return [{ code: 'partner', text: `partnerns efternamn och ett av förnamnen stämmer (${rec})`, points: 12 }];
+      if (alike.length) return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
+      if (known.some((p) => p.given !== 'none' && p.surname === 'unknown')) return [];
+      return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
+    };
+
+    /** Evidence from the person's age then: too young, too old or as one would think, each when it goes for all the years that the tree allows. @returns {Reason[]} */
+    const ageReasons = (/** @type {string} */ then, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ tooOld, /** @type {number} */ points) => {
+      if (!born || !cy) return [];
+      const least = cy - born[1], most = cy - born[0], open = most > least;
+      if (most < 14) return [{ code: 'age', text: most < 0 ? `personen var inte född ${cy}` : `personen var ${open ? 'högst' : 'bara'} ${most} år ${then}`, points: -45 }];
+      if (least > tooOld) return [{ code: 'age', text: `personen skulle ha varit ${open ? 'minst ' : ''}${least} år ${then}`, points: -40 }];
+      return least >= low && most <= high ? [{ code: 'age', text: `rimlig ålder ${then} (${open ? `${least}–${most}` : least} år)`, points }] : [];
+    };
+    const places = cand.parish ? placesOf(person, role, ctx) : [], here = places.find((name) => parishMatch(name, cand.parish));
+    /** @type {Reason[]} */ let reasons = [];
+
+    if (role === 'birth') {
+      const noun = { date: 'födelsedatum', year: 'födelseår' };
+      reasons.push(...givenReasons('child', 30));
+      if (/^[MK]{2}$/.test(`${person.sex}${cand.sex}`) && person.sex !== cand.sex) reasons.push({ code: 'sex-differs', text: `arkivet har en ${cand.sex === 'M' ? 'pojke' : 'flicka'}`, points: -40 });
+      const d = dateEvidence(birthOf(person), cand.date, noun);
+      if (d) {
+        reasons.push(d);
+        if (d.code === 'date-far' && d.years >= 15) reasons.push({ code: 'generation', text: 'troligen en annan generation', points: -15 });
+      }
+      const atBirth = surnamesOf(person)[0] || '';
+      for (const [key, side, who] of [['fatherId', 'father', 'faderns'], ['motherId', 'mother', 'moderns']]) {
+        const { rec, spelt, surnames } = named(side); if (!rec) continue;
+        const tp = persons[person[key]];
+        if (tp) {
+          const m = bestGiven(tp, spelt);
+          if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} förnamn stämmer (${rec})`, points: 14 });
+          else if (m === 'other' || m === 'part') reasons.push({ code: 'parent-given', text: `ett av ${who} förnamn stämmer (${rec})`, points: 7 });
+          else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} förnamn stämmer inte (${rec})`, points: -14 });
+          const fit = surnameFit(tp, surnames);
+          if (fit && fit.own) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
+        } else if (key === 'fatherId' && isPatronymic(atBirth)) {
+          // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
+          // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter
+          // was always made from his given name.
+          const given = spelt.map((n) => n.given[0]).filter((g) => isName(g) && foldName(g).length > 1), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
+          if (given.some((g) => patronymMatches(atBirth, g))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${atBirth} passar faderns förnamn (${rec})`, points: 6 });
+          else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
+        }
+      }
+      if (places.length) reasons.push(here ? { code: 'parish', text: `samma församling (${cand.parish})`, points: 14 } : { code: 'parish-differs', text: `annan församling (${cand.parish}, trädet har ${places[0]})`, points: -6 });
+    } else {
+      // The person is one of two named on the record: try each side that fits their sex and keep the better.
+      const sides = role === 'child' ? (person.sex === 'M' ? ['father'] : person.sex === 'K' ? ['mother'] : ['father', 'mother']) : (person.sex === 'M' ? ['groom'] : person.sex === 'K' ? ['bride'] : ['groom', 'bride']);
+      const other = { father: 'mother', mother: 'father', groom: 'bride', bride: 'groom' };
+      let best = /** @type {Reason[]|null} */ (null), bestSum = -Infinity;
+      for (const side of sides) {
+        if (!named(side).rec) continue;
+        const rs = [...nameReasons(side), ...partnerReasons(other[/** @type {'father'} */ (side)])];
+        const sum = rs.reduce((a, r) => a + r.points, 0);
+        if (sum > bestSum) { best = rs; bestSum = sum; }
+      }
+      reasons = best || [];
+      const parentSide = person.sex === 'M' ? 'father' : person.sex === 'K' ? 'mother' : '';
+
+      if (role === 'child') {
+        const oldest = OLDEST[parentSide] || 55;
+        reasons.push(...ageReasons('vid barnets födelse', 15, oldest, oldest + 4, 8));
+        if (died && cy && cy > died[1] + (parentSide === 'mother' ? 0 : 1)) reasons.push({ code: 'after-death', text: `barnet föddes ${cy}, efter personens död (${yearText(person.deathDate)})`, points: -50 });
+      } else {
+        const ds = weddingsOf(person, ctx).map((e) => dateEvidence(e.date, cand.date, { date: 'vigseldatum', year: 'vigselår' })).filter(Boolean).sort((a, b) => /** @type {any} */ (b).points - /** @type {any} */ (a).points);
+        reasons.push(...(ds.length ? [/** @type {Reason} */ (ds[0])] : ageReasons('vid vigseln', 16, 70, Infinity, 4)));
+        if (died && cy && cy > died[1]) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död (${yearText(person.deathDate)})`, points: -50 });
+      }
+      // These records are found by the name, so a name and a reasonable age are what all the namesakes have, and one in a hundred
+      // of them lived in the same parish. Elsewhere it takes more than that to be possible.
+      if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: -10 });
+    }
+    const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), placed = places.length ? !!here : role !== 'child';
+    const says = (/** @type {string} */ code) => reasons.some((r) => r.code === code), sibling = role === 'birth' && says('name-part') && !says('date-exact');
+    return { score, level: score >= ARCHIVE_SCORE.strong && placed && !sibling ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
+  }
+
+  /** @typedef {{role:'birth'|'marriage'|'child', kind:'birth'|'marriage', label:string, names:{as:'father'|'mother'|'groom'|'bride', given:string, surname:string}[], places:string[], yearMin:number, yearMax:number, near:boolean}} ArchiveQuery */
+
+  /**
+   * What is worth looking for in the registers about a person: their own birth, their marriages and the children they had.
+   * Each question says who to look up and as what (`names`, in the order to try them), where the tree has it that it took
+   * place, and between which years. A surname that nobody knows is empty. Its `role` goes to candidateScore with the records
+   * that turn up.
+   *
+   * `near`: may names that are spelt nearly the same be looked for as well, when these lead nowhere? That takes many files,
+   * and for somebody who is not in the registers it mostly turns up somebody else. So only when the user asks for it
+   * (`ctx.near`), or when the registers cover one of the places in those years (`ctx.covers`) and the record ought to be there.
+   *
+   * Nobody counted as living is looked for (`refused: 'living'`), nor anybody by the name of a living parent.
+   * What the tree has too little for is listed in `skipped` with the reason.
+   * @param {any} person
+   * @param {{persons:Record<string,any>, places?:Record<string,any>, nowYear?:number, near?:boolean, covers?:(kind:'birth'|'marriage', place:string, yearMin:number, yearMax:number)=>boolean, kids?:Map<string,any[]>}} ctx
+   * @returns {{queries:ArchiveQuery[], skipped:{role:string, label:string, reason:string}[], refused?:'living'|'unknown'}}
+   */
+  function archiveQueriesFor(person, ctx) {
+    const persons = ctx.persons || {}, nowYear = ctx.nowYear || new Date().getFullYear(), covers = ctx.covers || (() => false);
+    /** @type {any[]} */ const queries = [], skipped = [];
+    if (!person || !person.id) return { queries, skipped, refused: 'unknown' };
+    const kids = kidsIn(ctx), living = (/** @type {any} */ p) => isLiving(p, persons, nowYear, kids);
+    if (living(person)) return { queries, skipped, refused: 'living' };
+
+    /**
+     * The names to look somebody up by, the likeliest first: the first given name with the surname from birth, then the other
+     * surnames, since a soldier had one of his own, and then the name that they were called. For a woman the surnames after the
+     * first are from marriages. When all she has is a husband's it is no use, unless it is a patronymic: that can be hers as well.
+     * @param {string} as @param {any} p
+     */
+    const named = (as, p) => {
+      const known = surnamesOf(p).slice(0, p.sex === 'K' ? 1 : undefined).flatMap((s) => surnamesIn(parseRegisterName(`${s},`)));
+      const surnames = known.length && (isPatronymic(known[0]) || !hasHusbandsName(p, partnersIn(p, ctx), persons[p.fatherId])) ? known : [''], seen = new Set();
+      return [givenTokens(p)[0] || '', ...givenWords(p.callName || '').slice(0, 1)].flatMap((given) => surnames.map((surname) => ({ as, given, surname })))
+        .filter((n) => { const key = `${foldName(n.given)} ${foldName(n.surname)}`; return !seen.has(key) && seen.add(key); });
+    };
+    /** The names of two people, or of one, in the order to try them: the likeliest of each before the others. @param {any[][]} lists */
+    const inTurn = (lists) => [...lists.flatMap((l) => l.slice(0, 1)), ...lists.flatMap((l) => l.slice(1))];
+    const usable = (/** @type {any} */ p) => isName(givenTokens(p).join(' ')) && !living(p);
+    /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
+    const self = (/** @type {string} */ man, /** @type {string} */ woman) => inTurn((person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person)));
+    const window = (/** @type {number} */ a, /** @type {number} */ b) => { const lo = Math.max(1500, Math.round(a)), hi = Math.min(nowYear, Math.round(b)); return lo <= hi && hi - lo <= 60 ? { yearMin: lo, yearMax: hi } : null; };
+    const add = (/** @type {'birth'|'marriage'|'child'} */ role, /** @type {string} */ label, /** @type {any[]} */ names, /** @type {{yearMin:number, yearMax:number}} */ w) => {
+      const kind = role === 'marriage' ? 'marriage' : 'birth', places = placesOf(person, role, ctx);
+      queries.push({ role, kind, label, names, places, ...w, near: names.length > 0 && (!!ctx.near || places.some((place) => covers(kind, place, w.yearMin, w.yearMax))) });
+    };
+    const skip = (/** @type {string} */ role, /** @type {string} */ label, /** @type {string} */ reason) => skipped.push({ role, label, reason });
+
+    /** Years either side of a date to search: 3 for "ca", else 1, even for a full date, since the tree's year can be one off
+     *  and an exact year would lose the record without a word. One year either side also covers a date next to New Year,
+     *  where the record may be written in the other year. */
+    const radius = (/** @type {string|undefined} */ date) => (isApprox(date) ? 3 : 1);
+    /** The years to search for a date. When it is missing, or leaves the year open ("före 1850"), they end at `lo` and `hi`, what the family allows; "före" and "efter" go 40 years when that says nothing. @param {string|undefined} date @param {number} lo @param {number} hi @returns {[number, number]|null} */
+    const reach = (date, lo, hi) => {
+      const span = yearsIn(date), [a, b] = span || [-Infinity, Infinity], r = radius(date); if (a === b) return [a - r, b + r];
+      const within = (/** @type {number} */ min, /** @type {number} */ max) => {
+        let from = Math.max(a - r, min), to = Math.min(b + r, max);
+        if (span && from === -Infinity) from = to - 40;
+        if (span && to === Infinity) to = from + 40;
+        return isFinite(to - from) && from <= to ? /** @type {[number, number]} */ ([from, to]) : null;
+      };
+      return within(lo, hi) || within(-Infinity, Infinity);
+    };
+    const parents = [['father', persons[person.fatherId]], ['mother', persons[person.motherId]]].filter(([, p]) => p);
+    const spans = (/** @type {any[]} */ people) => /** @type {[number, number][]} */ (people.map((p) => yearsIn(birthOf(p))).filter(Boolean));
+    const parentSpans = spans(parents.map(([, p]) => p)), kidSpans = spans(kids.get(person.id) || []);
+    const kidYears = /** @type {number[]} */ ((kids.get(person.id) || []).map((c) => yearOf(birthOf(c))).filter(Boolean));
+    const birthDate = birthOf(person), lifetime = yearsIn(birthDate), died = (yearsIn(person.deathDate) || [0, Infinity])[1];
+
+    /** Years the person can have been born in: their own date, as far as the parents and the children allow when it leaves that open. */
+    const born = reach(birthDate, Math.max(...parentSpans.map(([a]) => a + 16), ...kidSpans.map(([a]) => a - 55)), Math.min(...parentSpans.map(([, b]) => b + 55), ...kidSpans.map(([, b]) => b - 16), died));
+    const mid = born ? (born[0] + born[1]) / 2 : null;
+    const noYears = 'trädet har inga årtal att utgå från';
+
+    // Own birth. The register has the child's given names only, so it is found by the parents, or in the parish.
+    {
+      const label = 'Födelse', w = born && window(born[0], born[1]), names = inTurn(parents.filter(([, p]) => usable(p)).map(([as, p]) => named(as, p)));
+      if (!w) skip('birth', label, noYears);
+      else if (names.length || placesOf(person, 'birth', ctx).length) add('birth', label, names, w);
+      else skip('birth', label, parents.some(([, p]) => living(p)) ? 'föräldern räknas som levande, så appen söker inte på namnet' : 'trädet har varken föräldrar eller födelseort');
+    }
+
+    // Marriages, by the person's own name (the birth surname for someone with a former name).
+    {
+      const label = 'Vigsel', names = self('groom', 'bride');
+      const dated = weddingsOf(person, ctx);
+      if (!usable(person)) skip('marriage', label, 'namn saknas');
+      else if (dated.length) {
+        // One question for each year with a wedding.
+        const seen = new Set();
+        for (const e of [...dated].sort((a, b) => /** @type {number} */ (dateKey(a.date)) - /** @type {number} */ (dateKey(b.date)))) {
+          const y = yearOf(e.date), years = reach(e.date, mid ? mid + 16 : -Infinity, died), w = years && window(years[0], years[1]);
+          if (w && !seen.has(y)) add('marriage', `Vigsel ${yearText(e.date)}`, names, w);
+          seen.add(y);
+        }
+      } else {
+        const first = kidYears.length ? Math.min(...kidYears) : null, fromBirth = mid ? [mid + 16, Math.min(mid + 55, died)] : null;
+        let range = fromBirth;
+        if (first) range = fromBirth && fromBirth[0] <= first + 1 ? [Math.max(fromBirth[0], first - 12), Math.min(fromBirth[1], first + 1)] : [first - 12, first + 1];
+        const w = range && window(range[0], range[1]);
+        if (lifetime && died - lifetime[0] < 16) skip('marriage', label, 'dog före 16 års ålder');
+        else if (w) add('marriage', `Vigsel (årtal okänt, söker ${w.yearMin}–${w.yearMax})`, names, w);
+        else skip('marriage', label, noYears);
+      }
+    }
+
+    // Children: the person is searched as a parent. Mothers bear children to about 46, fathers to about 60. When the tree leaves
+    // the parent's year open, the children it has say more: the others were born within thirty years of each of them.
+    {
+      const label = 'Barn', span = person.sex === 'K' ? 46 : 60, dead = died + (person.sex === 'K' ? 0 : 1);
+      const byKids = born && kidYears.length > 0 && !(lifetime && lifetime[0] === lifetime[1]);
+      const w = byKids ? window(Math.max(born[0] + 16, Math.max(...kidYears) - 30), Math.min(born[1] + span, Math.min(...kidYears) + 30, dead)) : mid && window(mid + 16, Math.min(mid + span, dead));
+      if (!usable(person)) skip('child', label, 'namn saknas');
+      else if (!w) skip('child', label, mid ? 'personen dog före barnafödande ålder' : noYears);
+      else add('child', label, self('father', 'mother'), w);
+    }
+    return { queries, skipped };
+  }
+
+  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

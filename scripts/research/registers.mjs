@@ -117,11 +117,12 @@ export function fromBranch(path, name, ref = `feat/archive-search:${path}`) {
   return file;
 }
 /**
- * The app's own logic with the matching from feat/archive-search (candidateScore, archiveQueriesFor). It is not on
- * main, so it is read out of git. CORE_REF names another version, such as main:src/core.js once it is. @returns {any}
+ * The app's own logic with the matching (candidateScore, archiveQueriesFor) as it was when the registers were studied: on
+ * feat/archive-search, so it is read out of git. CORE_REF names another version, such as main:src/core.js for the one in
+ * the app. @param {string} [ref] @param {string} [name] what to call the copy @returns {any}
  */
-export function loadCore() {
-  return createRequire(import.meta.url)(fromBranch('src/core.js', 'core-archive-search.cjs', process.env.CORE_REF));
+export function loadCore(ref = process.env.CORE_REF, name = 'core-archive-search.cjs') {
+  return createRequire(import.meta.url)(fromBranch('src/core.js', name, ref));
 }
 
 /** Numbers the volumes: archive reference, volume and the image service's volume id are repeated on every row, so a row carries a number instead. */

@@ -45,13 +45,14 @@ One limit weighs more than the choice between the three. The registers hold part
 | `score-time.mjs` | Section 5: the time it takes to score a record, by the size of the family tree | `node scripts/research/score-time.mjs` |
 | `database-size.mjs` | Section 6: size in PostgreSQL and SQLite | `node --max-old-space-size=3000 scripts/research/database-size.mjs` |
 | `accuracy.mjs` | Section 8: how often the right record comes first | `node --max-old-space-size=4500 scripts/research/accuracy.mjs --live` |
+| `accuracy-children.mjs` | The end of section 8: how well somebody's children are told from other people's | `node --max-old-space-size=3500 scripts/research/accuracy-children.mjs`, and again with `mother` |
 | `measure-seamen.mjs` | Section 14: the register of seamen's houses | `node scripts/research/fetch.mjs seamen && node scripts/research/measure-seamen.mjs` |
 
 `registers.mjs`, `names.mjs` and `api.mjs` are shared by the others. Every script prints counts, sizes and shares, and saves the same as JSON in `private/registers/results/`.
 
 **Tools.** There is no new dependency in `package.json`. Three things are needed beside it. `unzip`, because Node cannot open zip archives by itself. `podman` or `docker`, because only PostgreSQL can tell how large a PostgreSQL database becomes; without either, only SQLite is measured, with the module built into Node. And the Chromium that comes with Playwright, which the repository already uses for its browser tests. Everything was run with Node 26.
 
-**The matching** (`candidateScore`, `archiveQueriesFor`) is read out of `feat/archive-search`, commit 895509e, with `git show`. That branch has not been pushed, so in a fresh clone the scripts stop and ask for it.
+**The matching** (`candidateScore`, `archiveQueriesFor`) is read out of `feat/archive-search`, commit 895509e, with `git show`. In a fresh clone, run `git fetch origin feat/archive-search:feat/archive-search` first. With `CORE_REF=main:src/core.js` before a command, the matching that is in the app now is measured instead.
 
 **Rules kept.** The files are in `private/`, which git ignores, and `fetch.mjs` refuses to run if it does not. The API got 35 calls of the 40 allowed, at least 1.5 seconds apart. 15 of them asked for parents' names, taken from Riksarkivet's own file of births. Nothing on sok.riksarkivet.se was opened, not even the page that describes the files, so the lists of fields come from the files themselves, and the licence (CC0) and the date of publication (2024-05-29) from the request for this study. The deployed Supabase project was not touched.
 
@@ -295,7 +296,7 @@ Chromium 159, the median of five runs, with 500 made-up people in the tree. "Slo
 | A birth, near spellings of both parents, typical | 5, 921 kB | 9,877, 3 | 0.04 s | 6.4 s (6.3) |
 | A birth, seven whole years, the fullest | 7, 4.1 MB | 106,576, 3,091 | 0.8 s | 26.5 s (23.6) |
 
-Unpacking takes about 0.2 seconds at most, so gzip costs next to nothing. The difference between the first two rows is one fault in the matching: `candidateScore` works out who is whose child in the whole tree again for every record it scores. One record takes 12 µs to score with nobody else in the tree, about 60 with 500 people and 230 with 2,000. The work has to be done once per search instead.
+Unpacking takes about 0.2 seconds at most, so gzip costs next to nothing. The difference between the first two rows is one fault in the matching: `candidateScore` works out who is whose child in the whole tree again for every record it scores. One record takes 12 µs to score with nobody else in the tree, about 60 with 500 people and 230 with 2,000. The work has to be done once per search instead. (It is, in the matching that is in the app now: a record takes about 9 µs there, whatever the size of the tree.)
 
 *Documented.* Browsers unpack gzip themselves with [`DecompressionStream`](https://developer.mozilla.org/en-US/docs/Web/API/DecompressionStream/DecompressionStream) since Chrome 80, Firefox 113 and Safari 16.4. Chrome cannot do it with brotli, so the files should be gzip.
 
@@ -431,6 +432,40 @@ What the tables say:
 
 These are best cases, since each person was made from the record that is searched for. A real tree has other faults. Marriages and deaths were not tested, and `candidateScore` cannot score deaths yet.
 
+### Since the study: the matching in the app
+
+*Measured on 2026-12-25, with the same files and the same 300 people.* The tables above are about the matching as it was on the branch. The one in `src/core.js` has the six changes of section 11, and corrections for the faults that tests, a review and the measurements below brought to light.
+
+**A person's own birth, before → now, per cent.** The first figure of each pair is the one above, for "B, one file at a time".
+
+| What the tree has | The right record comes first | It is called likely | Somebody else is, when it is missing |
+|---|--:|--:|--:|
+| Everything as in the book | 100 → 100 | 100 → 100 | 4 → 0 |
+| Riksarkivet's normalised spelling | 100 → 100 | 100 → 100 | 7 → 0 |
+| One name misspelt | 97 → 98 | 93 → 93 | 2 → 0 |
+| The child and both surnames misspelt | 87 → 88 | 71 → 68 | 2 → 0 |
+| The year two off | 96 → 97 | 86 → 86 | 4 → 0 |
+| Parish unknown | 98 → 98 | 86 → 86 | 5 → 5 |
+| Three names misspelt, the year two off, parish unknown | 69 → 69 | 14 → 13 | 2 → 1 |
+| No parents in the tree; name, date and parish right | 100 → 100 | 100 → 100 | 0 → 0 |
+| No parents in the tree; name, year and parish right | 79 → 87 | 69 → 69 | 0 → 0 |
+
+The 71 → 68 is the price of telling brothers and sisters apart. A short given name that is misspelt, beside another one, looks like a name that the other side lacks, and such a record is possible at most. Without that rule it is 73, but another birth is then called likely too in 7 % of the searches instead of 5.
+
+**The children of a parent** were not measured in the study. 400 births were drawn, and the parents of each made into a couple in a small tree, born about 30 years earlier and with that one child and its parish. Every other birth by a father of the same name, in the years when he can have had children, was then scored for him, and the same was done for the mother.
+
+| | Father, before | Father, now | Mother, before | Mother, now |
+|---|--:|--:|--:|--:|
+| Searches that call the child of another couple likely | 55 % | 4 % | 54 % | 1 % |
+| The couple's own children in the parish that are called likely | 86 % | 96 % | 90 % | 98 % |
+| Their share of everything called likely | 9 % | 98 % | 12 % | 99 % |
+| Possible ones in a search, the median | 78 | 4 | 70 | 4 |
+| … and in one search of ten at least | 2,203 | 40 | 1,346 | 33 |
+
+- **Before**, somebody with a common name got other people's children as likely in more than half of the searches. The surname of the other parent was not looked at, and nothing spoke against a record from another parish.
+- **Now** most of the few that are left are probably no mistakes. The count takes Stina and Kristina for two women, and Maria for another than Anna Maria, also when the surname is the same.
+- **When the tree has no place for the family, or no other parent**, nothing is called likely. The median search for a father's children then has 11 and 7 possible ones.
+
 ## 9. Side by side
 
 | | A, the middleman | B, files | C, a database |
@@ -557,7 +592,7 @@ It covers the whole coast, not six counties. By the code of the parish of birth,
 
 **Not measured**
 
-- How often marriages and deaths are matched right, and children looked for by a parent.
+- How often marriages and deaths are matched right. (Children looked for by a parent have been measured since: see the end of section 8.)
 - Real family trees, with the faults that real trees have.
 - Real phones, real mobile networks, Safari and Firefox.
 - Publishing 11,120 files with GitHub Pages, which has to be done within 10 minutes.
