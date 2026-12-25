@@ -1162,6 +1162,11 @@
   const isName = (name) => !/^\P{L}*(n\P{L}*n|okän[dt])?\P{L}*$/iu.test(name || '');
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
   const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(isName))]; };
+  /** Is a husband's surname all that the tree has for this woman? The registers have her by the one she was born with, and so nobody knows hers. @param {any} p @param {any[]} partners */
+  function hasHusbandsName(p, partners) {
+    const last = (/** @type {string} */ n) => foldName(lastWord(n)), own = surnamesOf(p), theirs = partners.flatMap(surnamesOf).map(last);
+    return p.sex === 'K' && own.length > 0 && own.every((n) => theirs.includes(last(n)));
+  }
 
   /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
   const surnamesIn = (n) => [n.family, n.patronym].filter(isName);
@@ -1231,6 +1236,9 @@
       return short.every((w, i) => same(w, long[i])) || here.join('') === there.join('');
     });
   }
+
+  /** The age at which few still have children, for each parent. A few years more can happen. */
+  const OLDEST = /** @type {Record<string,number>} */ ({ mother: 46, father: 65 });
 
   /** Who is whose child in the whole tree: worked out the first time that a search needs it, and kept in the `ctx` of that search. @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx */
   const kidsIn = (ctx) => ctx.kids || (ctx.kids = kidsIndex(ctx.persons));
@@ -1330,10 +1338,14 @@
       return [{ code: 'name-given', text: `förnamnet stämmer${m === 'variant' ? ', med annan stavning' : ''} (${rec})`, points: m === 'variant' ? points - 4 : points }];
     };
 
-    /** Is one of the surnames on the record that of somebody in the tree, or else a patronymic made from their father's given name? Null when the tree or the record has none. @param {any} p @param {string[]} theirs */
+    /** The partners of somebody. For a parent of the person, the other parent and the spouses will do: it saves going through the whole tree. @param {any} p @returns {any[]} */
+    const partnersOf = (p) => (role === 'birth' ? [person.fatherId, ...(p.spouseIds || [])].map((id) => persons[id]).filter(Boolean) : partnersIn(p, ctx));
+
+    /** Is one of the surnames on the record that of somebody in the tree, or else a patronymic made from their father's given name? Null when the tree or the record has none to go by. @param {any} p @param {string[]} theirs */
     const surnameFit = (p, theirs) => {
       const mine = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))), father = persons[p.fatherId]; if (!mine.length || !theirs.length) return null;
-      return { own: mine.some((a) => theirs.some((b) => sameSurname(a, b))), patronym: (father && theirs.find((b) => patronymMatches(b, father.given))) || '' };
+      const own = mine.some((a) => theirs.some((b) => sameSurname(a, b))), patronym = (father && theirs.find((b) => patronymMatches(b, father.given))) || '';
+      return own || patronym || !hasHusbandsName(p, partnersOf(p)) ? { own, patronym } : null;
     };
 
     /** Evidence from the person's name: the given names and the surname. @returns {Reason[]} */
@@ -1345,13 +1357,20 @@
       return out;
     };
 
+    const born = yearsIn(person.birthDate), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
+    /** Was somebody alive and grown up in the year of the record, and not too old to be a parent when it says so? A father can have died before the child was born. @param {any} p @param {string} side */
+    const inTheirTime = (p, side) => {
+      const b = yearsIn(p.birthDate), d = yearsIn(p.deathDate);
+      return !cy || ((!b || (cy - b[0] >= 14 && !(cy - b[1] > OLDEST[side] + 4))) && (!d || cy <= d[1] + (side === 'father' ? 1 : 0)));
+    };
+
     /**
      * Evidence from the other person on the record: a parent of the child, or the other spouse. The same given name with
      * another surname says nothing: one namesake in twenty has such a wife, and the right one is written so about as often.
      * @returns {Reason[]}
      */
     const partnerReasons = (/** @type {string} */ side) => {
-      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => {
+      const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).filter((p) => inTheirTime(p, side)).map((p) => {
         const fit = surnameFit(p, surnames); return { given: bestGiven(p, spelt), surname: !fit ? 'unknown' : fit.own || fit.patronym ? 'fits' : 'differs' };
       }).filter((p) => p.given !== 'unknown');
       if (!known.length) return [];
@@ -1359,10 +1378,10 @@
       if (alike.some((p) => p.surname !== 'differs')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
       if (known.some((p) => (p.given === 'other' || p.given === 'part') && p.surname === 'fits')) return [{ code: 'partner', text: `partnerns efternamn och ett av förnamnen stämmer (${rec})`, points: 12 }];
       if (alike.length) return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
+      if (known.some((p) => p.given !== 'none' && p.surname === 'unknown')) return [];
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
     };
 
-    const born = yearsIn(person.birthDate), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
     /** Evidence from the person's age then: too young, too old or as one would think, each when it goes for all the years that the tree allows. @returns {Reason[]} */
     const ageReasons = (/** @type {string} */ then, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ tooOld, /** @type {number} */ points) => {
       if (!born || !cy) return [];
@@ -1398,7 +1417,7 @@
           // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
           // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter
           // was always made from his given name.
-          const given = spelt.map((n) => n.given[0]).filter((g) => foldName(g).length > 1), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
+          const given = spelt.map((n) => n.given[0]).filter((g) => isName(g) && foldName(g).length > 1), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
           if (given.some((g) => patronymMatches(atBirth, g))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${atBirth} passar faderns förnamn (${rec})`, points: 6 });
           else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
         }
@@ -1419,7 +1438,7 @@
       const parentSide = person.sex === 'M' ? 'father' : person.sex === 'K' ? 'mother' : '';
 
       if (role === 'child') {
-        const oldest = parentSide === 'mother' ? 46 : parentSide === 'father' ? 65 : 55;
+        const oldest = OLDEST[parentSide] || 55;
         reasons.push(...ageReasons('vid barnets födelse', 15, oldest, oldest + 4, 8));
         if (died && cy && cy > died[1] + (parentSide === 'mother' ? 0 : 1)) reasons.push({ code: 'after-death', text: `barnet föddes ${cy}, efter personens död (${yearText(person.deathDate)})`, points: -50 });
       } else {
@@ -1461,8 +1480,11 @@
     const kids = kidsIn(ctx), living = (/** @type {any} */ p) => isLiving(p, persons, nowYear, kids);
     if (living(person)) return { queries, skipped, refused: 'living' };
 
-    /** Somebody as they are looked up: the first given name, and the surname at birth. */
-    const named = (/** @type {string} */ as, /** @type {any} */ p) => ({ as, given: givenTokens(p)[0] || '', surname: surnamesOf(p)[0] || '' });
+    /** Somebody as they are looked up: the first given name, and the surname at birth. A husband's is no use, but a patronymic can be a wife's own as well. */
+    const named = (/** @type {string} */ as, /** @type {any} */ p) => {
+      const surname = surnamesOf(p)[0] || '';
+      return { as, given: givenTokens(p)[0] || '', surname: isPatronymic(surname) || !hasHusbandsName(p, partnersIn(p, ctx)) ? surname : '' };
+    };
     const usable = (/** @type {any} */ p) => isName(givenTokens(p).join(' ')) && !living(p);
     /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
     const self = (/** @type {string} */ man, /** @type {string} */ woman) => (person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person));

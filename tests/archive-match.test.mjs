@@ -301,6 +301,37 @@ describe('a surname that nobody knows', () => {
   });
 });
 
+describe('a wife who has only her husband\'s surname in the tree', () => {
+  // The registers have her by the name she was born with, which the tree then does not know.
+  const tree = (wife = {}, more = {}) => ({ ...persons, erika: { ...persons.erika, surname: 'Ekelöv', ...wife }, ...more });
+  const rec = (mother, father = 'Ekelöv, Olof') => birth('Hilda', '1889-01-01', father, mother, 'Sälgsjö');
+  const about = (id, persons, record, role) => candidateScore(persons[id], record, { persons, places, role });
+  it('is not taken for another woman because of it', () => {
+    const asPartner = about('olof', tree(), rec('Strand, Erika'), 'child'); expect(codes(asPartner)).toContain('partner'); expect(asPartner.level).toBe('strong');
+    const herself = about('erika', tree(), rec('Strand, Erika'), 'child'); expect(codes(herself).filter((c) => c.startsWith('surname'))).toEqual([]); expect(herself.level).toBe('strong');
+    expect(codes(about('erika', tree(), wedding('Ekelöv, Olof', 'Strand, Erika', '1884-02-28', 'Tallmora'), 'marriage'))).not.toContain('surname-differs');
+  });
+  it('is known by it all the same when the record has it too', () => {
+    expect(codes(about('erika', tree(), rec('Ekelöv, Erika'), 'child'))).toContain('surname');
+    expect(codes(about('elin', tree(), birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Ekelöv, Erika'), 'birth')).filter((c) => c === 'parent-surname').length).toBe(2);
+  });
+  it('is held to a surname that is her own', () => {
+    for (const wife of [{ surname: 'Berg' }, { surname: 'Ekelöv', formerNames: [{ type: 'birth', surname: 'Berg' }] }]) expect(codes(about('erika', tree(wife), rec('Strand, Erika'), 'child')), JSON.stringify(wife)).toContain('surname-differs');
+    expect(codes(about('erika', tree({ surname: 'Andersdotter' }, { olof: { ...persons.olof, surname: 'Andersson' } }), rec('Nilsdotter, Erika', 'Andersson, Olof'), 'child'))).toContain('surname-differs');
+    expect(codes(about('olof', tree(), rec('Strand, Erika', 'Berg, Olof'), 'child'))).toContain('surname-differs'); // a husband was born with his
+  });
+  it('is known by the father\'s name when he is in the tree', () => {
+    const more = { per: { id: 'per', given: 'Per', surname: 'Strand', sex: 'M' } };
+    expect(codes(about('erika', tree({ fatherId: 'per' }, more), rec('Persdotter, Erika'), 'child'))).toContain('surname');
+  });
+  it('goes by any of her given names, as anybody does whose surname nobody knows', () => {
+    for (const surname of ['Ekelöv', '', '?']) {
+      expect(codes(about('olof', tree({ given: 'Anna Erika', surname }), rec('Strand, Erika'), 'child')).filter((c) => c.startsWith('partner')), surname).toEqual([]);
+      expect(codes(about('olof', tree({ given: 'Anna Erika', surname }), rec('Strand, Hilda'), 'child')), surname).toContain('partner-differs');
+    }
+  });
+});
+
 describe('the person as a parent', () => {
   const child = birth('Elin', '1887-05-02', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
   it('finds the child of the right couple', () => {
@@ -335,6 +366,24 @@ describe('the person as a parent', () => {
       const r = mother('Strand, Stina', { given: 'Anna Stina' });
       expect(partner(r)).toEqual({ code: 'partner', text: 'partnerns efternamn och ett av förnamnen stämmer (Strand, Stina)', points: 12 }); expect(r.level).toBe('strong');
       expect(partner(mother('Berg, Stina', { given: 'Anna Stina' })).code).toBe('partner-differs');
+    });
+    it('is nobody who was dead that year, or a child, or past having children', () => {
+      // Erika was born in 1860 and died in 1940 in the tree; the record is from 1889.
+      for (const wife of [{ deathDate: '1888-12-30' }, { deathDate: 'före 1880' }, { birthDate: '1876' }, { birthDate: 'efter 1880' }, { birthDate: '1838' }])
+        for (const rec of ['Strand, Erika', 'Berg, Anna']) expect(partner(mother(rec, wife)), `${rec} ${JSON.stringify(wife)}`).toBeUndefined();
+      for (const wife of [{ deathDate: '1889-01-01' }, { deathDate: 'efter 1880' }, { birthDate: '1875' }, { birthDate: 'före 1870' }, { birthDate: '1839' }, { birthDate: '', deathDate: '' }]) expect(partner(mother('Strand, Erika', wife)).code, JSON.stringify(wife)).toBe('partner');
+    });
+    it('can be a father who died before the child was born', () => {
+      const father = (deathDate) => { const tree = { ...persons, olof: { ...persons.olof, deathDate } }; return partner(candidateScore(tree.erika, birth('Hilda', '1889-02-01', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), { persons: tree, places, role: 'child' })); };
+      expect(father('1888-10-10').code).toBe('partner'); expect(father('1887-10-10')).toBeUndefined();
+    });
+    it('is the other one of two when the first was dead', () => {
+      const second = { anna: { id: 'anna', given: 'Anna', surname: 'Berg', sex: 'K', birthDate: '1865' }, hans: { id: 'hans', given: 'Hans', fatherId: 'olof', motherId: 'anna' } };
+      expect(partner(mother('Strand, Erika', { deathDate: '1886' }, second)).code).toBe('partner-differs'); expect(partner(mother('Berg, Anna', { deathDate: '1886' }, second)).code).toBe('partner');
+    });
+    it('was old enough, and alive, when the record is of a wedding', () => {
+      const bride = (wife) => { const tree = { ...persons, erika: { ...persons.erika, ...wife } }; return partner(candidateScore(tree.olof, wedding('Ekelöv, Olof', 'Strand, Erika', '1889-02-28'), { persons: tree, places, role: 'marriage' })); };
+      expect(bride({ birthDate: '1876' })).toBeUndefined(); expect(bride({ deathDate: '1888' })).toBeUndefined(); expect(bride({ birthDate: '1820' }).code).toBe('partner');
     });
     it('is the best of those the tree has', () => {
       const second = { anna: { id: 'anna', given: 'Erika', surname: 'Berg', sex: 'K' }, hans: { id: 'hans', given: 'Hans', surname: 'Ekelöv', fatherId: 'olof', motherId: 'anna' } };
@@ -463,7 +512,7 @@ describe('a surname in the tree that looks like a patronymic, when the father is
   });
   it('says nothing when the record lacks what it would take to know', () => {
     expect(says(per, 'Nils')).toBeUndefined();
-    expect(says(per, 'Larsson,')).toBeUndefined();
+    for (const father of ['Larsson,', 'Larsson, Okänd', 'Larsson, N.N.', 'Okänd']) expect(says(per, father), father).toBeUndefined();
     expect(says({ given: 'Anna', surname: 'Andersdotter' }, 'Nils')).toBe('parent-patronym-differs');
   });
   it('goes by the surname at birth, not by the one from a marriage', () => {
@@ -717,7 +766,11 @@ describe('what to look for', () => {
     }
   });
   it('has no surname to look up when nobody knows it', () => {
-    for (const surname of ['?', 'N.N.', 'Okänd']) { const tree = { ...persons, erika: { ...persons.erika, surname } }; expect(about(archiveQueriesFor(tree.elin, { persons: tree, nowYear: 2026 }), 'birth').names[1], surname).toEqual({ as: 'mother', given: 'Erika', surname: '' }); }
+    for (const surname of ['?', 'N.N.', 'Okänd', 'Ekelöv']) { const tree = { ...persons, erika: { ...persons.erika, surname } }; expect(about(archiveQueriesFor(tree.elin, { persons: tree, nowYear: 2026 }), 'birth').names[1], surname).toEqual({ as: 'mother', given: 'Erika', surname: '' }); }
+  });
+  it('looks by a wife\'s surname when it can be her own, though her husband has the same', () => {
+    const anders = { given: 'Anders', surname: 'Persson' }, tree = { ...persons, olof: { ...persons.olof, ...anders }, erika: { ...persons.erika, surname: 'Persson' } };
+    expect(about(archiveQueriesFor(tree.erika, { persons: tree, nowYear: 2026 }), 'child').names).toEqual([{ as: 'mother', given: 'Erika', surname: 'Persson' }]);
   });
   it('says what it could not search when the tree has no years', () => {
     const brita = { id: 'br', given: 'Brita', surname: 'Ek', deathDate: '1902-01-01' };
