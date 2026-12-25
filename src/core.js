@@ -1202,15 +1202,16 @@
   /**
    * How a tree date and a register date compare. Exact date, same year, a couple of years off,
    * or far off. `years` is the gap in years. Null when either side has no year.
+   * Where the book cannot be read the registers have 1887-05-?? or 1887-00-00: that is the year, not another day.
    * @param {string|undefined} have @param {string|undefined} got @param {{date:string, year:string}} noun
    * @returns {{code:string, text:string, points:number, years:number}|null}
    */
   function dateEvidence(have, got, noun) {
     const hy = yearOf(have), gy = yearOf(got); if (!hy || !gy) return null;
-    const h = String(have).trim(), g = String(got).trim(), full = (/** @type {string} */ d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+    const h = String(have).trim(), g = String(got).trim(), full = (/** @type {string} */ d) => /^\d{4}-(?!00)\d{2}-(?!00)\d{2}$/.test(d);
     const approx = /^(ca|cirka|omkr|före|efter|mellan)/i.test(h), d = Math.abs(hy - gy);
     if (!approx && full(h) && full(g) && h === g) return { code: 'date-exact', text: `samma ${noun.date}`, points: 35, years: 0 };
-    if (d === 0) return approx || !full(h) ? { code: 'date-year', text: `samma ${noun.year}`, points: 20, years: 0 } : { code: 'date-year', text: `samma ${noun.year}, men inte samma dag`, points: 8, years: 0 };
+    if (d === 0) return approx || !full(h) || !full(g) ? { code: 'date-year', text: `samma ${noun.year}`, points: 20, years: 0 } : { code: 'date-year', text: `samma ${noun.year}, men inte samma dag`, points: 8, years: 0 };
     if (d <= 2) return { code: 'date-near', text: `${noun.year} skiljer ${d} år (${gy} i arkivet, ${hy} i trädet)`, points: 6, years: d };
     if (approx && d <= 5) return { code: 'date-near', text: `${noun.year} är ungefär detsamma (${gy} i arkivet, ${hy} i trädet)`, points: 0, years: d };
     return { code: 'date-far', text: `${noun.year} stämmer inte (${gy} i arkivet, ${hy} i trädet)`, points: -35, years: d };

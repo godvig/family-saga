@@ -124,6 +124,16 @@ describe('a person\'s own birth', () => {
   });
 });
 
+describe('a date that the book does not have in full', () => {
+  const dated = (tree, book) => candidateScore({ ...persons.elin, birthDate: tree }, birth('Elin', book), { persons, role: 'birth' }).reasons.find((x) => x.code.startsWith('date-'));
+  it('is not held against a tree that has the day', () => {
+    for (const book of ['1887', '1887-05', '1887-05-??', '1887-??-??', '1887-00-00']) expect(dated('1887-05-02', book), book).toMatchObject({ text: 'samma födelseår', points: 20 });
+  });
+  it('still tells two whole dates in the same year apart', () => {
+    expect(dated('1887-05-02', '1887-05-03')).toMatchObject({ text: 'samma födelseår, men inte samma dag', points: 8 });
+  });
+});
+
 describe('the person as a parent', () => {
   const child = birth('Elin', '1887-05-02', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
   it('finds the child of the right couple', () => {
