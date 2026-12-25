@@ -403,8 +403,8 @@ describe('the person as a parent', () => {
     for (const surname of ['Modig', 'Berg', 'Hagelin', 'Ekelöv']) expect(says(`${surname}, Olof`), surname).toEqual([`förnamnet stämmer (${surname}, Olof)`, 'efternamnet stämmer']);
     expect(says('Modig, Olaus')[0]).toBe('ett av förnamnen stämmer (Modig, Olaus)');
     expect(says('Lindmark, Olof')[1]).toBe('efternamnet stämmer inte (Lindmark)');
-    // The question is still asked by the name from birth.
-    expect(archiveQueriesFor(olof, { persons: { ...persons, olof }, places, nowYear: 2026 }).queries.find((x) => x.role === 'child').names).toEqual([{ as: 'father', given: 'Olof', surname: 'Hagelin' }]);
+    // The question is asked by the name from birth first, then by the others.
+    expect(archiveQueriesFor(olof, { persons: { ...persons, olof }, places, nowYear: 2026 }).queries.find((x) => x.role === 'child').names.map((n) => `${n.as} ${n.given} ${n.surname}`)).toEqual(['father Olof Hagelin', 'father Olof Ekelöv', 'father Olof Modig', 'father Olof Berg']);
   });
   it('knows either half of a surname that the tree has both the patronymic and the family name in', () => {
     const olof = { ...persons.olof, surname: 'Nilsson Ekelöv', fatherId: undefined }, tree = { ...persons, olof };
@@ -768,6 +768,17 @@ describe('what to look for', () => {
   it('has no surname to look up when nobody knows it', () => {
     for (const surname of ['?', 'N.N.', 'Okänd', 'Ekelöv']) { const tree = { ...persons, erika: { ...persons.erika, surname } }; expect(about(archiveQueriesFor(tree.elin, { persons: tree, nowYear: 2026 }), 'birth').names[1], surname).toEqual({ as: 'mother', given: 'Erika', surname: '' }); }
   });
+  it('has the other names to try after the first ones: a man\'s other surnames, the halves of a double one, and what somebody was called', () => {
+    const tree = { ...persons, olof: { ...persons.olof, given: 'Lars Olof', callName: 'Olof', surname: 'Nilsson Ekelöv', formerNames: [{ type: 'aka', surname: 'Modig' }] }, erika: { ...persons.erika, given: 'Anna Erika', callName: 'Erika', surname: 'Ekelöv', formerNames: [{ type: 'birth', surname: 'Persdotter Strand' }] } };
+    const names = (id, role) => about(archiveQueriesFor(tree[id], { persons: tree, nowYear: 2026 }), role).names.map((n) => `${n.as} ${n.given} ${n.surname}`);
+    expect(names('elin', 'birth')).toEqual(['father Lars Ekelöv', 'mother Anna Strand', 'father Lars Nilsson', 'father Lars Modig', 'father Olof Ekelöv', 'father Olof Nilsson', 'father Olof Modig', 'mother Anna Persdotter', 'mother Erika Strand', 'mother Erika Persdotter']);
+    expect(names('erika', 'child')).toEqual(['mother Anna Strand', 'mother Anna Persdotter', 'mother Erika Strand', 'mother Erika Persdotter']);
+  });
+  it('does not try the same name twice', () => {
+    const tree = { ...persons, olof: { ...persons.olof, callName: 'Olof', formerNames: [{ type: 'aka', surname: 'Ekelöf' }, { type: 'birth', surname: 'Ekelöv' }] } };
+    expect(about(archiveQueriesFor(tree.olof, { persons: tree, nowYear: 2026 }), 'child').names.map((n) => n.surname)).toEqual(['Ekelöv', 'Ekelöf']);
+    const pelle = { ...persons.olof, given: 'Per', callName: 'Pehr' }; expect(about(archiveQueriesFor(pelle, { persons, nowYear: 2026 }), 'child').names).toEqual([{ as: 'father', given: 'Per', surname: 'Ekelöv' }]);
+  });
   it('looks by a wife\'s surname when it can be her own, though her husband has the same', () => {
     const anders = { given: 'Anders', surname: 'Persson' }, tree = { ...persons, olof: { ...persons.olof, ...anders }, erika: { ...persons.erika, surname: 'Persson' } };
     expect(about(archiveQueriesFor(tree.erika, { persons: tree, nowYear: 2026 }), 'child').names).toEqual([{ as: 'mother', given: 'Erika', surname: 'Persson' }]);
@@ -782,6 +793,25 @@ describe('what to look for', () => {
     const f = { id: 'f', given: 'Per', surname: 'Ek', sex: 'M', birthDate: '1800-01-01' };
     const c = { id: 'c', given: 'Nils', surname: 'Ek', birthDate: '1850-01-01', fatherId: 'p' };
     expect(about(archiveQueriesFor(p, { persons: { p, f, c }, nowYear: 2026 }), 'birth')).toMatchObject({ yearMin: 1816, yearMax: 1834, names: [{ as: 'father', given: 'Per', surname: 'Ek' }] });
+  });
+  it('looks for the brothers and sisters of the known children over thirty years each way, when the parent has no date', () => {
+    const years = (births, extra = {}) => { const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', ...extra }, tree = { p }; births.forEach((birthDate, i) => { tree[`c${i}`] = { id: `c${i}`, given: 'Nils', birthDate, deathDate: '1899', fatherId: 'p' }; }); const r = about(archiveQueriesFor(p, { persons: tree, nowYear: 2026 }), 'child'); return r && [r.yearMin, r.yearMax]; };
+    expect(years(['1850-01-01'])).toEqual([1820, 1880]); expect(years(['1850', '1862'])).toEqual([1832, 1880]);
+    expect(years(['1850'], { deathDate: '1866-01-01' })).toEqual([1820, 1867]); // and no longer than to the year after his death
+    expect(years(['1850'], { deathDate: '1866-01-01', sex: 'K' })).toEqual([1820, 1866]);
+    expect(years(['1850'], { birthDate: 'efter 1825' })).toEqual([1840, 1880]); // nor from before he was sixteen
+    expect(years(['1850'], { birthDate: '1825' })).toEqual([1841, 1885]); // his own year goes first
+    expect(years([], { deathDate: '1866' })).toBeUndefined();
+  });
+  it('goes by the year of the baptism when the tree has no birth', () => {
+    const olof = { ...persons.olof, birthDate: '', events: [{ type: 'Dop', date: '1855-03-04' }] }, tree = { ...persons, olof }, r = archiveQueriesFor(olof, { persons: tree, places, nowYear: 2026 });
+    expect(about(r, 'birth')).toMatchObject({ yearMin: 1854, yearMax: 1856 }); expect(about(r, 'child')).toMatchObject({ yearMin: 1871, yearMax: 1915 });
+    const own = (date) => candidateScore(olof, birth('Olof', date, 'Ekelöv, Nils'), { persons: tree, places, role: 'birth' }).reasons.find((x) => x.code.startsWith('date-'));
+    expect(own('1855-03-01')).toMatchObject({ code: 'date-year', text: 'samma födelseår', points: 20 }); expect(own('1855-03-04').points).toBe(20); expect(own('1815-03-04').code).toBe('date-far');
+    expect(codes(candidateScore(olof, birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika'), { persons: tree, places, role: 'child' }))).toContain('age');
+    // A birth date goes first, and a baptism without a year is none.
+    expect(about(archiveQueriesFor({ ...olof, birthDate: 'ca 1850' }, { persons: tree, nowYear: 2026 }), 'birth')).toMatchObject({ yearMin: 1847, yearMax: 1853 });
+    expect(candidateScore({ ...olof, events: [{ type: 'Dop', date: '' }, { type: 'Dop' }] }, birth('Olof', '1855'), { persons: tree, role: 'birth' }).reasons.map((x) => x.code)).toEqual(['name-given']);
   });
   it('never asks for more than 60 years or for a year in the future', () => {
     for (const id of ['nils', 'olof', 'erika', 'elin', 'karl']) for (const x of q(id).queries) { expect(x.yearMax - x.yearMin).toBeLessThanOrEqual(60); expect(x.yearMax).toBeLessThanOrEqual(2026); }

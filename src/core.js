@@ -1271,6 +1271,8 @@
   const isApprox = (date) => /^(ca|cirka|omkr|~)/i.test(String(date || '').trim());
   /** A date in the tree as the reasons show it: the year, or the words when there are any. @param {string|undefined} date */
   const yearText = (date) => (/^\d/.test(String(date).trim()) ? String(yearOf(date)) : String(date).trim());
+  /** When somebody was born, as the tree has it. Without a birth the year of the baptism will do. @param {any} p @returns {string|undefined} */
+  const birthOf = (p) => { const baptism = yearOf(p.birthDate) ? null : (p.events || []).find((/** @type {any} */ e) => e.type === 'Dop' && yearOf(e.date)); return baptism ? yearText(baptism.date) : p.birthDate; };
   /** Month and day of a date, and nothing for what cannot be read: the registers have 1887-05-?? and 1887-00-00. @param {string|undefined} date */
   const dayIn = (date) => (String(date).trim().match(/^\d{4}-(\d{1,2})(?:-(\d{1,2}))?/) || []).slice(1).map(Number);
 
@@ -1357,10 +1359,10 @@
       return out;
     };
 
-    const born = yearsIn(person.birthDate), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
+    const born = yearsIn(birthOf(person)), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
     /** Was somebody alive and grown up in the year of the record, and not too old to be a parent when it says so? A father can have died before the child was born. @param {any} p @param {string} side */
     const inTheirTime = (p, side) => {
-      const b = yearsIn(p.birthDate), d = yearsIn(p.deathDate);
+      const b = yearsIn(birthOf(p)), d = yearsIn(p.deathDate);
       return !cy || ((!b || (cy - b[0] >= 14 && !(cy - b[1] > OLDEST[side] + 4))) && (!d || cy <= d[1] + (side === 'father' ? 1 : 0)));
     };
 
@@ -1397,7 +1399,7 @@
       const noun = { date: 'födelsedatum', year: 'födelseår' };
       reasons.push(...givenReasons('child', 30));
       if (/^[MK]{2}$/.test(`${person.sex}${cand.sex}`) && person.sex !== cand.sex) reasons.push({ code: 'sex-differs', text: `arkivet har en ${cand.sex === 'M' ? 'pojke' : 'flicka'}`, points: -40 });
-      const d = dateEvidence(person.birthDate, cand.date, noun);
+      const d = dateEvidence(birthOf(person), cand.date, noun);
       if (d) {
         reasons.push(d);
         if (d.code === 'date-far' && d.years >= 15) reasons.push({ code: 'generation', text: 'troligen en annan generation', points: -15 });
@@ -1480,14 +1482,23 @@
     const kids = kidsIn(ctx), living = (/** @type {any} */ p) => isLiving(p, persons, nowYear, kids);
     if (living(person)) return { queries, skipped, refused: 'living' };
 
-    /** Somebody as they are looked up: the first given name, and the surname at birth. A husband's is no use, but a patronymic can be a wife's own as well. */
-    const named = (/** @type {string} */ as, /** @type {any} */ p) => {
-      const surname = surnamesOf(p)[0] || '';
-      return { as, given: givenTokens(p)[0] || '', surname: isPatronymic(surname) || !hasHusbandsName(p, partnersIn(p, ctx)) ? surname : '' };
+    /**
+     * The names to look somebody up by, the likeliest first: the first given name with the surname from birth, then the other
+     * surnames, since a soldier had one of his own, and then the name that they were called. For a woman the surnames after the
+     * first are from marriages. When all she has is a husband's it is no use, unless it is a patronymic: that can be hers as well.
+     * @param {string} as @param {any} p
+     */
+    const named = (as, p) => {
+      const known = surnamesOf(p).slice(0, p.sex === 'K' ? 1 : undefined).flatMap((s) => surnamesIn(parseRegisterName(`${s},`)));
+      const surnames = known.length && (isPatronymic(known[0]) || !hasHusbandsName(p, partnersIn(p, ctx))) ? known : [''], seen = new Set();
+      return [givenTokens(p)[0] || '', ...givenWords(p.callName || '').slice(0, 1)].flatMap((given) => surnames.map((surname) => ({ as, given, surname })))
+        .filter((n) => { const key = `${foldName(n.given)} ${foldName(n.surname)}`; return !seen.has(key) && seen.add(key); });
     };
+    /** The names of two people, or of one, in the order to try them: the likeliest of each before the others. @param {any[][]} lists */
+    const inTurn = (lists) => [...lists.flatMap((l) => l.slice(0, 1)), ...lists.flatMap((l) => l.slice(1))];
     const usable = (/** @type {any} */ p) => isName(givenTokens(p).join(' ')) && !living(p);
     /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
-    const self = (/** @type {string} */ man, /** @type {string} */ woman) => (person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person));
+    const self = (/** @type {string} */ man, /** @type {string} */ woman) => inTurn((person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person)));
     const window = (/** @type {number} */ a, /** @type {number} */ b) => { const lo = Math.max(1500, Math.round(a)), hi = Math.min(nowYear, Math.round(b)); return lo <= hi && hi - lo <= 60 ? { yearMin: lo, yearMax: hi } : null; };
     const add = (/** @type {'birth'|'marriage'|'child'} */ role, /** @type {string} */ label, /** @type {any[]} */ names, /** @type {{yearMin:number, yearMax:number}} */ w) => {
       const kind = role === 'marriage' ? 'marriage' : 'birth', places = placesOf(person, role, ctx);
@@ -1511,19 +1522,19 @@
       return within(lo, hi) || within(-Infinity, Infinity);
     };
     const parents = [['father', persons[person.fatherId]], ['mother', persons[person.motherId]]].filter(([, p]) => p);
-    const spans = (/** @type {any[]} */ people) => /** @type {[number, number][]} */ (people.map((p) => yearsIn(p.birthDate)).filter(Boolean));
+    const spans = (/** @type {any[]} */ people) => /** @type {[number, number][]} */ (people.map((p) => yearsIn(birthOf(p))).filter(Boolean));
     const parentSpans = spans(parents.map(([, p]) => p)), kidSpans = spans(kids.get(person.id) || []);
-    const kidYears = (kids.get(person.id) || []).map((c) => yearOf(c.birthDate)).filter((y) => !!y);
-    const lifetime = yearsIn(person.birthDate), died = (yearsIn(person.deathDate) || [0, Infinity])[1];
+    const kidYears = /** @type {number[]} */ ((kids.get(person.id) || []).map((c) => yearOf(birthOf(c))).filter(Boolean));
+    const birthDate = birthOf(person), lifetime = yearsIn(birthDate), died = (yearsIn(person.deathDate) || [0, Infinity])[1];
 
     /** Years the person can have been born in: their own date, as far as the parents and the children allow when it leaves that open. */
-    const born = reach(person.birthDate, Math.max(...parentSpans.map(([a]) => a + 16), ...kidSpans.map(([a]) => a - 55)), Math.min(...parentSpans.map(([, b]) => b + 55), ...kidSpans.map(([, b]) => b - 16), died));
+    const born = reach(birthDate, Math.max(...parentSpans.map(([a]) => a + 16), ...kidSpans.map(([a]) => a - 55)), Math.min(...parentSpans.map(([, b]) => b + 55), ...kidSpans.map(([, b]) => b - 16), died));
     const mid = born ? (born[0] + born[1]) / 2 : null;
     const noYears = 'trädet har inga årtal att utgå från';
 
     // Own birth. The register has the child's given names only, so it is found by the parents, or in the parish.
     {
-      const label = 'Födelse', w = born && window(born[0], born[1]), names = parents.filter(([, p]) => usable(p)).map(([as, p]) => named(as, p));
+      const label = 'Födelse', w = born && window(born[0], born[1]), names = inTurn(parents.filter(([, p]) => usable(p)).map(([as, p]) => named(as, p)));
       if (!w) skip('birth', label, noYears);
       else if (names.length || placesOf(person, 'birth', ctx).length) add('birth', label, names, w);
       else skip('birth', label, parents.some(([, p]) => living(p)) ? 'föräldern räknas som levande, så appen söker inte på namnet' : 'trädet har varken föräldrar eller födelseort');
@@ -1553,10 +1564,12 @@
       }
     }
 
-    // Children: the person is searched as a parent. Mothers bear children to about 46, fathers to about 60.
+    // Children: the person is searched as a parent. Mothers bear children to about 46, fathers to about 60. When the tree leaves
+    // the parent's year open, the children it has say more: the others were born within thirty years of each of them.
     {
-      const label = 'Barn', span = person.sex === 'K' ? 46 : 60;
-      const w = mid && window(mid + 16, Math.min(mid + span, died + (person.sex === 'K' ? 0 : 1)));
+      const label = 'Barn', span = person.sex === 'K' ? 46 : 60, dead = died + (person.sex === 'K' ? 0 : 1);
+      const byKids = born && kidYears.length > 0 && !(lifetime && lifetime[0] === lifetime[1]);
+      const w = byKids ? window(Math.max(born[0] + 16, Math.max(...kidYears) - 30), Math.min(born[1] + span, Math.min(...kidYears) + 30, dead)) : mid && window(mid + 16, Math.min(mid + span, dead));
       if (!usable(person)) skip('child', label, 'namn saknas');
       else if (!w) skip('child', label, mid ? 'personen dog före barnafödande ålder' : noYears);
       else add('child', label, self('father', 'mother'), w);
