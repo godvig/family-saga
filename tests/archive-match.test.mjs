@@ -374,6 +374,18 @@ describe('a record from another parish than the tree has', () => {
     const from = { ...persons, erika: { ...persons.erika, birthPlace: 'pl_vi' } };
     expect(candidateScore(from.olof, birth('Hilda', '1885-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), { persons: from, role: 'child', placeName: (id) => ({ ...places, pl_vi: 'Vinnarp' })[id] || '' }).level).toBe('strong');
   });
+  it('is no hit when only the name of a parent or a spouse fits: such namesakes are everywhere', () => {
+    const child = (mother, parish) => score('olof', birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', mother, parish), 'child').level;
+    for (const mother of ['Berg, Anna', 'Berg, Erika', '']) expect(child(mother, 'Vinnarp'), mother).toBe('weak');
+    expect(child('Strand, Erika', 'Vinnarp')).toBe('maybe'); // the same couple can have moved
+    for (const mother of ['Berg, Anna', 'Berg, Erika', '']) expect(child(mother, 'Sälgsjö'), mother).toBe('maybe'); // at home it can be a wife the tree lacks
+    const undated = { ...persons.olof, events: [] }, banns = (bride, parish) => candidateScore(undated, wedding('Nilsson Ekelöv, Olof', bride, '1884-02-28', parish), ctx('marriage')).level;
+    expect(banns('Berg, Anna', 'Vinnarp')).toBe('weak'); expect(banns('Strand, Erika', 'Vinnarp')).toBe('maybe'); expect(banns('Strand, Erika', 'Sälgsjö')).toBe('strong');
+  });
+  it('leaves the other parent to decide for a child when the tree has no place for the family', () => {
+    const child = (mother) => candidateScore(persons.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', mother, 'Vinnarp'), { persons, role: 'child', placeName: () => '' }).level;
+    expect(child('Berg, Anna')).toBe('weak'); expect(child('Berg, Erika')).toBe('maybe'); expect(child('')).toBe('maybe');
+  });
   it('can be likely for a child when the tree has no place for the family', () => {
     const r = candidateScore(persons.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), { persons, role: 'child', placeName: () => '' });
     expect(r.level).toBe('strong'); expect(codes(r).filter((c) => c.startsWith('parish'))).toEqual([]);

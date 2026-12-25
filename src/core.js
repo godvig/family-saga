@@ -1288,11 +1288,11 @@
      * are the right couple with another surname in the book. So the given name alone says nothing.
      * @returns {Reason[]}
      */
-    const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
+    const partnerReasons = (/** @type {string} */ side) => {
       const { rec, spelt, surnames } = named(side), known = partnersIn(person, ctx).map((p) => ({ p, given: bestGiven(givenTokens(p), spelt) })).filter((x) => x.given !== 'unknown');
       if (!known.length) return [];
       const alike = known.filter(({ given }) => given === 'same' || given === 'variant');
-      if (!alike.length) return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
+      if (!alike.length) return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
       if (alike.some(({ p }) => { const fit = surnameFit(p, surnames); return !fit || fit.own || fit.patronym; })) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
       return [{ code: 'partner-given', text: `partnerns förnamn stämmer, men inte efternamnet (${rec})`, points: 0 }];
     };
@@ -1337,7 +1337,7 @@
       let best = /** @type {Reason[]|null} */ (null), bestSum = -Infinity;
       for (const side of sides) {
         if (!named(side).rec) continue;
-        const rs = [...nameReasons(side), ...partnerReasons(other[/** @type {'father'} */ (side)], role === 'child' ? -8 : -15)];
+        const rs = [...nameReasons(side), ...partnerReasons(other[/** @type {'father'} */ (side)])];
         const sum = rs.reduce((a, r) => a + r.points, 0);
         if (sum > bestSum) { best = rs; bestSum = sum; }
       }
@@ -1363,7 +1363,9 @@
         }
         if (dy && cy && cy > dy) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död ${dy}`, points: -50 });
       }
-      if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: 0 });
+      // These records are found by the name, so a name and a reasonable age are what all the namesakes have, and one in a hundred
+      // of them lived in the same parish. Elsewhere it takes more than that to be possible.
+      if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: -10 });
     }
     const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), elsewhere = places.length > 0 && !here;
     return { score, level: score >= ARCHIVE_SCORE.strong && !elsewhere ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
