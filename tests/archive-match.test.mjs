@@ -196,6 +196,15 @@ describe('the person as a parent', () => {
     expect(surname('Larsson, Olof').code).toBe('surname-differs');
     expect(surname('Nilsson Ekelöv, Olof').text).toBe('efternamnet stämmer');
   });
+  it('knows the person by the other names that the tree has: one as a soldier, one from an earlier marriage', () => {
+    const olof = { ...persons.olof, formerNames: [{ type: 'aka', surname: 'Modig' }, { type: 'aka', given: 'Olaus' }, { type: 'married', surname: 'Berg' }, { type: 'birth', surname: 'Hagelin' }] };
+    const says = (father) => candidateScore(olof, birth('Hilda', '1890-01-01', father, 'Strand, Erika', 'Sälgsjö'), { persons: { ...persons, olof }, places, role: 'child' }).reasons.slice(0, 2).map((x) => x.text);
+    for (const surname of ['Modig', 'Berg', 'Hagelin', 'Ekelöv']) expect(says(`${surname}, Olof`), surname).toEqual([`förnamnet stämmer (${surname}, Olof)`, 'efternamnet stämmer']);
+    expect(says('Modig, Olaus')[0]).toBe('ett av förnamnen stämmer (Modig, Olaus)');
+    expect(says('Lindmark, Olof')[1]).toBe('efternamnet stämmer inte (Lindmark)');
+    // The question is still asked by the name from birth.
+    expect(archiveQueriesFor(olof, { persons: { ...persons, olof }, places, nowYear: 2026 }).queries.find((x) => x.role === 'child').names).toEqual([{ as: 'father', given: 'Olof', surname: 'Hagelin' }]);
+  });
   it('knows either half of a surname that the tree has both the patronymic and the family name in', () => {
     const olof = { ...persons.olof, surname: 'Nilsson Ekelöv', fatherId: undefined }, tree = { ...persons, olof };
     const surname = (father) => candidateScore(olof, birth('Hilda', '1890-01-01', father, 'Strand, Erika', 'Sälgsjö'), { persons: tree, places, role: 'child' }).reasons.find((x) => x.code.startsWith('surname')).code;

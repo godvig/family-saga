@@ -1136,16 +1136,16 @@
   /** Read the name of a child in a birth record, where the registers have given names only: the last of them is no surname. @param {string} s */
   const parseChildName = (s) => ({ raw: s, given: s.split(/[\s,-]+/).filter(Boolean), patronym: '', family: '' });
 
-  /** Given names to compare: the given names, then the call name. @param {any} p */
+  /** Given names to compare: the given names, then the call name and any former ones. @param {any} p @returns {string[]} */
   const givenTokens = (p) => {
-    const g = String(p.given || '').replace(/\*/g, '').split(/[\s-]+/).filter(Boolean), c = String(p.callName || '').trim();
-    if (c && !g.some((x) => foldName(x) === foldName(c))) g.push(c);
+    const g = String(p.given || '').replace(/\*/g, '').split(/[\s-]+/).filter(Boolean);
+    for (const c of [p.callName, ...(p.formerNames || []).map((/** @type {any} */ n) => n.given)]) for (const x of String(c || '').split(/[\s-]+/)) if (x && !g.some((y) => foldName(y) === foldName(x))) g.push(x);
     return g;
   };
   /** Does anybody know these given names? Nothing, a question mark and "N.N." are no names. @param {string[]} given */
   const isNamed = (given) => given.some((x) => foldName(x)) && !/^(n\W*n\W*|okän[dt])$/i.test(given.join(' '));
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
-  const surnamesOf = (p) => [...new Set([...(p.formerNames || []).filter((/** @type {any} */ n) => n.type === 'birth' && n.surname).map((/** @type {any} */ n) => n.surname), p.surname].filter(Boolean))];
+  const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(Boolean))]; };
 
   /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
   const surnamesIn = (n) => [n.family, n.patronym].filter(Boolean);
