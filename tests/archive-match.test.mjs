@@ -134,6 +134,55 @@ describe('a date that the book does not have in full', () => {
   it('still tells two whole dates in the same year apart', () => {
     expect(dated('1887-05-02', '1887-05-03')).toMatchObject({ text: 'samma födelseår, men inte samma dag', points: 8 });
   });
+  it('is another day when the months tell that much', () => {
+    for (const [tree, book] of [['1887-05', '1887-09-03'], ['1887-05-02', '1887-09-??'], ['1887-05-02', '1887-09']]) expect(dated(tree, book), `${tree} / ${book}`).toMatchObject({ points: 8 });
+    expect(dated('1887-05', '1887-05-03')).toMatchObject({ points: 20 });
+  });
+  it('is the same day when the tree has it without the zeros', () => {
+    expect(dated('1887-5-2', '1887-05-02')).toMatchObject({ code: 'date-exact', points: 35 });
+  });
+});
+
+describe('a date in the tree that leaves the year open', () => {
+  // As GEDCOM files have it, and the import writes it: BEF 1850, AFT 1850, BET 1840 AND 1850.
+  const dated = (tree, book) => { const r = candidateScore({ ...persons.elin, birthDate: tree }, birth('Elin', book), { persons, role: 'birth' }).reasons.find((x) => x.code.startsWith('date-')); return [r.code, r.points]; };
+  it('fits every year between two', () => {
+    for (const book of ['1840-01-01', '1845-01-01', '1850-01-01']) expect(dated('mellan 1840 och 1850', book), book).toEqual(['date-near', 6]);
+    for (const book of ['1839-01-01', '1852-01-01']) expect(dated('mellan 1840-05-01 och 1850', book), book).toEqual(['date-near', 0]);
+    for (const book of ['1836-01-01', '1853-01-01']) expect(dated('mellan 1840 och 1850', book), book).toEqual(['date-far', -35]);
+  });
+  it('fits every year before or after one, without speaking for any of them', () => {
+    for (const [tree, book] of [['före 1850', '1849-01-01'], ['före 1850', '1815-01-01'], ['efter 1850', '1851-01-01'], ['efter 1850', '1885-01-01']]) expect(dated(tree, book), `${tree} / ${book}`).toEqual(['date-near', 0]);
+    for (const [tree, book] of [['före 1850', '1854-01-01'], ['efter 1850', '1846-01-01']]) expect(dated(tree, book), `${tree} / ${book}`).toEqual(['date-far', -35]);
+  });
+  it('is shown the way the tree has it', () => {
+    const text = (tree, book) => candidateScore({ ...persons.elin, birthDate: tree }, birth('Elin', book), { persons, role: 'birth' }).reasons.find((x) => x.code.startsWith('date-')).text;
+    expect(text('före 1850', '1835-02-03')).toBe('födelseåret går ihop med trädet (1835 i arkivet, före 1850 i trädet)');
+    expect(text('mellan 1840 och 1850', '1862')).toBe('födelseåret stämmer inte (1862 i arkivet, mellan 1840 och 1850 i trädet)');
+    expect(text('ca 1850', '1854')).toBe('födelseåret är ungefär detsamma (1854 i arkivet, ca 1850 i trädet)');
+    expect(text('1850-02-03', '1852')).toBe('födelseåret skiljer 2 år (1852 i arkivet, 1850 i trädet)');
+  });
+  it('makes a parent too young or too old only when every year does', () => {
+    const age = (birthDate, book) => { const r = candidateScore({ ...persons.olof, birthDate }, birth('X', book, 'Ekelöv, Olof'), { persons, role: 'child' }).reasons.find((x) => x.code === 'age'); return r && [r.points, r.text]; };
+    expect(age('före 1850', '1856')).toBeUndefined(); expect(age('efter 1850', '1890')).toBeUndefined();
+    expect(age('före 1850', '1925')).toEqual([-40, 'personen skulle ha varit minst 75 år vid barnets födelse']);
+    expect(age('efter 1850', '1856')).toEqual([-45, 'personen var högst 6 år vid barnets födelse']);
+    expect(age('mellan 1820 och 1830', '1856')).toEqual([8, 'rimlig ålder vid barnets födelse (26–36 år)']);
+    expect(age('mellan 1800 och 1845', '1856')).toBeUndefined();
+    expect(age('1820', '1856')).toEqual([8, 'rimlig ålder vid barnets födelse (36 år)']);
+  });
+  it('does the same for a spouse', () => {
+    const age = (birthDate, date) => { const r = candidateScore({ ...persons.olof, events: [], birthDate }, wedding('Ekelöv, Olof', 'Strand, Erika', date), { persons, role: 'marriage' }).reasons.find((x) => x.code === 'age'); return r && r.points; };
+    expect(age('före 1850', '1856')).toBeUndefined(); expect(age('efter 1850', '1856')).toBe(-45); expect(age('mellan 1820 och 1830', '1856')).toBe(4);
+  });
+  it('says so when the person was not born yet', () => {
+    expect(score('olof', birth('X', '1850-01-01', 'Ekelöv, Olof'), 'child').reasons.find((x) => x.code === 'age')).toEqual({ code: 'age', text: 'personen var inte född 1850', points: -45 });
+  });
+  it('puts a child or a wedding after the death only when it is after every year', () => {
+    const late = (deathDate, year) => [candidateScore({ ...persons.olof, deathDate }, birth('X', year, 'Ekelöv, Olof'), { persons, role: 'child' }), candidateScore({ ...persons.olof, deathDate }, wedding('Ekelöv, Olof', 'Strand, Erika', year), { persons, role: 'marriage' })].map((r) => codes(r).includes('after-death'));
+    expect(late('efter 1890', '1895')).toEqual([false, false]); expect(late('mellan 1890 och 1900', '1895')).toEqual([false, false]);
+    expect(late('före 1890', '1895')).toEqual([true, true]); expect(late('mellan 1890 och 1900', '1905')).toEqual([true, true]);
+  });
 });
 
 describe('a given name that nobody knows', () => {
@@ -542,6 +591,28 @@ describe('what to look for', () => {
     expect(own('ca 1820')).toMatchObject({ yearMin: 1817, yearMax: 1823 });
     expect(own('1820-06-15')).toMatchObject({ yearMin: 1819, yearMax: 1821 });
     expect(at('1820')).toMatchObject({ yearMin: 1836, yearMax: 1880 });
+  });
+  it('searches all the years that an open date leaves, as far as the family allows', () => {
+    const at = (birthDate, role = 'birth', more = {}) => { const r = about(archiveQueriesFor({ ...persons.olof, birthDate, ...more }, { persons, nowYear: 2026 }), role); return [r.yearMin, r.yearMax]; };
+    expect(at('mellan 1850 och 1860')).toEqual([1849, 1861]);
+    expect(at('mellan 1800 och 1900')).toEqual([1836, 1871]);
+    expect(at('före 1850')).toEqual([1836, 1851]); // the father was born in 1820
+    expect(at('efter 1850')).toEqual([1849, 1871]); // and the eldest child in 1887
+    const alone = { id: 'a', given: 'Alma', surname: 'Ek', sex: 'K', birthPlace: 'pl_sa', deathDate: 'efter 1890' }, own = (birthDate, role) => { const r = about(archiveQueriesFor({ ...alone, birthDate }, { persons: { a: alone }, places, nowYear: 2026 }), role); return [r.yearMin, r.yearMax]; };
+    expect(own('före 1850', 'birth')).toEqual([1811, 1851]); expect(own('efter 1850', 'birth')).toEqual([1849, 1889]);
+    expect(own('1850', 'child')).toEqual([1866, 1896]); // she can have lived long after 1890
+  });
+  it('goes by all the years that the dates of the parents and the children leave', () => {
+    const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', fatherId: 'f', deathDate: '1900-01-01' }, own = (father, child) => { const r = about(archiveQueriesFor(p, { persons: { p, f: { id: 'f', given: 'Per', surname: 'Ek', sex: 'M', birthDate: father }, c: { id: 'c', given: 'Nils', surname: 'Ek', birthDate: child, fatherId: 'p' } }, nowYear: 2026 }), 'birth'); return r && [r.yearMin, r.yearMax]; };
+    expect(own('före 1800', '1830')).toEqual([1775, 1814]); // the father can have been born long before 1800
+    expect(own('1800', 'efter 1830')).toEqual([1816, 1855]);
+    expect(own('mellan 1790 och 1800', '1840')).toEqual([1806, 1824]);
+  });
+  it('looks for a wedding in all the years that its date leaves', () => {
+    const at = (date) => { const r = about(archiveQueriesFor({ ...persons.olof, events: [{ type: 'Vigsel', date }] }, { persons, nowYear: 2026 }), 'marriage'); return [r.label, r.yearMin, r.yearMax]; };
+    expect(at('mellan 1884 och 1888')).toEqual(['Vigsel mellan 1884 och 1888', 1883, 1889]);
+    expect(at('före 1888')).toEqual(['Vigsel före 1888', 1871, 1889]); // sixteen years after his birth at the earliest
+    expect(at('ca 1884')).toEqual(['Vigsel ca 1884', 1881, 1887]); expect(at('1884-02-28')).toEqual(['Vigsel 1884', 1883, 1885]);
   });
   it('keeps the neighbouring year when a firm date is next to New Year', () => {
     const at = (birthDate) => about(archiveQueriesFor({ ...persons.olof, birthDate }, { persons, nowYear: 2026 }), 'birth');

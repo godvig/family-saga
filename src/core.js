@@ -1150,7 +1150,7 @@
     return g;
   };
   /** Does anybody know this name? Nothing, a question mark, "N.N." and "Okänd" are no names. @param {string|undefined|null} name */
-  const isName = (name) => { const s = String(name || '').replace(/[\s.,:;()?!"'*…–-]/g, ''); return !!foldName(s) && !/^(nn|okän[dt])$/i.test(s); };
+  const isName = (name) => !/^\P{L}*(n\P{L}*n|okän[dt])?\P{L}*$/iu.test(name || '');
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
   const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(isName))]; };
 
@@ -1233,21 +1233,41 @@
   }
 
   /**
-   * How a tree date and a register date compare. Exact date, same year, a couple of years off,
-   * or far off. `years` is the gap in years. Null when either side has no year.
-   * Where the book cannot be read the registers have 1887-05-?? or 1887-00-00: that is the year, not another day.
+   * The years that a date in the tree allows: one, or any between two ("mellan 1840 och 1850"), or all before or after one
+   * ("före 1850", "efter 1850"). "ca 1850" is 1850. Null when it has no year.
+   * @param {string|undefined} date @returns {[number, number]|null}
+   */
+  function yearsIn(date) {
+    const s = String(date || '').trim(), [a, b] = (s.match(/\d{4}/g) || []).map(Number); if (!a) return null;
+    if (/^(före|fore|innan)/i.test(s)) return [-Infinity, a];
+    if (/^efter/i.test(s)) return [a, Infinity];
+    return /^mellan/i.test(s) && b ? [Math.min(a, b), Math.max(a, b)] : [a, a];
+  }
+  /** Is this date about a year and no more? @param {string|undefined} date */
+  const isApprox = (date) => /^(ca|cirka|omkr|~)/i.test(String(date || '').trim());
+  /** A date in the tree as the reasons show it: the year, or the words when there are any. @param {string|undefined} date */
+  const yearText = (date) => (/^\d/.test(String(date).trim()) ? String(yearOf(date)) : String(date).trim());
+  /** Month and day of a date, and nothing for what cannot be read: the registers have 1887-05-?? and 1887-00-00. @param {string|undefined} date */
+  const dayIn = (date) => (String(date).trim().match(/^\d{4}-(\d{1,2})(?:-(\d{1,2}))?/) || []).slice(1).map(Number);
+
+  /**
+   * How a tree date and a register date compare: the same day, the same year, a couple of years off, or far off. `years` is
+   * the gap in years, from the nearest one that the tree allows. Null when either side has no year.
    * @param {string|undefined} have @param {string|undefined} got @param {{date:string, year:string}} noun
    * @returns {{code:string, text:string, points:number, years:number}|null}
    */
   function dateEvidence(have, got, noun) {
-    const hy = yearOf(have), gy = yearOf(got); if (!hy || !gy) return null;
-    const h = String(have).trim(), g = String(got).trim(), full = (/** @type {string} */ d) => /^\d{4}-(?!00)\d{2}-(?!00)\d{2}$/.test(d);
-    const approx = /^(ca|cirka|omkr|före|efter|mellan)/i.test(h), d = Math.abs(hy - gy);
-    if (!approx && full(h) && full(g) && h === g) return { code: 'date-exact', text: `samma ${noun.date}`, points: 35, years: 0 };
-    if (d === 0) return approx || !full(h) || !full(g) ? { code: 'date-year', text: `samma ${noun.year}`, points: 20, years: 0 } : { code: 'date-year', text: `samma ${noun.year}, men inte samma dag`, points: 8, years: 0 };
-    if (d <= 2) return { code: 'date-near', text: `${noun.year} skiljer ${d} år (${gy} i arkivet, ${hy} i trädet)`, points: 6, years: d };
-    if (approx && d <= 5) return { code: 'date-near', text: `${noun.year} är ungefär detsamma (${gy} i arkivet, ${hy} i trädet)`, points: 0, years: d };
-    return { code: 'date-far', text: `${noun.year} stämmer inte (${gy} i arkivet, ${hy} i trädet)`, points: -35, years: d };
+    const span = yearsIn(have), gy = yearOf(got); if (!span || !gy) return null;
+    const [lo, hi] = span, open = hi > lo, years = Math.max(lo - gy, gy - hi, 0), both = `(${gy} i arkivet, ${yearText(have)} i trädet)`;
+    if (!years && open) return { code: 'date-near', text: `${noun.year}et går ihop med trädet ${both}`, points: isFinite(hi - lo) ? 6 : 0, years };
+    if (!years) {
+      const [hm, hd] = dayIn(have), [gm, gd] = dayIn(got);
+      if (hm && hd && hm === gm && hd === gd) return { code: 'date-exact', text: `samma ${noun.date}`, points: 35, years };
+      return (hm && gm && hm !== gm) || (hd && gd && hd !== gd) ? { code: 'date-year', text: `samma ${noun.year}, men inte samma dag`, points: 8, years } : { code: 'date-year', text: `samma ${noun.year}`, points: 20, years };
+    }
+    if (years <= 2) return { code: 'date-near', text: `${noun.year}et skiljer ${years} år ${both}`, points: open ? 0 : 6, years };
+    if (years <= 5 && isApprox(have)) return { code: 'date-near', text: `${noun.year}et är ungefär detsamma ${both}`, points: 0, years };
+    return { code: 'date-far', text: `${noun.year}et stämmer inte ${both}`, points: -35, years };
   }
 
   /**
@@ -1324,7 +1344,15 @@
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: -15 }];
     };
 
-    const by = yearOf(person.birthDate), dy = yearOf(person.deathDate), cy = yearOf(cand.date);
+    const born = yearsIn(person.birthDate), died = yearsIn(person.deathDate), cy = yearOf(cand.date);
+    /** Evidence from the person's age then: too young, too old or as one would think, each when it goes for all the years that the tree allows. @returns {Reason[]} */
+    const ageReasons = (/** @type {string} */ then, /** @type {number} */ low, /** @type {number} */ high, /** @type {number} */ tooOld, /** @type {number} */ points) => {
+      if (!born || !cy) return [];
+      const least = cy - born[1], most = cy - born[0], open = most > least;
+      if (most < 14) return [{ code: 'age', text: most < 0 ? `personen var inte född ${cy}` : `personen var ${open ? 'högst' : 'bara'} ${most} år ${then}`, points: -45 }];
+      if (least > tooOld) return [{ code: 'age', text: `personen skulle ha varit ${open ? 'minst ' : ''}${least} år ${then}`, points: -40 }];
+      return least >= low && most <= high ? [{ code: 'age', text: `rimlig ålder ${then} (${open ? `${least}–${most}` : least} år)`, points }] : [];
+    };
     const places = cand.parish ? placesOf(person, role, ctx) : [], here = places.find((name) => parishMatch(name, cand.parish));
     /** @type {Reason[]} */ let reasons = [];
 
@@ -1372,23 +1400,14 @@
       const parentSide = person.sex === 'M' ? 'father' : person.sex === 'K' ? 'mother' : '';
 
       if (role === 'child') {
-        if (by && cy) {
-          const age = cy - by, lo = 15, hi = parentSide === 'mother' ? 46 : parentSide === 'father' ? 65 : 55;
-          if (age < 14) reasons.push({ code: 'age', text: `personen var bara ${age} år vid barnets födelse`, points: -45 });
-          else if (age > hi + 4) reasons.push({ code: 'age', text: `personen skulle ha varit ${age} år vid barnets födelse`, points: -40 });
-          else if (age >= lo && age <= hi) reasons.push({ code: 'age', text: `rimlig ålder vid barnets födelse (${age} år)`, points: 8 });
-        }
-        if (dy && cy && cy > dy + (parentSide === 'mother' ? 0 : 1)) reasons.push({ code: 'after-death', text: `barnet föddes ${cy}, efter personens död ${dy}`, points: -50 });
+        const oldest = parentSide === 'mother' ? 46 : parentSide === 'father' ? 65 : 55;
+        reasons.push(...ageReasons('vid barnets födelse', 15, oldest, oldest + 4, 8));
+        if (died && cy && cy > died[1] + (parentSide === 'mother' ? 0 : 1)) reasons.push({ code: 'after-death', text: `barnet föddes ${cy}, efter personens död (${yearText(person.deathDate)})`, points: -50 });
       } else {
         const wed = (person.events || []).filter((/** @type {any} */ e) => e.type === 'Vigsel' && e.date);
         const ds = wed.map((/** @type {any} */ e) => dateEvidence(e.date, cand.date, { date: 'vigseldatum', year: 'vigselår' })).filter(Boolean).sort((a, b) => /** @type {any} */ (b).points - /** @type {any} */ (a).points);
-        if (ds.length) reasons.push(/** @type {Reason} */ (ds[0]));
-        else if (by && cy) {
-          const age = cy - by;
-          if (age < 14) reasons.push({ code: 'age', text: `personen var bara ${age} år vid vigseln`, points: -45 });
-          else if (age >= 16 && age <= 70) reasons.push({ code: 'age', text: `rimlig ålder vid vigseln (${age} år)`, points: 4 });
-        }
-        if (dy && cy && cy > dy) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död ${dy}`, points: -50 });
+        reasons.push(...(ds.length ? [/** @type {Reason} */ (ds[0])] : ageReasons('vid vigseln', 16, 70, Infinity, 4)));
+        if (died && cy && cy > died[1]) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död (${yearText(person.deathDate)})`, points: -50 });
       }
       // These records are found by the name, so a name and a reasonable age are what all the namesakes have, and one in a hundred
       // of them lived in the same parish. Elsewhere it takes more than that to be possible.
@@ -1434,25 +1453,29 @@
     };
     const skip = (/** @type {string} */ role, /** @type {string} */ label, /** @type {string} */ reason) => skipped.push({ role, label, reason });
 
-    /** Years either side of a recorded date to search: 3 for "ca"/"före"/etc., else 1, even for a full date, since the
-     *  tree's year can be one off and an exact year would lose the record without a word. One year either side also
-     *  covers a date next to New Year, where the record may be written in the other year. */
-    const radius = (/** @type {any} */ d) => (/^(ca|cirka|omkr|före|efter|mellan)/i.test(String(d || '').trim()) ? 3 : 1);
-    const by = yearOf(person.birthDate), dy = yearOf(person.deathDate);
+    /** Years either side of a date to search: 3 for "ca", else 1, even for a full date, since the tree's year can be one off
+     *  and an exact year would lose the record without a word. One year either side also covers a date next to New Year,
+     *  where the record may be written in the other year. */
+    const radius = (/** @type {string|undefined} */ date) => (isApprox(date) ? 3 : 1);
+    /** The years to search for a date. When it is missing, or leaves the year open ("före 1850"), they end at `lo` and `hi`, what the family allows; "före" and "efter" go 40 years when that says nothing. @param {string|undefined} date @param {number} lo @param {number} hi @returns {[number, number]|null} */
+    const reach = (date, lo, hi) => {
+      const span = yearsIn(date), [a, b] = span || [-Infinity, Infinity], r = radius(date); if (a === b) return [a - r, b + r];
+      const within = (/** @type {number} */ min, /** @type {number} */ max) => {
+        let from = Math.max(a - r, min), to = Math.min(b + r, max);
+        if (span && from === -Infinity) from = to - 40;
+        if (span && to === Infinity) to = from + 40;
+        return isFinite(to - from) && from <= to ? /** @type {[number, number]} */ ([from, to]) : null;
+      };
+      return within(lo, hi) || within(-Infinity, Infinity);
+    };
     const parents = [['father', persons[person.fatherId]], ['mother', persons[person.motherId]]].filter(([, p]) => p);
-    const parentYears = parents.map(([, p]) => yearOf(p.birthDate)).filter((y) => !!y);
+    const spans = (/** @type {any[]} */ people) => /** @type {[number, number][]} */ (people.map((p) => yearsIn(p.birthDate)).filter(Boolean));
+    const parentSpans = spans(parents.map(([, p]) => p)), kidSpans = spans(kids.get(person.id) || []);
     const kidYears = (kids.get(person.id) || []).map((c) => yearOf(c.birthDate)).filter((y) => !!y);
+    const lifetime = yearsIn(person.birthDate), died = (yearsIn(person.deathDate) || [0, Infinity])[1];
 
-    /** Years the person can have been born in: their own date, else bounded by parents and children. */
-    let born = /** @type {[number,number]|null} */ (null);
-    if (by) { const r = radius(person.birthDate); born = [by - r, by + r]; }
-    else {
-      let lo = -Infinity, hi = Infinity;
-      if (parentYears.length) { lo = Math.max(lo, Math.max(...parentYears) + 16); hi = Math.min(hi, Math.min(...parentYears) + 55); }
-      if (kidYears.length) { lo = Math.max(lo, Math.max(...kidYears) - 55); hi = Math.min(hi, Math.min(...kidYears) - 16); }
-      if (dy) hi = Math.min(hi, dy);
-      if (isFinite(lo) && isFinite(hi) && lo <= hi) born = [lo, hi];
-    }
+    /** Years the person can have been born in: their own date, as far as the parents and the children allow when it leaves that open. */
+    const born = reach(person.birthDate, Math.max(...parentSpans.map(([a]) => a + 16), ...kidSpans.map(([a]) => a - 55)), Math.min(...parentSpans.map(([, b]) => b + 55), ...kidSpans.map(([, b]) => b - 16), died));
     const mid = born ? (born[0] + born[1]) / 2 : null;
     const noYears = 'trädet har inga årtal att utgå från';
 
@@ -1473,16 +1496,16 @@
         // One question for each year with a wedding.
         const seen = new Set();
         for (const e of [...dated].sort((a, b) => /** @type {number} */ (dateKey(a.date)) - /** @type {number} */ (dateKey(b.date)))) {
-          const y = /** @type {number} */ (yearOf(e.date)), r = radius(e.date), w = window(y - r, y + r);
-          if (w && !seen.has(y)) add('marriage', `Vigsel ${y}`, names, w);
+          const y = yearOf(e.date), years = reach(e.date, mid ? mid + 16 : -Infinity, died), w = years && window(years[0], years[1]);
+          if (w && !seen.has(y)) add('marriage', `Vigsel ${yearText(e.date)}`, names, w);
           seen.add(y);
         }
       } else {
-        const first = kidYears.length ? Math.min(...kidYears) : null, fromBirth = mid ? [mid + 16, Math.min(mid + 55, dy || Infinity)] : null;
+        const first = kidYears.length ? Math.min(...kidYears) : null, fromBirth = mid ? [mid + 16, Math.min(mid + 55, died)] : null;
         let range = fromBirth;
         if (first) range = fromBirth && fromBirth[0] <= first + 1 ? [Math.max(fromBirth[0], first - 12), Math.min(fromBirth[1], first + 1)] : [first - 12, first + 1];
         const w = range && window(range[0], range[1]);
-        if (dy && by && dy - by < 16) skip('marriage', label, 'dog före 16 års ålder');
+        if (lifetime && died - lifetime[0] < 16) skip('marriage', label, 'dog före 16 års ålder');
         else if (w) add('marriage', `Vigsel (årtal okänt, söker ${w.yearMin}–${w.yearMax})`, names, w);
         else skip('marriage', label, noYears);
       }
@@ -1491,7 +1514,7 @@
     // Children: the person is searched as a parent. Mothers bear children to about 46, fathers to about 60.
     {
       const label = 'Barn', span = person.sex === 'K' ? 46 : 60;
-      const w = mid && window(mid + 16, Math.min(mid + span, (dy || Infinity) + (person.sex === 'K' ? 0 : 1)));
+      const w = mid && window(mid + 16, Math.min(mid + span, died + (person.sex === 'K' ? 0 : 1)));
       if (!usable(person)) skip('child', label, 'namn saknas');
       else if (!w) skip('child', label, mid ? 'personen dog före barnafödande ålder' : noYears);
       else add('child', label, self('father', 'mother'), w);
