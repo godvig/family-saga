@@ -1163,10 +1163,15 @@
   const isName = (name) => !/^\P{L}*(n\P{L}*n|okän[dt])?\P{L}*$/iu.test(name || '');
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
   const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(isName))]; };
-  /** Is a husband's surname all that the tree has for this woman? The registers have her by the one she was born with, and so nobody knows hers. @param {any} p @param {any[]} partners */
-  function hasHusbandsName(p, partners) {
+  /**
+   * Is a husband's surname all that the tree has for this woman? The registers have her by the one she was born with, and so
+   * nobody knows hers. It is her own as well when her father has it, or when it is made from his given name.
+   * @param {any} p @param {any[]} partners @param {any} father
+   */
+  function hasHusbandsName(p, partners, father) {
     const last = (/** @type {string} */ n) => foldName(lastWord(n)), own = surnamesOf(p), theirs = partners.flatMap(surnamesOf).map(last);
-    return p.sex === 'K' && own.length > 0 && own.every((n) => theirs.includes(last(n)));
+    const fromFather = (/** @type {string} */ n) => !!father && (patronymMatches(n, father.given) || surnamesOf(father).map(last).includes(last(n)));
+    return p.sex === 'K' && own.length > 0 && own.every((n) => theirs.includes(last(n)) && !fromFather(n));
   }
 
   /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
@@ -1351,7 +1356,7 @@
     const surnameFit = (p, theirs) => {
       const mine = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))), father = persons[p.fatherId]; if (!mine.length || !theirs.length) return null;
       const own = mine.some((a) => theirs.some((b) => sameSurname(a, b))), patronym = (father && theirs.find((b) => patronymMatches(b, father.given))) || '';
-      return own || patronym || !hasHusbandsName(p, partnersOf(p)) ? { own, patronym } : null;
+      return own || patronym || !hasHusbandsName(p, partnersOf(p), father) ? { own, patronym } : null;
     };
 
     /** Evidence from the person's name: the given names and the surname. @returns {Reason[]} */
@@ -1494,7 +1499,7 @@
      */
     const named = (as, p) => {
       const known = surnamesOf(p).slice(0, p.sex === 'K' ? 1 : undefined).flatMap((s) => surnamesIn(parseRegisterName(`${s},`)));
-      const surnames = known.length && (isPatronymic(known[0]) || !hasHusbandsName(p, partnersIn(p, ctx))) ? known : [''], seen = new Set();
+      const surnames = known.length && (isPatronymic(known[0]) || !hasHusbandsName(p, partnersIn(p, ctx), persons[p.fatherId])) ? known : [''], seen = new Set();
       return [givenTokens(p)[0] || '', ...givenWords(p.callName || '').slice(0, 1)].flatMap((given) => surnames.map((surname) => ({ as, given, surname })))
         .filter((n) => { const key = `${foldName(n.given)} ${foldName(n.surname)}`; return !seen.has(key) && seen.add(key); });
     };

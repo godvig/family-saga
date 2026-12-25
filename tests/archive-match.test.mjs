@@ -357,6 +357,13 @@ describe('a wife who has only her husband\'s surname in the tree', () => {
     const more = { per: { id: 'per', given: 'Per', surname: 'Strand', sex: 'M' } };
     expect(codes(about('erika', tree({ fatherId: 'per' }, more), rec('Persdotter, Erika'), 'child'))).toContain('surname');
   });
+  it('is her own as well when her father has it, or when it is made from his name', () => {
+    for (const [surname, father] of [['Ekelöv', { given: 'Per', surname: 'Ekelöv' }], ['Persson', { given: 'Per', surname: 'Strand' }]]) {
+      const family = tree({ surname, fatherId: 'per' }, { olof: { ...persons.olof, surname }, per: { id: 'per', sex: 'M', ...father } });
+      expect(codes(about('erika', family, rec('Nilsdotter, Erika', `${surname}, Olof`), 'child')), surname).toContain('surname-differs');
+      expect(archiveQueriesFor(family.erika, { persons: family, nowYear: 2026 }).queries.find((x) => x.role === 'child').names, surname).toEqual([{ as: 'mother', given: 'Erika', surname }]);
+    }
+  });
   it('goes by any of her given names, as anybody does whose surname nobody knows', () => {
     for (const surname of ['Ekelöv', '', '?']) {
       expect(codes(about('olof', tree({ given: 'Anna Erika', surname }), rec('Strand, Erika'), 'child')).filter((c) => c.startsWith('partner')), surname).toEqual([]);
