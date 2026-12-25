@@ -145,6 +145,13 @@ describe('the person as a parent', () => {
     expect(score('olof', other, 'child').score).toBeLessThan(score('olof', child, 'child').score);
     expect(codes(score('olof', other, 'child'))).toContain('partner-differs');
   });
+  it('takes a patronymic for right when it fits the person\'s own father, with or without a family name after it', () => {
+    const surname = (father) => score('olof', birth('Hilda', '1890-01-01', father, 'Strand, Erika', 'Sälgsjö'), 'child').reasons.find((x) => x.code.startsWith('surname'));
+    expect(surname('Nilsson, Olof')).toEqual({ code: 'surname', text: 'patronymikonet Nilsson stämmer med personens far (Nils)', points: 10 });
+    expect(surname('Nilsson Berg, Olof')).toEqual(surname('Nilsson, Olof'));
+    expect(surname('Larsson, Olof').code).toBe('surname-differs');
+    expect(surname('Nilsson Ekelöv, Olof').text).toBe('efternamnet stämmer');
+  });
   it('rejects a child born after the parent died', () => {
     const late = birth('Hilda', '1935-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
     const r = score('olof', late, 'child'); expect(r.score).toBe(0); expect(codes(r)).toContain('after-death');

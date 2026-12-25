@@ -1250,17 +1250,17 @@
     };
 
     /** Evidence from a name: the given names and the family name. @returns {Reason[]} */
-    const nameReasons = (/** @type {string} */ side, /** @type {string} */ who) => {
+    const nameReasons = (/** @type {string} */ side) => {
       const { rec, spelt, surnames: theirs } = named(side), out = /** @type {Reason[]} */ ([]);
       const m = bestGiven(givenTokens(person), spelt);
       if (m === 'same') out.push({ code: 'name-given', text: `förnamnet stämmer (${rec})`, points: 26 });
       else if (m === 'variant') out.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${rec})`, points: 22 });
       else if (m === 'other') out.push({ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: 14 });
       else out.push({ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 });
-      const mine = surnamesOf(person), father = persons[person.fatherId];
+      const mine = surnamesOf(person), father = persons[person.fatherId], patronym = father && theirs.find((b) => patronymMatches(b, father.given));
       if (mine.length && theirs.length) {
         if (mine.some((a) => theirs.some((b) => sameSurname(a, b)))) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
-        else if (father && spelt.some((n) => patronymMatches(n.patronym, father.given))) out.push({ code: 'surname', text: `${who} patronymikon passar faderns namn`, points: 10 });
+        else if (patronym) out.push({ code: 'surname', text: `patronymikonet ${patronym} stämmer med personens far (${givenTokens(father)[0]})`, points: 10 });
         else out.push({ code: 'surname-differs', text: `efternamnet stämmer inte (${theirs[0]})`, points: -12 });
       }
       return out;
@@ -1320,7 +1320,7 @@
       let best = /** @type {Reason[]|null} */ (null), bestSum = -Infinity;
       for (const side of sides) {
         if (!named(side).rec) continue;
-        const rs = [...nameReasons(side, role === 'child' ? (side === 'father' ? 'faderns' : 'moderns') : 'personens'), ...partnerReasons(other[/** @type {'father'} */ (side)], role === 'child' ? -8 : -15)];
+        const rs = [...nameReasons(side), ...partnerReasons(other[/** @type {'father'} */ (side)], role === 'child' ? -8 : -15)];
         const sum = rs.reduce((a, r) => a + r.points, 0);
         if (sum > bestSum) { best = rs; bestSum = sum; }
       }
