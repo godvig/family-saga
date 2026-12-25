@@ -1094,21 +1094,25 @@
     folded.set(s, f); return f;
   }
 
-  const PATRONYM_END = /(sson|ssen|son|sen|dotter|dtr|dr|ss)$/;
+  /** The ends that a patronymic can have: Olofsson, Olofssön, Olofss; Olofsdotter, Olofsdtr, Olofsd. */
+  const SON_END = /(ss?[oö]n|ss?en|ss)$/, DAUGHTER_END = /(d[oå]tt?er|dtr|dr|sdott?|sdått?|sdt|sd)$/;
+  /** The last word of a surname, without the marks that a shortened one has: Olofsd:r, Olofss. @param {string|undefined|null} s */
+  const lastWord = (s) => String(s || '').toLowerCase().replace(/[.:,()?"'*]/g, '').trim().split(/\s+/).pop() || '';
   /** Does this look like a patronymic (Olofsson, Persdotter, or the register's abbreviation Olofss)? @param {string} s */
-  const isPatronymic = (s) => PATRONYM_END.test(String(s || '').trim().toLowerCase().split(/\s+/).pop() || '');
+  const isPatronymic = (s) => { const w = lastWord(s); return SON_END.test(w) || DAUGHTER_END.test(w); };
+  /** What a short form of a patronymic stands for as well: Olsson is Olofsson, and Ersson is Eriksson. */
+  const SHORT_FOR = /** @type {Record<string,string>} */ ({ ol: 'olof', ohl: 'olof', er: 'erik' });
 
   /**
    * The father's given name a patronymic stands for, in the spellings it may have: Olofsson → olof,
-   * Andersson → ander/anders. Olsson and Ohlsson are Olofsson in short, so they stand for Olof as well.
+   * Andersson → ander/anders, Ersson → er/ers/erik.
    * @param {string} patronym @returns {string[]}
    */
   function patronymStems(patronym) {
-    const w = String(patronym || '').trim().toLowerCase().split(/\s+/).pop() || '';
-    const m = w.match(PATRONYM_END); if (!m) return [];
+    const w = lastWord(patronym), m = w.match(DAUGHTER_END) || w.match(SON_END); if (!m) return [];
     const stem = w.slice(0, w.length - m[0].length);
-    const stems = [...new Set([stem, stem.replace(/s$/, ''), stem + (m[0] === 'sson' || m[0] === 'ssen' ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
-    return stems.some((x) => x === 'ol' || x === 'ohl') ? [...stems, 'olof'] : stems;
+    const stems = [...new Set([stem, stem.replace(/s$/, ''), stem + (/^s[sd]/.test(m[0]) ? 's' : '')])].filter((x) => x.length >= 2).map(foldName);
+    return stems.flatMap((x) => (SHORT_FOR[x] ? [x, SHORT_FOR[x]] : [x]));
   }
 
   /** Is this patronymic (Olofsson, Olsson, Olofss) formed from this father's given name? @param {string} patronym @param {string|undefined} fatherGiven */
@@ -1142,13 +1146,13 @@
     for (const c of [p.callName, ...(p.formerNames || []).map((/** @type {any} */ n) => n.given)]) for (const x of String(c || '').split(/[\s-]+/)) if (x && !g.some((y) => foldName(y) === foldName(x))) g.push(x);
     return g;
   };
-  /** Does anybody know these given names? Nothing, a question mark and "N.N." are no names. @param {string[]} given */
-  const isNamed = (given) => given.some((x) => foldName(x)) && !/^(n\W*n\W*|okän[dt])$/i.test(given.join(' '));
+  /** Does anybody know this name? Nothing, a question mark, "N.N." and "Okänd" are no names. @param {string|undefined|null} name */
+  const isName = (name) => { const s = String(name || '').replace(/[\s.,:;()?!"'*…–-]/g, ''); return !!foldName(s) && !/^(nn|okän[dt])$/i.test(s); };
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
-  const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(Boolean))]; };
+  const surnamesOf = (p) => { const former = p.formerNames || []; return [...new Set([...former.filter((/** @type {any} */ n) => n.type === 'birth'), p, ...former].map((n) => n.surname).filter(isName))]; };
 
   /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
-  const surnamesIn = (n) => [n.family, n.patronym].filter(Boolean);
+  const surnamesIn = (n) => [n.family, n.patronym].filter(isName);
 
   /** @param {string[]} have @param {string[]} got @returns {'same'|'variant'|'other'|'none'} first names: same spelling, another spelling, some other given name, or no match */
   function givenMatch(have, got) {
@@ -1164,7 +1168,7 @@
 
   /** The best that any spelling of a name on a record gives, or 'unknown' when the tree or the record has no given name. @param {string[]} have @param {{given:string[]}[]} spelt */
   function bestGiven(have, spelt) {
-    const known = spelt.filter((n) => isNamed(n.given)); if (!known.length || !isNamed(have)) return 'unknown';
+    const known = spelt.filter((n) => isName(n.given.join(' '))); if (!known.length || !isName(have.join(' '))) return 'unknown';
     const got = known.map((n) => givenMatch(have, n.given));
     return /** @type {const} */ (['same', 'variant', 'other']).find((m) => got.includes(m)) || 'none';
   }
@@ -1337,7 +1341,7 @@
           // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
           // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter
           // was always made from his given name.
-          const given = spelt.map((n) => n.given[0]).filter(Boolean), handedDown = !/(dotter|dtr|dr)$/i.test(atBirth) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
+          const given = spelt.map((n) => n.given[0]).filter(Boolean), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
           if (given.some((g) => patronymMatches(atBirth, g))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${atBirth} passar faderns förnamn (${rec})`, points: 6 });
           else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
         }
@@ -1410,7 +1414,7 @@
 
     /** Somebody as they are looked up: the first given name, and the surname at birth. */
     const named = (/** @type {string} */ as, /** @type {any} */ p) => ({ as, given: givenTokens(p)[0] || '', surname: surnamesOf(p)[0] || '' });
-    const usable = (/** @type {any} */ p) => isNamed(givenTokens(p)) && !living(p);
+    const usable = (/** @type {any} */ p) => isName(givenTokens(p).join(' ')) && !living(p);
     /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
     const self = (/** @type {string} */ man, /** @type {string} */ woman) => (person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person));
     const window = (/** @type {number} */ a, /** @type {number} */ b) => { const lo = Math.max(1500, Math.round(a)), hi = Math.min(nowYear, Math.round(b)); return lo <= hi && hi - lo <= 60 ? { yearMin: lo, yearMax: hi } : null; };

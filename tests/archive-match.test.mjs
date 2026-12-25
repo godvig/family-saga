@@ -54,6 +54,9 @@ describe('name folding', () => {
     for (const s of ['Olofsson', 'Olsson', 'Olofss', 'Persdotter', 'Nilsdtr', 'Hansen']) expect(isPatronymic(s), s).toBe(true);
     for (const s of ['Ekelöv', 'Strand', 'Lindmark']) expect(isPatronymic(s), s).toBe(false);
   });
+  it('reads a patronymic with the marks that shortened names have', () => {
+    for (const s of ['Olofsd:r', 'Olofsdr.', 'Olofsd.', 'Olofsdot.', 'Olofsdått.', 'Olofss.', 'Olofssön']) { expect(isPatronymic(s), s).toBe(true); expect(patronymMatches(s, 'Olof'), s).toBe(true); expect(patronymMatches(s, 'Nils'), s).toBe(false); }
+  });
   it('matches a patronymic to the father\'s given name, whichever way it is written', () => {
     for (const [pat, father] of [['Olofsson', 'Olof'], ['Olsson', 'Olof'], ['Olofss', 'Olof'], ['Olsson', 'Ola'], ['Olofsson', 'Ola'], ['Persson', 'Pehr'], ['Andersson', 'Anders'], ['Karlsson', 'Carl'], ['Gustafsson', 'Gustav'], ['Nilsdotter', 'Nils'], ['Jonsson', 'Jonas']])
       expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(true);
@@ -151,6 +154,24 @@ describe('a given name that nobody knows', () => {
     expect(as(olof, wife, 'Strand, Erika')).toEqual(['name-given', 'surname', 'age']);
     expect(as(olof, { ...wife, given: 'Erika' }, 'Strand, ')).toEqual(['name-given', 'surname', 'age']);
     expect(as({ ...olof, given: '' }, { ...wife, given: 'Erika' }, 'Strand, Erika')).toEqual(['surname', 'partner', 'age']);
+  });
+});
+
+describe('a surname that nobody knows', () => {
+  const olof = { id: 'o', given: 'Olof', surname: 'Ek', sex: 'M', birthDate: '1855', spouseIds: ['e'] }, erika = { id: 'e', given: 'Erika', surname: 'Strand', sex: 'K' };
+  const as = (o, e, father, mother) => codes(candidateScore(o, birth('Elof', '1887', father, mother), { persons: { o, e }, role: 'child' }));
+  const UNKNOWN = ['?', '-', 'N.N.', 'N. N.', 'NN', 'Okänd', '(okänt)'];
+  it('is not held against the person, or against a partner, whom the tree has by given name only', () => {
+    for (const surname of UNKNOWN) {
+      expect(as({ ...olof, surname }, erika, 'Ek, Olof', 'Strand, Erika'), surname).toEqual(['name-given', 'partner', 'age']);
+      expect(as(olof, { ...erika, surname }, 'Ek, Olof', 'Strand, Erika'), surname).toEqual(['name-given', 'surname', 'partner', 'age']);
+    }
+  });
+  it('is not held against somebody whom the record has by given name only', () => {
+    for (const surname of UNKNOWN) expect(as(olof, erika, `${surname}, Olof`, `${surname}, Erika`), surname).toEqual(['name-given', 'partner', 'age']);
+  });
+  it('gives way to a surname that is known', () => {
+    expect(as({ ...olof, surname: '?', formerNames: [{ surname: 'Ek' }] }, erika, 'Ek, Olof', 'Strand, Erika')).toContain('surname');
   });
 });
 
@@ -268,8 +289,14 @@ describe('a patronymic in its short and its long form', () => {
     for (const a of ['Olsson', 'Olofsson', 'Olofsdotter', 'Olss', 'Olufsson', 'Olovsson', 'Ohlsson']) for (const b of ['Olsson', 'Olofsson', 'Olsdotter'])
       expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
   });
+  it('counts Ersson and Eriksson as the same too', () => {
+    for (const [a, b] of [['Ersson', 'Eriksson'], ['Eriksson', 'Ersson'], ['Erichsson', 'Erss.'], ['Ersdotter', 'Eriksdotter']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname');
+  });
+  it('knows a daughter by it in every way that it is shortened', () => {
+    for (const a of ['Olofsd:r', 'Olofsdr.', 'Olsd.', 'Olofsdtr', 'Olofsdot.']) { expect(surnameOf(a, 'Olofsdotter'), a).toBe('surname'); expect(surnameOf('Olsdotter', a), a).toBe('surname'); }
+  });
   it('keeps the sons of different fathers apart', () => {
-    for (const [a, b] of [['Olsson', 'Persson'], ['Olofsson', 'Nilsson'], ['Olsson', 'Ohlin']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs');
+    for (const [a, b] of [['Olsson', 'Persson'], ['Olofsson', 'Nilsson'], ['Olsson', 'Ohlin'], ['Ersson', 'Andersson'], ['Ersson', 'Olsson']]) expect(surnameOf(a, b), `${a} / ${b}`).toBe('surname-differs');
   });
 });
 
@@ -293,6 +320,9 @@ describe('a surname in the tree that looks like a patronymic, when the father is
     const anna = { given: 'Anna', surname: 'Andersdotter', sex: 'K' };
     expect(says(anna, 'Larsson, Anders')).toBe('parent-patronym');
     expect(says(anna, 'Andersson, Nils')).toBe('parent-patronym-differs');
+  });
+  it('knows a name in -dotter when it is shortened as well', () => {
+    for (const surname of ['Andersd:r', 'Andersdr.', 'Andersd.']) expect(says({ given: 'Anna', surname }, 'Andersson, Nils'), surname).toBe('parent-patronym-differs');
   });
   it('says nothing when the record lacks what it would take to know', () => {
     expect(says(per, 'Nils')).toBeUndefined();
@@ -526,6 +556,9 @@ describe('what to look for', () => {
       expect(about(r, 'birth').names, given).toEqual([{ as: 'mother', given: 'Erika', surname: 'Strand' }]);
       expect(archiveQueriesFor(tree.f, { persons: tree, nowYear: 2026 }).skipped.filter((x) => x.reason === 'namn saknas').map((x) => x.role), given).toEqual(['marriage', 'child']);
     }
+  });
+  it('has no surname to look up when nobody knows it', () => {
+    for (const surname of ['?', 'N.N.', 'Okänd']) { const tree = { ...persons, erika: { ...persons.erika, surname } }; expect(about(archiveQueriesFor(tree.elin, { persons: tree, nowYear: 2026 }), 'birth').names[1], surname).toEqual({ as: 'mother', given: 'Erika', surname: '' }); }
   });
   it('says what it could not search when the tree has no years', () => {
     const brita = { id: 'br', given: 'Brita', surname: 'Ek', deathDate: '1902-01-01' };
