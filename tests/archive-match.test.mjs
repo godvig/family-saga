@@ -71,7 +71,7 @@ describe('a person\'s own birth', () => {
   it('puts the right record on top and says why', () => {
     const r = score('elin', right, 'birth');
     expect(r.score).toBe(100); expect(r.level).toBe('strong');
-    expect(r.reasons.map((x) => x.text)).toEqual(expect.arrayContaining(['samma födelsedatum', 'samma församling (Sälgsjö)', 'faderns namn stämmer (Olofsson Ekelöv, Olof)', 'moderns namn stämmer (Strand, Erika)']));
+    expect(r.reasons.map((x) => x.text)).toEqual(expect.arrayContaining(['samma födelsedatum', 'samma församling (Sälgsjö)', 'faderns förnamn stämmer (Olofsson Ekelöv, Olof)', 'faderns efternamn stämmer', 'moderns förnamn stämmer (Strand, Erika)', 'moderns efternamn stämmer']));
   });
   it('ranks the right record above every near miss', () => {
     const ranked = [right, earlierSameName, sister, grandmother].map((c) => ({ c, r: score('elin', c, 'birth') })).sort((a, b) => b.r.score - a.r.score);
@@ -324,7 +324,7 @@ describe('a name that is spelt in two ways', () => {
   });
   it('shows the name as the book has it', () => {
     const texts = own(tree(), written).reasons.map((x) => x.text).join(' | ');
-    expect(texts).toContain('förnamnet stämmer (Kjersti)'); expect(texts).toContain('moderns namn stämmer (Berg, Sissa)');
+    expect(texts).toContain('förnamnet stämmer (Kjersti)'); expect(texts).toContain('moderns förnamn stämmer (Berg, Sissa)');
     expect(texts).not.toContain('Cecilia');
   });
   it('does the same for the person as a parent and as a spouse', () => {

@@ -1157,7 +1157,6 @@
       if (fx === fy) return x.toLowerCase() === y.toLowerCase() ? 'same' : 'variant';
       return fx.length >= 5 && lev(fx, fy) <= 1 ? 'variant' : '';
     };
-    if (!have.length || !got.length) return 'none';
     const first = close(have[0], got[0]); if (first) return /** @type {'same'|'variant'} */ (first);
     for (const x of have) for (const y of got) if (close(x, y)) return 'other';
     return 'none';
@@ -1295,9 +1294,8 @@
     };
 
     /**
-     * Evidence from the other person on the record: a parent of the child, or the other spouse. One in twenty of the couples
-     * where he has the same name as in the tree also has a wife with the same given name, and that is as many as those who
-     * are the right couple with another surname in the book. So the given name alone says nothing.
+     * Evidence from the other person on the record: a parent of the child, or the other spouse. The same given name with
+     * another surname says nothing: one namesake in twenty has such a wife, and the right one is written so about as often.
      * @returns {Reason[]}
      */
     const partnerReasons = (/** @type {string} */ side) => {
@@ -1327,9 +1325,9 @@
         const tp = persons[person[key]];
         if (tp) {
           const m = bestGiven(givenTokens(tp), spelt);
-          if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} namn stämmer (${rec})`, points: 14 });
-          else if (m === 'other') reasons.push({ code: 'parent-given', text: `${who} namn stämmer delvis (${rec})`, points: 7 });
-          else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
+          if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} förnamn stämmer (${rec})`, points: 14 });
+          else if (m === 'other') reasons.push({ code: 'parent-given', text: `ett av ${who} förnamn stämmer (${rec})`, points: 7 });
+          else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} förnamn stämmer inte (${rec})`, points: -14 });
           const fit = surnameFit(tp, surnames);
           if (fit && fit.own) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
         } else if (key === 'fatherId' && isPatronymic(atBirth)) {
