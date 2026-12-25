@@ -1142,6 +1142,8 @@
     if (c && !g.some((x) => foldName(x) === foldName(c))) g.push(c);
     return g;
   };
+  /** Does anybody know these given names? Nothing, a question mark and "N.N." are no names. @param {string[]} given */
+  const isNamed = (given) => given.some((x) => foldName(x)) && !/^(n\W*n\W*|okän[dt])$/i.test(given.join(' '));
   /** Surnames a person is known by, birth name first. @param {any} p @returns {string[]} */
   const surnamesOf = (p) => [...new Set([...(p.formerNames || []).filter((/** @type {any} */ n) => n.type === 'birth' && n.surname).map((/** @type {any} */ n) => n.surname), p.surname].filter(Boolean))];
 
@@ -1158,8 +1160,12 @@
     return 'none';
   }
 
-  /** The best that any spelling of a name on a record gives. @param {string[]} have @param {{given:string[]}[]} spelt */
-  const bestGiven = (have, spelt) => { const got = spelt.map((n) => givenMatch(have, n.given)); return /** @type {const} */ (['same', 'variant', 'other']).find((m) => got.includes(m)) || 'none'; };
+  /** The best that any spelling of a name on a record gives, or 'unknown' when the tree or the record has no given name. @param {string[]} have @param {{given:string[]}[]} spelt */
+  function bestGiven(have, spelt) {
+    const known = spelt.filter((n) => isNamed(n.given)); if (!known.length || !isNamed(have)) return 'unknown';
+    const got = known.map((n) => givenMatch(have, n.given));
+    return /** @type {const} */ (['same', 'variant', 'other']).find((m) => got.includes(m)) || 'none';
+  }
 
   /** @param {string} a @param {string} b */
   function sameSurname(a, b) {
@@ -1249,14 +1255,18 @@
       return { rec: both[0] || '', spelt, surnames: spelt.flatMap((n) => [n.family, n.patronym]).filter(Boolean) };
     };
 
+    /** Evidence from the person's given names, worth `points` when they are spelt the same. @returns {Reason[]} */
+    const givenReasons = (/** @type {string} */ side, /** @type {number} */ points) => {
+      const { rec, spelt } = named(side), m = bestGiven(givenTokens(person), spelt);
+      if (m === 'unknown') return [];
+      if (m === 'none') return [{ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 }];
+      if (m === 'other') return [{ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: points - 12 }];
+      return [{ code: 'name-given', text: `förnamnet stämmer${m === 'variant' ? ', med annan stavning' : ''} (${rec})`, points: m === 'variant' ? points - 4 : points }];
+    };
+
     /** Evidence from a name: the given names and the family name. @returns {Reason[]} */
     const nameReasons = (/** @type {string} */ side) => {
-      const { rec, spelt, surnames: theirs } = named(side), out = /** @type {Reason[]} */ ([]);
-      const m = bestGiven(givenTokens(person), spelt);
-      if (m === 'same') out.push({ code: 'name-given', text: `förnamnet stämmer (${rec})`, points: 26 });
-      else if (m === 'variant') out.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${rec})`, points: 22 });
-      else if (m === 'other') out.push({ code: 'name-given', text: `ett av förnamnen stämmer (${rec})`, points: 14 });
-      else out.push({ code: 'name-differs', text: `förnamnet stämmer inte (${rec})`, points: -40 });
+      const theirs = named(side).surnames, out = givenReasons(side, 26);
       const mine = surnamesOf(person), father = persons[person.fatherId], patronym = father && theirs.find((b) => patronymMatches(b, father.given));
       if (mine.length && theirs.length) {
         if (mine.some((a) => theirs.some((b) => sameSurname(a, b)))) out.push({ code: 'surname', text: 'efternamnet stämmer', points: 14 });
@@ -1268,9 +1278,9 @@
 
     /** Evidence from the other person on the record: a parent of the child, or the other spouse. @returns {Reason[]} */
     const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
-      const { rec, spelt } = named(side), partners = partnersIn(person, ctx);
-      if (!rec || !partners.length) return [];
-      if (partners.some((p) => ['same', 'variant'].includes(bestGiven(givenTokens(p), spelt)))) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
+      const { rec, spelt } = named(side), got = partnersIn(person, ctx).map((p) => bestGiven(givenTokens(p), spelt)).filter((m) => m !== 'unknown');
+      if (!got.length) return [];
+      if (got.some((m) => m === 'same' || m === 'variant')) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
     };
 
@@ -1280,14 +1290,7 @@
 
     if (role === 'birth') {
       const noun = { date: 'födelsedatum', year: 'födelseår' };
-      const child = named('child');
-      if (child.rec) {
-        const m = bestGiven(givenTokens(person), child.spelt);
-        if (m === 'same') reasons.push({ code: 'name-given', text: `förnamnet stämmer (${child.rec})`, points: 30 });
-        else if (m === 'variant') reasons.push({ code: 'name-given', text: `förnamnet stämmer, med annan stavning (${child.rec})`, points: 26 });
-        else if (m === 'other') reasons.push({ code: 'name-given', text: `ett av förnamnen stämmer (${child.rec})`, points: 18 });
-        else reasons.push({ code: 'name-differs', text: `förnamnet stämmer inte (${child.rec})`, points: -40 });
-      }
+      reasons.push(...givenReasons('child', 30));
       const d = dateEvidence(person.birthDate, cand.date, noun);
       if (d) {
         reasons.push(d);
@@ -1301,7 +1304,7 @@
           const m = bestGiven(givenTokens(tp), spelt);
           if (m === 'same' || m === 'variant') reasons.push({ code: 'parent-given', text: `${who} namn stämmer (${rec})`, points: 14 });
           else if (m === 'other') reasons.push({ code: 'parent-given', text: `${who} namn stämmer delvis (${rec})`, points: 7 });
-          else reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
+          else if (m === 'none') reasons.push({ code: 'parent-differs', text: `${who} namn stämmer inte (${rec})`, points: -14 });
           if (surnamesOf(tp).some((a) => surnames.some((b) => sameSurname(a, b)))) reasons.push({ code: 'parent-surname', text: `${who} efternamn stämmer`, points: 4 });
         } else if (key === 'fatherId' && isPatronymic(atBirth)) {
           // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
@@ -1378,7 +1381,7 @@
 
     /** Somebody as they are looked up: the first given name, and the surname at birth. */
     const named = (/** @type {string} */ as, /** @type {any} */ p) => ({ as, given: givenTokens(p)[0] || '', surname: surnamesOf(p)[0] || '' });
-    const usable = (/** @type {any} */ p) => { const n = named('', p); return (n.given + n.surname).replace(/[^\p{L}]/gu, '').length >= 2 && !living(p); };
+    const usable = (/** @type {any} */ p) => isNamed(givenTokens(p)) && !living(p);
     /** The person, as the one of the two that fits their sex, or as both when it is unknown. */
     const self = (/** @type {string} */ man, /** @type {string} */ woman) => (person.sex === 'M' ? [man] : person.sex === 'K' ? [woman] : [man, woman]).map((as) => named(as, person));
     const window = (/** @type {number} */ a, /** @type {number} */ b) => { const lo = Math.max(1500, Math.round(a)), hi = Math.min(nowYear, Math.round(b)); return lo <= hi && hi - lo <= 60 ? { yearMin: lo, yearMax: hi } : null; };

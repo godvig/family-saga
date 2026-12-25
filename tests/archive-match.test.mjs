@@ -134,6 +134,27 @@ describe('a date that the book does not have in full', () => {
   });
 });
 
+describe('a given name that nobody knows', () => {
+  const son = { id: 's', given: 'Elof', surname: 'Ek', birthDate: '1887-05-02', fatherId: 'f' }, father = { id: 'f', surname: 'Ek', sex: 'M' };
+  it('is not held against a parent whom the tree has by surname only', () => {
+    for (const given of [undefined, '', '?', '…', 'N.N.', 'N. N.', 'NN', 'Okänd']) {
+      const r = candidateScore(son, birth('Elof', '1887-05-02', 'Ek, Olof'), { persons: { s: son, f: { ...father, given } }, role: 'birth' });
+      expect(codes(r), String(given)).toEqual(['name-given', 'date-exact', 'parent-surname']);
+    }
+  });
+  it('is not held against a parent whom the record has by surname only', () => {
+    const r = candidateScore(son, birth('Elof', '1887-05-02', 'Ek, '), { persons: { s: son, f: { ...father, given: 'Olof' } }, role: 'birth' });
+    expect(codes(r)).toEqual(['name-given', 'date-exact', 'parent-surname']);
+  });
+  it('is not held against the person, or against a partner', () => {
+    const wife = { id: 'e', surname: 'Strand', sex: 'K' }, olof = { id: 'o', given: 'Olof', surname: 'Ek', sex: 'M', birthDate: '1855', spouseIds: ['e'] };
+    const as = (o, e, mother) => codes(candidateScore(o, birth('Elof', '1887', 'Ek, Olof', mother), { persons: { o, e }, role: 'child' }));
+    expect(as(olof, wife, 'Strand, Erika')).toEqual(['name-given', 'surname', 'age']);
+    expect(as(olof, { ...wife, given: 'Erika' }, 'Strand, ')).toEqual(['name-given', 'surname', 'age']);
+    expect(as({ ...olof, given: '' }, { ...wife, given: 'Erika' }, 'Strand, Erika')).toEqual(['surname', 'partner', 'age']);
+  });
+});
+
 describe('the person as a parent', () => {
   const child = birth('Elin', '1887-05-02', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö');
   it('finds the child of the right couple', () => {
@@ -425,6 +446,15 @@ describe('what to look for', () => {
     const known = { ...kid, birthPlace: 'pl_sa' }, placed = archiveQueriesFor(known, { persons: { f: parent, k: known }, placeName, nowYear: 2026 });
     expect(about(placed, 'birth')).toMatchObject({ names: [], places: ['Sälgsjö'] });
     expect(JSON.stringify([r, placed])).not.toContain('Fredrik');
+  });
+  it('does not look for somebody who has a surname only: the registers are looked up by both names', () => {
+    const child = { id: 'c', given: 'Elof', surname: 'Ek', birthDate: '1887-05-02', deathDate: '1950', fatherId: 'f', motherId: 'm' };
+    const father = { id: 'f', surname: 'Ek', sex: 'M', birthDate: '1850', deathDate: '1900' }, mother = { id: 'm', given: 'Erika', surname: 'Strand', sex: 'K', birthDate: '1855', deathDate: '1900' };
+    for (const given of ['', '?', 'N.N.']) {
+      const tree = { c: child, f: { ...father, given }, m: mother }, r = archiveQueriesFor(child, { persons: tree, nowYear: 2026 });
+      expect(about(r, 'birth').names, given).toEqual([{ as: 'mother', given: 'Erika', surname: 'Strand' }]);
+      expect(archiveQueriesFor(tree.f, { persons: tree, nowYear: 2026 }).skipped.filter((x) => x.reason === 'namn saknas').map((x) => x.role), given).toEqual(['marriage', 'child']);
+    }
   });
   it('says what it could not search when the tree has no years', () => {
     const brita = { id: 'br', given: 'Brita', surname: 'Ek', deathDate: '1902-01-01' };
