@@ -396,9 +396,11 @@ describe('a record from another parish than the tree has', () => {
     const child = (mother) => candidateScore(persons.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', mother, 'Vinnarp'), { persons, role: 'child', places: {} }).level;
     expect(child('Berg, Anna')).toBe('weak'); expect(child('Berg, Erika')).toBe('maybe'); expect(child('')).toBe('maybe');
   });
-  it('can be likely for a child when the tree has no place for the family', () => {
-    const r = candidateScore(persons.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), { persons, role: 'child', places: {} });
-    expect(r.level).toBe('strong'); expect(codes(r).filter((c) => c.startsWith('parish'))).toEqual([]);
+  it('is possible at most for a child when the tree has no place for the family, since many couples have the same names', () => {
+    const child = birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), r = candidateScore(persons.olof, child, { persons, role: 'child', places: {} });
+    expect(r.level).toBe('maybe'); expect(codes(r).filter((c) => c.startsWith('parish'))).toEqual([]);
+    // A birth or a wedding of their own has a date to go by as well.
+    expect(candidateScore(persons.olof, wedding('Nilsson Ekelöv, Olof', 'Strand, Erika', '1884-02-28', 'Vinnarp'), { persons, role: 'marriage', places: {} }).level).toBe('strong');
   });
 });
 

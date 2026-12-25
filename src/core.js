@@ -1249,7 +1249,8 @@
    * and the next in its modern form.
    *
    * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
-   * So sort by level first, then by score.
+   * So sort by level first, then by score. The same goes for a child when the tree has no place for the family: then the
+   * names of two parents are all there is, and many couples share those.
    *
    * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
    * @param {any} person @param {any} cand the record
@@ -1378,8 +1379,8 @@
       // of them lived in the same parish. Elsewhere it takes more than that to be possible.
       if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: -10 });
     }
-    const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), elsewhere = places.length > 0 && !here;
-    return { score, level: score >= ARCHIVE_SCORE.strong && !elsewhere ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
+    const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), placed = places.length ? !!here : role !== 'child';
+    return { score, level: score >= ARCHIVE_SCORE.strong && placed ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
   }
 
   /** @typedef {{role:'birth'|'marriage'|'child', kind:'birth'|'marriage', label:string, names:{as:'father'|'mother'|'groom'|'bride', given:string, surname:string}[], places:string[], yearMin:number, yearMax:number, near:boolean}} ArchiveQuery */
