@@ -1076,16 +1076,22 @@
   /** Spellings that fold to one given name once the general rules in foldName have run. */
   const NAME_SPELLINGS = /** @type {Record<string,string>} */ ({ pehr: 'per', par: 'per', pahr: 'per', olov: 'olof', olaf: 'olof', oluf: 'olof', olav: 'olof', ola: 'olof', gustaf: 'gustav', niels: 'nils' });
 
+  /** Names already folded. A search meets the same names thousands of times. @type {Map<any, string>} */
+  const folded = new Map();
+
   /**
    * Fold a name for comparison: lower case, no diacritics, old and new spellings merged
    * (Pehr/Per/Pär, Ola/Oluf/Olof, Carl/Karl, Christina/Kristina, Elisabeth/Elisabet, Britta/Brita).
    * @param {string|undefined|null} s
    */
   function foldName(s) {
+    const known = folded.get(s); if (known !== undefined) return known;
     const t = String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z\s-]/g, '')
       .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/th/g, 't').replace(/ck/g, 'k').replace(/ch/g, 'k')
       .replace(/c(?=[aou]|$)/g, 'k').replace(/q/g, 'k').replace(/z/g, 's').replace(/(.)\1+/g, '$1').trim();
-    return NAME_SPELLINGS[t] || t;
+    const f = NAME_SPELLINGS[t] || t;
+    if (folded.size > 20000) folded.clear();
+    folded.set(s, f); return f;
   }
 
   const PATRONYM_END = /(sson|ssen|son|sen|dotter|dtr|dr|ss)$/;
