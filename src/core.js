@@ -1162,15 +1162,34 @@
     return sx.length > 0 && sy.length > 0 && sx.some((s) => sy.includes(s));
   }
 
-  /** Does a register parish name fit a place name from the tree ("Gudmundrå sn", "Gudmundrå, Ångermanland")? @param {string} place @param {string} parish */
+  /** What a place in the tree can be that is no parish, besides a county: the provinces, and the country. */
+  const LARGER_PLACES = new Set(['Blekinge', 'Bohuslän', 'Dalarna', 'Dalsland', 'Gotland', 'Gästrikland', 'Halland', 'Hälsingland', 'Härjedalen', 'Jämtland', 'Lappland', 'Medelpad', 'Norrbotten',
+    'Närke', 'Skåne', 'Småland', 'Södermanland', 'Uppland', 'Värmland', 'Västerbotten', 'Västergötland', 'Västmanland', 'Ångermanland', 'Öland', 'Östergötland', 'Sverige', 'Sweden'].map(foldName));
+  /** @param {string} s */
+  const parishName = (s) => foldName(s.replace(/\b(församling|socken|sn|fs|kyrkoarkiv)\b/gi, ' '));
+  /** The parts of a place in the tree that can be a parish, folded: "Byn, Gudmundrå sn, Ångermanland" → byn, gudmundra. @param {string} place */
+  const parishesIn = (place) => String(place || '').split(',').map(parishName).filter((x) => x && !LARGER_PLACES.has(x) && !/\blan$/.test(x));
+
+  /** Does a register parish name fit a place name from the tree ("Gudmundrå sn", "Gudmundrås socken", "Byn, Gudmundrå")? Torp is not Torpa. @param {string} place @param {string} parish */
   function parishMatch(place, parish) {
-    const strip = (/** @type {string} */ s) => foldName(s.replace(/\b(församling|socken|sn|fs|kyrkoarkiv)\b/gi, ' '));
-    const pa = strip(parish); if (!pa) return false;
-    return String(place).split(',').some((part) => { const x = strip(part); return !!x && (x === pa || (x.length >= 4 && pa.length >= 4 && (x.startsWith(pa) || pa.startsWith(x)))); });
+    const pa = parishName(parish), begins = (/** @type {string} */ x, /** @type {string} */ y) => x === y || x === `${y}s` || x.startsWith(`${y} `);
+    return !!pa && parishesIn(place).some((x) => begins(x, pa) || begins(pa, x));
   }
 
   /** Who is whose child in the whole tree: worked out the first time that a search needs it, and kept in the `ctx` of that search. @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx */
   const kidsIn = (ctx) => ctx.kids || (ctx.kids = kidsIndex(ctx.persons));
+  /** The partners the tree knows of: the spouses, and the other parent of each child. @param {any} person @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any[]} */
+  const partnersIn = (person, ctx) => [...new Set([...(person.spouseIds || []), ...(kidsIn(ctx).get(person.id) || []).map((c) => (c.fatherId === person.id ? c.motherId : c.fatherId))])].map((id) => ctx.persons[id]).filter(Boolean);
+
+  /**
+   * Where the tree has it that something took place, by name: the birthplace for somebody's own birth; for a marriage or
+   * a child, everywhere that the person, the partners and the children are known from. A place that is no parish is left out.
+   * @param {any} person @param {'birth'|'child'|'marriage'} role @param {{persons:Record<string,any>, placeName?:(id:string)=>string, kids?:Map<string,any[]>}} ctx @returns {string[]}
+   */
+  function placesOf(person, role, ctx) {
+    const ids = role === 'birth' ? [person.birthPlace] : [...[person, ...partnersIn(person, ctx)].flatMap((p) => [p.birthPlace, p.deathPlace, ...(p.events || []).map((/** @type {any} */ e) => e.placeId)]), ...(kidsIn(ctx).get(person.id) || []).map((c) => c.birthPlace)];
+    return [...new Set(ids.filter(Boolean).map((id) => (ctx.placeName ? ctx.placeName(id) : String(id))))].filter((name) => parishesIn(name).length > 0);
+  }
 
   /**
    * How a tree date and a register date compare. Exact date, same year, a couple of years off,
@@ -1199,13 +1218,16 @@
    * names as "Surname, Given". `normalised` can hold Riksarkivet's normalised spelling of any of them. The better of the two
    * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
    *
+   * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
+   * So sort by level first, then by score.
+   *
    * Use the same `ctx` for all the records of a search, and a new one for the next search: it remembers who is whose child.
    * @param {any} person @param {any} cand the record
    * @param {{persons:Record<string,any>, role?:'birth'|'child'|'marriage', placeName?:(id:string)=>string, kids?:Map<string,any[]>}} ctx
    * @returns {{score:number, level:'strong'|'maybe'|'weak', reasons:{code:string, text:string, points:number}[]}}
    */
   function candidateScore(person, cand, ctx) {
-    const persons = ctx.persons || {}, placeName = ctx.placeName || ((/** @type {string} */ id) => String(id || ''));
+    const persons = ctx.persons || {};
     const role = ctx.role || (cand.kind === 'marriage' ? 'marriage' : 'birth');
     /** @typedef {{code:string, text:string, points:number}} Reason */
     const none = { score: 0, level: /** @type {'weak'} */ ('weak'), reasons: /** @type {Reason[]} */ ([]) };
@@ -1236,19 +1258,14 @@
 
     /** Evidence from the other person on the record: a parent of the child, or the other spouse. @returns {Reason[]} */
     const partnerReasons = (/** @type {string} */ side, /** @type {number} */ penalty) => {
-      const { rec, spelt } = named(side); if (!rec) return [];
-      const ids = new Set(person.spouseIds || []);
-      for (const c of kidsIn(ctx).get(person.id) || []) { const o = c.fatherId === person.id ? c.motherId : c.fatherId; if (o) ids.add(o); }
-      const partners = [...ids].map((id) => persons[id]).filter(Boolean);
-      if (!partners.length) return [];
+      const { rec, spelt } = named(side), partners = partnersIn(person, ctx);
+      if (!rec || !partners.length) return [];
       if (partners.some((p) => ['same', 'variant'].includes(bestGiven(givenTokens(p), spelt)))) return [{ code: 'partner', text: `partnerns namn stämmer (${rec})`, points: 24 }];
       return [{ code: 'partner-differs', text: `ingen partner i trädet heter så (${rec})`, points: penalty }];
     };
 
-    /** Places the person is known from. @returns {string[]} */
-    const placesOf = () => [person.birthPlace, person.deathPlace, ...(person.events || []).map((/** @type {any} */ e) => e.placeId)].filter(Boolean).map((/** @type {string} */ id) => placeName(id)).filter(Boolean);
-
     const by = yearOf(person.birthDate), dy = yearOf(person.deathDate), cy = yearOf(cand.date);
+    const places = cand.parish ? placesOf(person, role, ctx) : [], here = places.find((name) => parishMatch(name, cand.parish));
     /** @type {Reason[]} */ let reasons = [];
 
     if (role === 'birth') {
@@ -1285,8 +1302,7 @@
           else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
         }
       }
-      const home = person.birthPlace ? placeName(person.birthPlace) : '';
-      if (home && cand.parish) reasons.push(parishMatch(home, cand.parish) ? { code: 'parish', text: `samma församling (${cand.parish})`, points: 14 } : { code: 'parish-differs', text: `annan församling (${cand.parish}, trädet har ${home})`, points: -6 });
+      if (places.length) reasons.push(here ? { code: 'parish', text: `samma församling (${cand.parish})`, points: 14 } : { code: 'parish-differs', text: `annan församling (${cand.parish}, trädet har ${places[0]})`, points: -6 });
     } else {
       // The person is one of two named on the record: try each side that fits their sex and keep the better.
       const sides = role === 'child' ? (person.sex === 'M' ? ['father'] : person.sex === 'K' ? ['mother'] : ['father', 'mother']) : (person.sex === 'M' ? ['groom'] : person.sex === 'K' ? ['bride'] : ['groom', 'bride']);
@@ -1320,13 +1336,10 @@
         }
         if (dy && cy && cy > dy) reasons.push({ code: 'after-death', text: `vigseln ${cy} är efter personens död ${dy}`, points: -50 });
       }
-      if (cand.parish) {
-        const hit = placesOf().find((n) => parishMatch(n, cand.parish));
-        if (hit) reasons.push({ code: 'parish', text: `församlingen finns bland personens platser (${hit})`, points: 12 });
-      }
+      if (places.length) reasons.push(here ? { code: 'parish', text: `församlingen finns bland familjens platser i trädet (${here})`, points: 12 } : { code: 'parish-differs', text: `annan församling än de platser trädet har för familjen (${cand.parish})`, points: 0 });
     }
-    const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0))));
-    return { score, level: score >= ARCHIVE_SCORE.strong ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
+    const score = Math.max(0, Math.min(100, Math.round(reasons.reduce((a, r) => a + r.points, 0)))), elsewhere = places.length > 0 && !here;
+    return { score, level: score >= ARCHIVE_SCORE.strong && !elsewhere ? 'strong' : score >= ARCHIVE_SCORE.weak ? 'maybe' : 'weak', reasons };
   }
 
   /**

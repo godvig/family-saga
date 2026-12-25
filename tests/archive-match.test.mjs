@@ -256,6 +256,55 @@ describe('a name that is spelt in two ways', () => {
   });
 });
 
+describe('a record from another parish than the tree has', () => {
+  const right = (parish, date = '1887-05-02') => birth('Elin', date, 'Olofsson Ekelöv, Olof', 'Strand, Erika', parish);
+  /** Elin's own birth, when the tree has `home` for her birthplace. */
+  const elin = (home, cand) => candidateScore(persons.elin, cand, { persons, role: 'birth', placeName: () => home });
+  it('is possible at most, however well the rest fits, and says why', () => {
+    const r = score('elin', right('Vinnarp'), 'birth');
+    expect(r.level).toBe('maybe');
+    expect(r.reasons.map((x) => x.text)).toContain('annan församling (Vinnarp, trädet har Sälgsjö)');
+    expect(score('elin', right('Sälgsjö'), 'birth').level).toBe('strong');
+  });
+  it('keeps its score, so that the best of them still comes first', () => {
+    const [sameDay, sameYear] = ['1887-05-02', '1887-11-30'].map((d) => score('elin', right('Vinnarp', d), 'birth'));
+    expect(sameDay.score).toBeGreaterThan(sameYear.score); expect(sameYear.score).toBeGreaterThanOrEqual(ARCHIVE_SCORE.weak);
+  });
+  it('can be likely when nobody knows that it is another one', () => {
+    expect(elin('', right('Vinnarp')).level).toBe('strong');
+    expect(elin('Sälgsjö', right('')).level).toBe('strong');
+  });
+  it('does not take a province, a county or a country for a parish', () => {
+    for (const home of ['Ångermanland', 'Skåne', 'Västernorrlands län', 'Sverige', 'Sweden', 'Medelpad, Västernorrlands län, Sverige']) {
+      const r = elin(home, right('Vinnarp'));
+      expect(r.level, home).toBe('strong'); expect(codes(r).filter((c) => c.startsWith('parish')), home).toEqual([]);
+    }
+  });
+  it('knows the parish by any of the ways it is written in the tree', () => {
+    for (const home of ['Sälgsjö', 'Sälgsjö sn', 'Sälgsjö socken', 'Sälgsjös socken', 'Sälgsjö församling', 'Sälgsjö kyrkoarkiv', 'Sälgsjö (Y)', 'Byn, Sälgsjö sn, Ångermanland'])
+      expect(codes(elin(home, right('Sälgsjö'))), home).toContain('parish');
+    expect(codes(elin('Sälgsjö', right('Sälgsjö stadsförsamling')))).toContain('parish');
+  });
+  it('does not take one parish for another that begins in the same way', () => {
+    for (const [home, parish] of [['Tallmo', 'Tallmora'], ['Tallmora', 'Tallmo'], ['Sälgsjöås', 'Sälgsjö']]) expect(codes(elin(home, right(parish))), `${home} / ${parish}`).toContain('parish-differs');
+  });
+  it('is held against everywhere the family is known from, when the person is a parent or a spouse', () => {
+    const child = (parish) => score('olof', birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', parish), 'child');
+    expect(child('Tallmora').level).toBe('strong'); // where Olof was born
+    expect(child('Sälgsjö').level).toBe('strong'); // where Elin was born
+    expect(child('Vinnarp').level).toBe('maybe'); expect(codes(child('Vinnarp'))).toContain('parish-differs');
+    const banns = (parish) => score('olof', wedding('Nilsson Ekelöv, Olof', 'Strand, Erika', '1884-02-28', parish), 'marriage');
+    expect(banns('Tallmora').level).toBe('strong'); expect(banns('Vinnarp').level).toBe('maybe');
+    // The mother's parish counts for the father too, or the same record would be likely on one card and possible on the other.
+    const from = { ...persons, erika: { ...persons.erika, birthPlace: 'pl_vi' } };
+    expect(candidateScore(from.olof, birth('Hilda', '1885-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), { persons: from, role: 'child', placeName: (id) => ({ ...places, pl_vi: 'Vinnarp' })[id] || '' }).level).toBe('strong');
+  });
+  it('can be likely for a child when the tree has no place for the family', () => {
+    const r = candidateScore(persons.olof, birth('Hilda', '1889-01-01', 'Nilsson Ekelöv, Olof', 'Strand, Erika', 'Vinnarp'), { persons, role: 'child', placeName: () => '' });
+    expect(r.level).toBe('strong'); expect(codes(r).filter((c) => c.startsWith('parish'))).toEqual([]);
+  });
+});
+
 describe('one search, many records', () => {
   /** The same tree, which notes every time somebody goes through all of it. */
   const watched = () => { const seen = { times: 0 }; return { seen, persons: new Proxy(persons, { ownKeys: (t) => { seen.times++; return Reflect.ownKeys(t); } }) }; };
