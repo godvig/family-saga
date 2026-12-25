@@ -871,11 +871,14 @@ describe('what to look for', () => {
   it('looks for neither a wedding nor children of somebody who died as a child', () => {
     const at = (deathDate) => { const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', birthDate: '1850-01-01', deathDate, birthPlace: 'pl_sa' }, r = archiveQueriesFor(p, { persons: { p }, places, nowYear: 2026 }); return [r.queries.map((x) => x.role), r.skipped.map((x) => x.reason)]; };
     expect(at('1861-01-01')).toEqual([['birth'], ['dog före 16 års ålder', 'personen dog före barnafödande ålder']]);
-    expect(at('1865-12-01')[1]).toContain('dog före 16 års ålder'); expect(at('1868-01-01')).toEqual([['birth', 'marriage', 'child'], []]);
+    expect(at('1865-12-01')[1]).toContain('dog före 16 års ålder'); expect(at('1866-01-01')).toEqual([['birth', 'marriage', 'child'], []]);
   });
   it('searches an undated marriage over the years it can have happened, narrowed by the first child', () => {
     const m = about(archiveQueriesFor(unwed.olof, { persons: unwed, nowYear: 2026 }), 'marriage');
     expect(m).toMatchObject({ yearMin: 1875, yearMax: 1888 }); expect(m.label).toContain('årtal okänt');
+    // A child from before the parent was grown up: one of the years is wrong, and the child's is the one that a wedding goes with.
+    const early = { ...unwed, olof: { ...unwed.olof, birthDate: '1880' } }; expect(about(archiveQueriesFor(early.olof, { persons: early, nowYear: 2026 }), 'marriage')).toMatchObject({ yearMin: 1875, yearMax: 1888 });
+    const grown = { ...unwed, olof: { ...unwed.olof, birthDate: '1872' } }; expect(about(archiveQueriesFor(grown.olof, { persons: grown, nowYear: 2026 }), 'marriage')).toMatchObject({ yearMin: 1888, yearMax: 1888 });
   });
   it('uses the birth surname for a married woman', () => {
     const stina = { id: 'stina', given: 'Stina', surname: 'Ekelöv', sex: 'K', birthDate: '1870', deathDate: '1950', formerNames: [{ type: 'birth', surname: 'Berg' }], events: [{ type: 'Vigsel', date: '1900-06-01' }] };
