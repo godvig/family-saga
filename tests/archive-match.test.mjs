@@ -63,9 +63,9 @@ describe('name folding', () => {
     for (const s of ['Olofsd:r', 'Olofsdr.', 'Olofsd.', 'Olofsdot.', 'Olofsdått.', 'Olofss.', 'Olofssön']) { expect(isPatronymic(s), s).toBe(true); expect(patronymMatches(s, 'Olof'), s).toBe(true); expect(patronymMatches(s, 'Nils'), s).toBe(false); }
   });
   it('matches a patronymic to the father\'s given name, whichever way it is written', () => {
-    for (const [pat, father] of [['Olofsson', 'Olof'], ['Olsson', 'Olof'], ['Olofss', 'Olof'], ['Olsson', 'Ola'], ['Olofsson', 'Ola'], ['Persson', 'Pehr'], ['Andersson', 'Anders'], ['Karlsson', 'Carl'], ['Gustafsson', 'Gustav'], ['Nilsdotter', 'Nils'], ['Jonsson', 'Jonas']])
+    for (const [pat, father] of [['Olofsson', 'Olof'], ['Olsson', 'Olof'], ['Olofss', 'Olof'], ['Olsson', 'Ola'], ['Olofsson', 'Ola'], ['Persson', 'Pehr'], ['Andersson', 'Anders'], ['Karlsson', 'Carl'], ['Gustafsson', 'Gustav'], ['Nilsdotter', 'Nils'], ['Jonsson', 'Jonas'], ['Jonasson', 'Jon'], ['Bosson', 'Bo']])
       expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(true);
-    for (const [pat, father] of [['Nilsson', 'Olof'], ['Jonsson', 'Johan'], ['Andersson', 'Per'], ['Ekelöv', 'Olof']])
+    for (const [pat, father] of [['Nilsson', 'Olof'], ['Jonsson', 'Johan'], ['Andersson', 'Per'], ['Ekelöv', 'Olof'], ['Borgesson', 'Bo']])
       expect(patronymMatches(pat, father), `${pat} / ${father}`).toBe(false);
   });
 });
@@ -101,7 +101,7 @@ describe('a person\'s own birth', () => {
   });
   it('bears with a letter that is wrong in a name of five letters or more', () => {
     const first = (tree, book) => candidateScore({ ...persons.elin, given: tree }, birth(book, '1887-05-02'), { persons, role: 'birth' }).reasons[0];
-    for (const [tree, book] of [['Gustava', 'Gustafa'], ['Matilda', 'Matild'], ['Alfrida', 'Alfrid']]) expect(first(tree, book), `${tree} / ${book}`).toMatchObject({ code: 'name-given', points: 26 });
+    for (const [tree, book] of [['Gustava', 'Gustafa'], ['Matilda', 'Matild'], ['Alfrida', 'Alfrid'], ['Signe', 'Signi']]) expect(first(tree, book), `${tree} / ${book}`).toMatchObject({ code: 'name-given', points: 26 });
     for (const [tree, book] of [['Elin', 'Elis'], ['Ida', 'Ada'], ['Alma', 'Elma'], ['Hilda', 'Hulta']]) expect(first(tree, book), `${tree} / ${book}`).toMatchObject({ code: 'name-differs', points: -40 });
   });
   it('knows somebody by the name they were called', () => {
@@ -127,6 +127,10 @@ describe('a person\'s own birth', () => {
     const bare = { id: 'b', given: 'Elin' };
     const r = candidateScore(bare, right, { persons: { b: bare }, role: 'birth' });
     expect(r.reasons.map((x) => x.code)).toEqual(['name-given']); expect(r.score).toBe(30);
+  });
+  it('counts a parent\'s surname when it fits, and only then', () => {
+    const says = (father, surname = 'Ekelöv') => { const tree = { ...persons, olof: { ...persons.olof, surname, fatherId: '' } }; return codes(candidateScore(tree.elin, birth('Elin', '1887', father), { persons: tree, role: 'birth' })).includes('parent-surname'); };
+    expect(says('Ekelöv, Olof')).toBe(true); expect(says('Berg, Olof')).toBe(false); expect(says(', Olof')).toBe(false); expect(says('Berg, Olof', '')).toBe(false);
   });
   it('knows a child by any of its given names, since the register has no surname for it', () => {
     const maria = { id: 'm', given: 'Maria', birthDate: '1850-03-05' };
@@ -218,6 +222,7 @@ describe('a date in the tree that leaves the year open', () => {
     for (const book of ['1840-01-01', '1845-01-01', '1850-01-01']) expect(dated('mellan 1840 och 1850', book), book).toEqual(['date-near', 6]);
     for (const book of ['1839-01-01', '1852-01-01']) expect(dated('mellan 1840-05-01 och 1850', book), book).toEqual(['date-near', 0]);
     for (const book of ['1836-01-01', '1853-01-01']) expect(dated('mellan 1840 och 1850', book), book).toEqual(['date-far', -35]);
+    expect(dated('mellan 1840', '1840-01-01')).toEqual(['date-year', 20]); // half a date is that year
   });
   it('fits every year before or after one, without speaking for any of them', () => {
     for (const [tree, book] of [['före 1850', '1849-01-01'], ['före 1850', '1815-01-01'], ['efter 1850', '1851-01-01'], ['efter 1850', '1885-01-01']]) expect(dated(tree, book), `${tree} / ${book}`).toEqual(['date-near', 0]);
@@ -282,7 +287,8 @@ describe('a given name that is cut short', () => {
     for (const [tree, book] of [['Johan Petter', 'J. P.'], ['Johan Petter', 'J.P.'], ['Johan', 'J'], ['Per Johan', 'J.'], ['J. P.', 'Johan Petter'], ['Carl', 'C.'], ['Karl', 'C.']]) expect(father(tree, book), `${tree} / ${book}`).toBe(0);
   });
   it('speaks against when it is another initial', () => {
-    for (const [tree, book] of [['Johan Petter', 'C. A.'], ['Olof', 'N.'], ['N.', 'Olof']]) expect(father(tree, book), `${tree} / ${book}`).toBe(-14);
+    expect(father('Johan', 'Per J.')).toBe(0); // it can be the one he was called by
+    for (const [tree, book] of [['Johan Petter', 'C. A.'], ['Olof', 'N.'], ['N.', 'Olof'], ['Karl Johan', 'Per J.']]) expect(father(tree, book), `${tree} / ${book}`).toBe(-14);
   });
   it('is known by what is left of it', () => {
     for (const [tree, book] of [['Johan', 'Joh.'], ['Johannes', 'Joh.'], ['Gustaf Adolf', 'Gust. Ad.'], ['Joh.', 'Johan']]) expect(father(tree, book), `${tree} / ${book}`).toBe(14);
@@ -389,12 +395,15 @@ describe('the person as a parent', () => {
       const r = mother('Strand, Stina', { given: 'Anna Stina' });
       expect(partner(r)).toEqual({ code: 'partner', text: 'partnerns efternamn och ett av förnamnen stämmer (Strand, Stina)', points: 12 }); expect(r.level).toBe('strong');
       expect(partner(mother('Berg, Stina', { given: 'Anna Stina' })).code).toBe('partner-differs');
+      expect(partner(mother('Strand, Anna Maria', { given: 'Anna Stina' })).points).toBe(12); // one name of two, and she has another besides
+      const second = { berta: { id: 'berta', given: 'Berta', surname: 'Holm', sex: 'K' }, hans: { id: 'hans', given: 'Hans', fatherId: 'olof', motherId: 'berta' } };
+      expect(partner(mother('Strand, Stina', { given: 'Anna Stina' }, second)).points).toBe(12); expect(partner(mother('Strand, Stina', { given: 'Anna Stina', surname: '' }, second))).toBeUndefined();
     });
     it('is nobody who was dead that year, or a child, or past having children', () => {
       // Erika was born in 1860 and died in 1940 in the tree; the record is from 1889.
       for (const wife of [{ deathDate: '1888-12-30' }, { deathDate: 'före 1880' }, { birthDate: '1876' }, { birthDate: 'efter 1880' }, { birthDate: '1838' }])
         for (const rec of ['Strand, Erika', 'Berg, Anna']) expect(partner(mother(rec, wife)), `${rec} ${JSON.stringify(wife)}`).toBeUndefined();
-      for (const wife of [{ deathDate: '1889-01-01' }, { deathDate: 'efter 1880' }, { birthDate: '1875' }, { birthDate: 'före 1870' }, { birthDate: '1839' }, { birthDate: '', deathDate: '' }]) expect(partner(mother('Strand, Erika', wife)).code, JSON.stringify(wife)).toBe('partner');
+      for (const wife of [{ deathDate: '1889-01-01' }, { deathDate: 'efter 1880' }, { birthDate: '1875' }, { birthDate: 'före 1870' }, { birthDate: 'mellan 1870 och 1880' }, { birthDate: '1839' }, { birthDate: '', deathDate: '' }]) expect(partner(mother('Strand, Erika', wife)).code, JSON.stringify(wife)).toBe('partner');
     });
     it('can be a father who died before the child was born', () => {
       const father = (deathDate) => { const tree = { ...persons, olof: { ...persons.olof, deathDate } }; return partner(candidateScore(tree.erika, birth('Hilda', '1889-02-01', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), { persons: tree, places, role: 'child' })); };
@@ -472,6 +481,18 @@ describe('the person as bride or groom', () => {
     const r = candidateScore(unwed.olof, real, ctx('marriage', { persons: unwed }));
     expect(codes(r)).toContain('age'); expect(r.level).toBe('strong');
   });
+  it('goes by the wedding that fits best, when the tree has more than one', () => {
+    const olof = { ...persons.olof, events: [{ type: 'Vigsel', date: '1884-02-28' }, { type: 'Vigsel', date: '1901-03-04' }, { type: 'Vigsel' }] };
+    for (const date of ['1884-02-28', '1901-03-04']) expect(codes(candidateScore(olof, wedding('Ekelöv, Olof', 'Holm, Anna', date), ctx('marriage'))), date).toContain('date-exact');
+  });
+  it('takes nothing else that happened for a wedding', () => {
+    const olof = { ...unwed.olof, events: [{ type: 'Flytt', date: '1901-03-04' }, { type: 'Vigsel' }] }, tree = { ...unwed, olof };
+    expect(codes(candidateScore(olof, wedding('Ekelöv, Olof', 'Strand, Erika', '1884-02-28'), { persons: tree, role: 'marriage' }))).toEqual(['name-given', 'surname', 'partner', 'age']);
+    expect(archiveQueriesFor(olof, { persons: tree, nowYear: 2026 }).queries.filter((x) => x.role === 'marriage').map((x) => x.label)).toEqual(['Vigsel (årtal okänt, söker 1875–1888)']);
+  });
+  it('can be in the year of the death', () => {
+    expect(codes(score('olof', wedding('Ekelöv, Olof', 'Holm, Anna', '1930'), 'marriage'))).not.toContain('after-death');
+  });
   it('rejects a wedding after the death', () => {
     const r = score('olof', wedding('Nilsson Ekelöv, Olof', 'Holm, Anna', '1935-01-01', 'Tallmora'), 'marriage');
     expect(codes(r)).toContain('after-death'); expect(r.score).toBeLessThan(ARCHIVE_SCORE.weak);
@@ -534,6 +555,9 @@ describe('a surname in the tree that looks like a patronymic, when the father is
   const per = { given: 'Per', surname: 'Andersson', sex: 'M' };
   it('speaks for a father with the given name it is made from', () => {
     expect(says(per, 'Larsson, Anders')).toBe('parent-patronym');
+  });
+  it('does so for a name of two letters as well', () => {
+    expect(says({ given: 'Per', surname: 'Bosson' }, 'Larsson, Bo')).toBe('parent-patronym');
   });
   it('says nothing of a father who has the surname himself: then it is a fixed one', () => {
     expect(says(per, 'Andersson, Nils')).toBeUndefined();
@@ -680,6 +704,62 @@ describe('a record from another parish than the tree has', () => {
   });
 });
 
+describe('what the evidence is worth', () => {
+  // The figures in docs/research/archive-registers-prestudy.md were measured with these points. Measure again when one is changed.
+  const worth = (r) => Object.fromEntries(r.reasons.map((x) => [x.code, x.points]));
+  const of = (id, record, role, tree = persons) => candidateScore(tree[id], record, ctx(role, { persons: tree }));
+  it('is 70 points for a likely hit and 40 for a possible one', () => {
+    expect(ARCHIVE_SCORE).toEqual({ strong: 70, weak: 40 });
+    const alone = { a: { id: 'a', given: 'Olof', surname: 'Ekelöv', sex: 'M' } }, father = (name) => of('a', birth('Elin', '1887', name), 'child', alone);
+    expect(father('Ekelöv, Olof')).toMatchObject({ score: 40, level: 'maybe' }); expect(father('Ekelöv, Olov')).toMatchObject({ score: 36, level: 'weak' });
+    const tree = { p: { id: 'p', given: 'Elin', surname: 'Larsson', birthDate: '1887', birthPlace: 'pl_sa', motherId: 'm' }, m: { id: 'm', given: 'Erika', sex: 'K' } };
+    expect(of('p', birth('Elin', '1887-05-02', 'Persson, Nils', 'Strand, Erika', 'Sälgsjö'), 'birth', tree)).toMatchObject({ score: 70, level: 'strong' });
+  });
+  it('for somebody\'s own birth', () => {
+    expect(worth(of('elin', birth('Elin', '1887-05-02', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), 'birth'))).toEqual({ 'name-given': 30, 'date-exact': 35, 'parent-given': 14, 'parent-surname': 4, parish: 14 });
+    expect(worth(of('elin', { ...birth('Karl', '1860-05-02', 'Berg, Nils', 'Holm, Anna', 'Vinnarp'), sex: 'M' }, 'birth'))).toEqual({ 'name-differs': -40, 'sex-differs': -40, 'date-far': -35, generation: -15, 'parent-differs': -14, 'parish-differs': -6 });
+    const tree = { p: { id: 'p', given: 'Elin', surname: 'Olofsdotter' } };
+    expect(worth(of('p', birth('Elin', '1887', 'Berg, Olof'), 'birth', tree))['parent-patronym']).toBe(6); expect(worth(of('p', birth('Elin', '1887', 'Berg, Nils'), 'birth', tree))['parent-patronym-differs']).toBe(-8);
+  });
+  it('for somebody\'s child', () => {
+    expect(worth(of('olof', birth('Hilda', '1889', 'Ekelöv, Olof', 'Strand, Erika', 'Sälgsjö'), 'child'))).toEqual({ 'name-given': 26, surname: 14, partner: 24, age: 8, parish: 12 });
+    expect(worth(of('olof', birth('Hilda', '1935', 'Berg, Nils', 'Holm, Anna', 'Vinnarp'), 'child'))).toEqual({ 'name-differs': -40, 'surname-differs': -12, age: -40, 'after-death': -50, 'parish-differs': -10 });
+    expect(worth(of('olof', birth('Hilda', '1889', 'Ekelöv, Per Olof', 'Holm, Anna'), 'child'))).toEqual({ 'name-given': 14, surname: 14, 'partner-differs': -15, age: 8 });
+  });
+  it('for somebody\'s wedding', () => {
+    expect(worth(of('olof', wedding('Ekelöv, Olof', 'Strand, Erika', '1884-02-28', 'Tallmora'), 'marriage'))).toEqual({ 'name-given': 26, surname: 14, partner: 24, 'date-exact': 35, parish: 12 });
+    expect(worth(of('olof', wedding('Ekelöv, Olof', 'Strand, Erika', '1935'), 'marriage', unwed))).toEqual({ 'name-given': 26, surname: 14, partner: 24, 'after-death': -50 });
+    expect(worth(of('olof', wedding('Ekelöv, Olof', 'Strand, Erika', '1884'), 'marriage', unwed)).age).toBe(4);
+  });
+  it('is that of a wedding when the record is of one and nobody says what was looked for, and else that of a birth', () => {
+    for (const [id, record, role] of [['olof', wedding('Ekelöv, Olof', 'Strand, Erika', '1884-02-28'), 'marriage'], ['elin', birth('Elin', '1887-05-02', 'Ekelöv, Olof'), 'birth']]) expect(candidateScore(persons[id], record, { persons, places })).toEqual(score(id, record, role));
+  });
+});
+
+describe('the ages that go for and against', () => {
+  /** What the age of Olof or Erika says, when they were born in 1850 and the record is from `age` years later. */
+  const says = (id, age, role) => { const p = { ...unwed[id], birthDate: '1850', deathDate: '' }, tree = { ...unwed, [id]: p }, names = ['Ekelöv, Olof', 'Strand, Erika']; const r = candidateScore(p, role === 'child' ? birth('Hilda', `${1850 + age}`, ...names) : wedding(...names, `${1850 + age}`), { persons: tree, role }).reasons.find((x) => x.code === 'age'); return r ? r.points : 0; };
+  const row = (id, role, ages) => ages.map((age) => says(id, age, role));
+  it('for a mother: likely from 15 to 46, impossible under 14 and after 50', () => {
+    expect(row('erika', 'child', [13, 14, 15, 46, 47, 50, 51])).toEqual([-45, 0, 8, 8, 0, 0, -40]);
+  });
+  it('for a father: likely from 15 to 65, impossible under 14 and after 69', () => {
+    expect(row('olof', 'child', [13, 14, 15, 65, 66, 69, 70])).toEqual([-45, 0, 8, 8, 0, 0, -40]);
+  });
+  it('for a parent whose sex is unknown: in between', () => {
+    const at = (age) => { const p = { id: 'p', given: 'Olof', surname: 'Ekelöv', birthDate: '1850' }, r = candidateScore(p, birth('Hilda', `${1850 + age}`, 'Ekelöv, Olof'), { persons: { p }, role: 'child' }).reasons.find((x) => x.code === 'age'); return r ? r.points : 0; };
+    expect([55, 56, 59, 60].map(at)).toEqual([8, 0, 0, -40]);
+  });
+  it('for a wedding: likely from 16 to 70, impossible under 14 and never too late', () => {
+    expect(row('olof', 'marriage', [13, 14, 15, 16, 70, 71, 95])).toEqual([-45, 0, 0, 4, 4, 0, 0]);
+  });
+  it('says nothing when the tree has no year of birth, or the record no date', () => {
+    for (const [birthDate, date] of [['', '1889'], ['1850', ''], ['1850', undefined]]) for (const role of ['child', 'marriage']) {
+      const p = { ...unwed.olof, birthDate, deathDate: '' }, r = candidateScore(p, role === 'child' ? birth('Hilda', date, 'Ekelöv, Olof') : wedding('Ekelöv, Olof', 'Strand, Erika', date), { persons: { ...unwed, olof: p }, role }); expect(codes(r).filter((c) => c === 'age' || c.startsWith('date')), `${role} ${birthDate} ${date}`).toEqual([]);
+    }
+  });
+});
+
 describe('one search, many records', () => {
   /** The same tree, which notes every time somebody goes through all of it. */
   const watched = () => { const seen = { times: 0 }; return { seen, persons: new Proxy(persons, { ownKeys: (t) => { seen.times++; return Reflect.ownKeys(t); } }) }; };
@@ -752,6 +832,8 @@ describe('what to look for', () => {
     const alone = { id: 'a', given: 'Alma', surname: 'Ek', sex: 'K', birthPlace: 'pl_sa', deathDate: 'efter 1890' }, own = (birthDate, role) => { const r = about(archiveQueriesFor({ ...alone, birthDate }, { persons: { a: alone }, places, nowYear: 2026 }), role); return [r.yearMin, r.yearMax]; };
     expect(own('före 1850', 'birth')).toEqual([1811, 1851]); expect(own('efter 1850', 'birth')).toEqual([1849, 1889]);
     expect(own('1850', 'child')).toEqual([1866, 1896]); // she can have lived long after 1890
+    expect(own('mellan 1850 och 1860', 'child')).toEqual([1871, 1901]); // from the middle, without children to go by
+    expect(at('före 1830')).toEqual([1791, 1831]); // the father was ten then, so one of the dates is wrong: the person's own goes first
   });
   it('goes by all the years that the dates of the parents and the children leave', () => {
     const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', fatherId: 'f', deathDate: '1900-01-01' }, own = (father, child) => { const r = about(archiveQueriesFor(p, { persons: { p, f: { id: 'f', given: 'Per', surname: 'Ek', sex: 'M', birthDate: father }, c: { id: 'c', given: 'Nils', surname: 'Ek', birthDate: child, fatherId: 'p' } }, nowYear: 2026 }), 'birth'); return r && [r.yearMin, r.yearMax]; };
@@ -871,7 +953,7 @@ describe('what to look for', () => {
     for (const id of ['nils', 'olof', 'erika', 'elin', 'karl']) for (const x of q(id).queries) { expect(x.yearMax - x.yearMin).toBeLessThanOrEqual(60); expect(x.yearMax).toBeLessThanOrEqual(2026); }
     const own = (birthDate, nowYear = 2026) => { const p = { ...persons.olof, fatherId: '', birthDate }, r = archiveQueriesFor(p, { persons: { p }, places, nowYear }), b = about(r, 'birth'); return b ? [b.yearMin, b.yearMax] : r.skipped[0].reason; };
     expect(own('mellan 1801 och 1859')).toEqual([1800, 1860]); expect(own('mellan 1801 och 1860')).toBe('trädet har inga årtal att utgå från');
-    expect(own('1887', 1887)).toEqual([1886, 1887]); expect(own('1887', 1880)).toBe('trädet har inga årtal att utgå från');
+    expect(own('1887', 1887)).toEqual([1886, 1887]); expect(own('1887', 1886)).toEqual([1886, 1886]); expect(own('1887', 1880)).toBe('trädet har inga årtal att utgå från');
   });
   it('gives a wedding without a date the years from sixteen to fifty-five, when the tree has no children', () => {
     const at = (extra = {}) => { const p = { id: 'p', given: 'Lars', surname: 'Ek', sex: 'M', birthDate: '1850', deathDate: '1920', ...extra }, m = about(archiveQueriesFor(p, { persons: { p }, nowYear: 2026 }), 'marriage'); return [m.yearMin, m.yearMax]; };
