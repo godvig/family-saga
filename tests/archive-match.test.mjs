@@ -157,6 +157,38 @@ describe('a given name that nobody knows', () => {
   });
 });
 
+describe('a given name that is cut short', () => {
+  // One father in fifty was written with initials alone in the middle of the 19th century.
+  const son = { id: 's', given: 'Elof', surname: 'Ek', birthDate: '1857-05-02', fatherId: 'f' };
+  const father = (given, onRecord) => { const f = { id: 'f', given, surname: 'Ek', sex: 'M' }, r = candidateScore(son, birth('Elof', '1857-05-02', `Ek, ${onRecord}`), { persons: { s: son, f }, role: 'birth' }).reasons.find((x) => x.code === 'parent-given' || x.code === 'parent-differs'); return r ? r.points : 0; };
+  it('says nothing when it is an initial that fits, whichever side has it', () => {
+    for (const [tree, book] of [['Johan Petter', 'J. P.'], ['Johan Petter', 'J.P.'], ['Johan', 'J'], ['Per Johan', 'J.'], ['J. P.', 'Johan Petter'], ['Carl', 'C.'], ['Karl', 'C.']]) expect(father(tree, book), `${tree} / ${book}`).toBe(0);
+  });
+  it('speaks against when it is another initial', () => {
+    for (const [tree, book] of [['Johan Petter', 'C. A.'], ['Olof', 'N.'], ['N.', 'Olof']]) expect(father(tree, book), `${tree} / ${book}`).toBe(-14);
+  });
+  it('is known by what is left of it', () => {
+    for (const [tree, book] of [['Johan', 'Joh.'], ['Johannes', 'Joh.'], ['Gustaf Adolf', 'Gust. Ad.'], ['Joh.', 'Johan']]) expect(father(tree, book), `${tree} / ${book}`).toBe(14);
+    expect(father('Johan', 'Jo')).toBe(-14); // no full stop: a name of its own
+  });
+  it('goes by the name that is written out, when there is one', () => {
+    expect(father('Johan Petter', 'J. Petter')).toBe(7); expect(father('Karl Johan', 'Karl J.')).toBe(14);
+  });
+  it('is the same name when both have it so', () => {
+    expect(father('J. P.', 'J. P.')).toBe(14);
+  });
+  it('is not held against the person or the partner either', () => {
+    const olof = { id: 'o', given: 'Olof Petter', surname: 'Ek', sex: 'M', birthDate: '1825', spouseIds: ['e'] }, erika = { id: 'e', given: 'Erika', surname: 'Strand', sex: 'K', birthDate: '1827', spouseIds: ['o'] };
+    const rec = birth('Elof', '1857', 'Ek, O. P.', 'Strand, Erika');
+    expect(codes(candidateScore(olof, rec, { persons: { o: olof, e: erika }, role: 'child' }))).toEqual(['surname', 'partner', 'age']);
+    expect(codes(candidateScore(erika, rec, { persons: { o: olof, e: erika }, role: 'child' }))).toEqual(['name-given', 'surname', 'age']);
+  });
+  it('does not tell what a patronymic is made from', () => {
+    const anna = { id: 'p', given: 'Anna', surname: 'Johansdotter', sex: 'K', birthDate: '1857' };
+    expect(codes(candidateScore(anna, birth('Anna', '1857-01-01', 'Ek, J. P.'), { persons: { p: anna }, role: 'birth' }))).toEqual(['name-given', 'date-year']);
+  });
+});
+
 describe('a surname that nobody knows', () => {
   const olof = { id: 'o', given: 'Olof', surname: 'Ek', sex: 'M', birthDate: '1855', spouseIds: ['e'] }, erika = { id: 'e', given: 'Erika', surname: 'Strand', sex: 'K' };
   const as = (o, e, father, mother) => codes(candidateScore(o, birth('Elof', '1887', father, mother), { persons: { o, e }, role: 'child' }));

@@ -1121,6 +1121,9 @@
     return !!fg && patronymStems(patronym).some((st) => st === fg || fg.startsWith(st) || (fg.length >= 3 && st.startsWith(fg)));
   }
 
+  /** The given names in a name, one by one. A shortened one can stand right before the next: J.P. is J. and P. @param {string} s */
+  const givenWords = (s) => s.replace(/\*/g, '').replace(/\./g, '. ').split(/[\s,-]+/).filter(Boolean);
+
   /**
    * Read a name as the registers write it: "Olsson Lindmark, Olof" (surname part, then given names).
    * Without a comma it is read as "Given Surname". A leading patronymic before the family name is split off.
@@ -1135,15 +1138,15 @@
     else { const t = raw.split(' '); if (t.length > 1) { last = t.pop() || ''; first = t.join(' '); } else first = raw; }
     const lt = last.split(' ').filter(Boolean);
     const patronym = lt.length >= 2 && isPatronymic(lt[0]) ? lt[0] : '';
-    return { raw, given: first.split(/[\s-]+/).filter(Boolean), patronym, family: patronym ? lt.slice(1).join(' ') : last };
+    return { raw, given: givenWords(first), patronym, family: patronym ? lt.slice(1).join(' ') : last };
   }
   /** Read the name of a child in a birth record, where the registers have given names only: the last of them is no surname. @param {string} s */
-  const parseChildName = (s) => ({ raw: s, given: s.split(/[\s,-]+/).filter(Boolean), patronym: '', family: '' });
+  const parseChildName = (s) => ({ raw: s, given: givenWords(s), patronym: '', family: '' });
 
   /** Given names to compare: the given names, then the call name and any former ones. @param {any} p @returns {string[]} */
   const givenTokens = (p) => {
-    const g = String(p.given || '').replace(/\*/g, '').split(/[\s-]+/).filter(Boolean);
-    for (const c of [p.callName, ...(p.formerNames || []).map((/** @type {any} */ n) => n.given)]) for (const x of String(c || '').split(/[\s-]+/)) if (x && !g.some((y) => foldName(y) === foldName(x))) g.push(x);
+    const g = givenWords(String(p.given || ''));
+    for (const c of [p.callName, ...(p.formerNames || []).map((/** @type {any} */ n) => n.given)]) for (const x of givenWords(String(c || ''))) if (!g.some((y) => foldName(y) === foldName(x))) g.push(x);
     return g;
   };
   /** Does anybody know this name? Nothing, a question mark, "N.N." and "Okänd" are no names. @param {string|undefined|null} name */
@@ -1154,23 +1157,30 @@
   /** The surnames in a name as parseRegisterName reads it: Nilsson Ekelöv is both Ekelöv and Nilsson. @param {{family:string, patronym:string}} n */
   const surnamesIn = (n) => [n.family, n.patronym].filter(isName);
 
-  /** @param {string[]} have @param {string[]} got @returns {'same'|'variant'|'other'|'none'} first names: same spelling, another spelling, some other given name, or no match */
+  /**
+   * How the given names of two people compare: the first ones are the same or spelt in another way, some other one is the
+   * same, or none is. "Joh." is Johan. An initial that fits says too little to count: 'unknown'.
+   * @param {string[]} have @param {string[]} got @returns {'same'|'variant'|'other'|'unknown'|'none'}
+   */
   function givenMatch(have, got) {
     const close = (/** @type {string} */ x, /** @type {string} */ y) => {
       const fx = foldName(x), fy = foldName(y);
       if (fx === fy) return x.toLowerCase() === y.toLowerCase() ? 'same' : 'variant';
-      return fx.length >= 5 && lev(fx, fy) <= 1 ? 'variant' : '';
+      if (fx.length >= 5 && lev(fx, fy) <= 1) return 'variant';
+      const [short, long, written] = fx.length < fy.length ? [fx, fy, x] : [fy, fx, y];
+      return !short || !long.startsWith(short) ? '' : short.length === 1 ? 'initial' : written.endsWith('.') ? 'variant' : '';
     };
-    const first = close(have[0], got[0]); if (first) return /** @type {'same'|'variant'} */ (first);
-    for (const x of have) for (const y of got) if (close(x, y)) return 'other';
-    return 'none';
+    const first = close(have[0], got[0]); if (first && first !== 'initial') return first;
+    let initial = false;
+    for (const x of have) for (const y of got) { const m = close(x, y); if (m && m !== 'initial') return 'other'; if (m && (x === have[0] || y === got[0])) initial = true; }
+    return initial ? 'unknown' : 'none';
   }
 
-  /** The best that any spelling of a name on a record gives, or 'unknown' when the tree or the record has no given name. @param {string[]} have @param {{given:string[]}[]} spelt */
+  /** The best that any spelling of a name on a record gives. It is 'unknown' as well when the tree or the record has no given name. @param {string[]} have @param {{given:string[]}[]} spelt */
   function bestGiven(have, spelt) {
     const known = spelt.filter((n) => isName(n.given.join(' '))); if (!known.length || !isName(have.join(' '))) return 'unknown';
     const got = known.map((n) => givenMatch(have, n.given));
-    return /** @type {const} */ (['same', 'variant', 'other']).find((m) => got.includes(m)) || 'none';
+    return /** @type {const} */ (['same', 'variant', 'other', 'unknown']).find((m) => got.includes(m)) || 'none';
   }
 
   /** @param {string} a @param {string} b */
@@ -1341,7 +1351,7 @@
           // A name in -son can have been handed down, as it was to a quarter of those born from 1850 on. Then the father has it
           // himself, and his given name says nothing. If the record leaves out his surname, nobody knows. A name in -dotter
           // was always made from his given name.
-          const given = spelt.map((n) => n.given[0]).filter(Boolean), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
+          const given = spelt.map((n) => n.given[0]).filter((g) => foldName(g).length > 1), handedDown = !DAUGHTER_END.test(lastWord(atBirth)) && (!surnames.length || surnames.some((b) => sameSurname(atBirth, b)));
           if (given.some((g) => patronymMatches(atBirth, g))) reasons.push({ code: 'parent-patronym', text: `efternamnet ${atBirth} passar faderns förnamn (${rec})`, points: 6 });
           else if (given.length && !handedDown) reasons.push({ code: 'parent-patronym-differs', text: `efternamnet ${atBirth} passar inte faderns namn (${rec})`, points: -8 });
         }
