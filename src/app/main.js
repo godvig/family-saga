@@ -55,7 +55,8 @@ document.addEventListener('keydown',e=>{
   e.preventDefault(); Hist.run(k==='y'||e.shiftKey?1:-1);
 });
 matchMedia('(max-width:1100px)').addEventListener('change',updateMoreBtn);
-window.addEventListener('hashchange',route);
+// A share link is opened when the page loads, also one that is pasted into a tab where the app is already open.
+window.addEventListener('hashchange',()=>{ if(KinCore.parseShareLink(location.search,location.hash)) Share.reload(); else route(); });
 window.addEventListener('popstate',theme.cardPopState);
 document.addEventListener('click',e=>{ const b=/** @type {HTMLElement} */(e.target).closest&&/** @type {HTMLElement} */(e.target).closest('[data-copyaid]'); if(!b) return;
   const v=b.getAttribute('data-copyaid'); (navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('AID kopierat – klistra in det i ArkivDigital för att öppna bilden.'),()=>toast('AID: '+v,6000)); });
@@ -107,8 +108,8 @@ window.addEventListener('resize',()=>{clearTimeout(window._rz); window._rz=setTi
   const w=window.innerWidth, typing=document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if(w===lastW||typing) return; lastW=w; ui.treeKey=null; mapState.drawn=false; renderAll();},200);});}
 route();
-{const l=KinCore.parseShareLink(location.search,location.hash); if(l){Share.pendingJoin=l; const qs=new URLSearchParams(location.search); qs.delete('p'); const s=qs.toString(); history.replaceState(null,'',location.pathname+(s?'?'+s:'')+'#start');}}
-addEventListener('beforeunload',e=>{ if(Unpub.count()){ e.preventDefault(); e.returnValue=''; } });
+{const l=KinCore.parseShareLink(location.search,location.hash); if(l) Share.pendingJoin={...l,hash:location.hash};}
+addEventListener('beforeunload',e=>{ if(!Share.reloading&&Unpub.count()){ e.preventDefault(); e.returnValue=''; } });
 {const sb=$('#shareBtn'); if(sb) sb.onclick=shareTreeModal; const st=$('#status'); if(st) st.onclick=()=>{ if(Share.newer) Share.pull(); else if(Share.enabled()) shareTreeModal(); };}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault(); PWA.prompt=e; if(Store.loaded) renderAll();});
 window.addEventListener('appinstalled',()=>{PWA.prompt=null;});

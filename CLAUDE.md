@@ -10,7 +10,10 @@ English.
   app/ the UI), sw.js for offline use. No bundler. Keep it that way unless the
   owner decides otherwise.
 - Sharing uses Supabase (supabase/migrations). The owner applies migrations;
-  never run them, never connect to the live project, never add keys.
+  never run them, never connect to the live project, never add keys. The one
+  exception, decided by the owner, is the scheduled workflow sharing.yml, which
+  reads from the live project with the public key in src/config.js; never run
+  its script, scripts/check-sharing.mjs, against it yourself.
 - The site is deployed from main to släktsagan.se. Anything merged is live.
 
 ## Checks

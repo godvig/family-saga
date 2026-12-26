@@ -71,9 +71,9 @@ const Store={
       this.subscribe();
     }else{
       this.mode='local';
-      const j=Share.pendingJoin; if(j){Share.pendingJoin=null; await Share.join(j.id,j.r,j.e,j.kind);}
+      const j=Share.pendingJoin; if(j){Share.pendingJoin=null; await Share.join(j);}
       await this.loadLocal(); this.loaded=true; purgeLegacyDemo(); applyView();
-      if(j&&j.person&&Share.st.active===j.id) Share.arrive(j.person);
+      if(j&&j.person&&!Share.waiting&&Share.st.active===j.id) Share.arrive(j.person);
       // IndexedDB is asynchronous and may not finish while a page closes, so unsaved edits
       // also get a synchronous emergency copy that the next start picks up.
       const flush=()=>{ if(!this._dirty) return; try{localStorage.setItem('klansagan-unsaved',JSON.stringify({k:Share.lsKey(),data:archiveData()}));}catch(e){} this.saveNow(); };
@@ -120,8 +120,8 @@ const Store={
     }
   },
   async writeArchive(k,data){
-    if(this.backend==='idb'){ try{ await IDB.aput(k,data); try{localStorage.removeItem('klansagan-unsaved');}catch(e){} return; }catch(e){ console.warn('IndexedDB write failed, falling back',e); this.backend='ls'; } }
-    localStorage.setItem(k,JSON.stringify(data));
+    if(this.backend==='idb'){ try{ await IDB.aput(k,data); try{localStorage.removeItem('klansagan-unsaved');}catch(e){} return; }catch(e){ console.warn('IndexedDB write failed, falling back',e); } }
+    localStorage.setItem(k,JSON.stringify(data)); this.backend='ls'; // only when it took it: otherwise what is in IndexedDB is still the archive
   },
   saveLocal(){
     if(this.demo) return;

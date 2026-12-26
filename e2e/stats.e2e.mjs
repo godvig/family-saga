@@ -54,6 +54,15 @@ for (const address of ['/#visa-00000000-0000-0000-0000-000000000000.abc', '/#del
   });
 }
 
+test('nothing is counted for a share link that shows the presentation page because it could not be opened', async ({ page }) => {
+  const hits = await counted(page); // sharing is off in that config.js
+  await page.goto('/#visa-11111111-1111-4111-8111-111111111111.' + 'A'.repeat(43));
+  await expect(page.locator('.toast')).toHaveText('Kunde inte öppna det delade trädet: delning är inte påslagen på den här sidan.');
+  await expect(page.locator('#view')).toContainText('Välj hur du vill börja');
+  await settle(page);
+  expect(hits).toHaveLength(0);
+});
+
 test('nothing is counted when the browser already has an archive', async ({ page }) => {
   const hits = await counted(page);
   await importExample(page);

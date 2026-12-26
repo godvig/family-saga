@@ -6,7 +6,7 @@ import { confirmBox, modal } from './modal.js?v=75';
 import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=75';
 import { PWA } from './pwa.js?v=75';
 import { bindOpenSearches, openSearchesHTML } from './research.js?v=75';
-import { Share } from './share.js?v=75';
+import { Share, renderWaiting } from './share.js?v=75';
 import { countVisit } from './stats.js?v=75';
 import { renderAll, setFocus } from './router.js?v=75';
 import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=75';
@@ -95,7 +95,8 @@ function onThisDayHTML(){
   return `<h2 class="sec-t">${head}</h2><div class="otd">${items.map(x=>`<div class="otd-row${x.inDays===0?' today':''}"><span class="otd-when">${when(x.inDays)}</span><span class="otd-what">${line(x)}</span></div>`).join('')}</div>`;
 }
 function renderStart(){
-  const v=$('#view'); const all=Object.values(S.persons);
+  const v=$('#view'); if(Share.waiting) return renderWaiting(v);
+  const all=Object.values(S.persons);
   const ed=Store.canEdit;
   if(!all.length){
     v.innerHTML=`<div class="start"><div class="hero"><div>

@@ -152,7 +152,7 @@ function voiceSection(o){
 function bindVoices(root,o){
   root.querySelectorAll('[data-play]').forEach(b=>b.onclick=async e=>{e.stopPropagation(); const m=o.media[+b.dataset.play]; const row=b.closest('.vm'); const box=row.querySelector('.vm-player');
     if(box.firstChild){ const a=box.querySelector('audio'); if(a.paused) a.play(); else a.pause(); return; }
-    b.textContent='…'; const src=await blobUrl(m); if(!src||src===PIXEL){b.textContent='▶'; toast('Inspelningen kunde inte hämtas just nu.'); return;}
+    b.textContent='…'; const src=await blobUrl(m).catch(()=>''); if(!src||src===PIXEL){b.textContent='▶'; toast('Inspelningen kunde inte hämtas just nu.'); return;}
     box.innerHTML=`<audio controls autoplay src="${esc(src)}"></audio>`; const a=box.querySelector('audio');
     a.onplay=()=>b.textContent='❚❚'; a.onpause=a.onended=()=>b.textContent='▶'; b.textContent='❚❚'; a.play().catch(()=>{});});
   root.querySelectorAll('[data-vedit]').forEach(b=>b.onclick=e=>{e.stopPropagation(); voiceEdit(o,+b.dataset.vedit);});

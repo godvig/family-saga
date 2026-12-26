@@ -248,7 +248,9 @@ function doExport(kind){ return withAll(()=>doExport0(kind)); }
 async function doExport0(kind){
   const stamp=localDay();
   if(kind==='json'){ const inl=async col=>{const o=clone(ALL[col]); for(const d of Object.values(o)) {const map={}; for(const m of d.media||[]){ if(blobId(m)){const old=m.url; m.url=await blobUrl(m); map[old]=m.url;} delete m.thumb; } for(const m of d.media||[]) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg];} return o;};
-    const [persons,places,sources]=await Promise.all([inl('persons'),inl('places'),inl('sources')]);
+    let all; try{ all=await Promise.all([inl('persons'),inl('places'),inl('sources')]); }
+    catch(e){ toast('Säkerhetskopian är inte sparad, för alla bilder finns inte i den här webbläsaren. '+(e.code==='down'?e.message:'Försök igen om en stund.'),8000); return; }
+    const [persons,places,sources]=all;
     saveFile(`slaktsagan-${stamp}.json`,JSON.stringify({app:'Släktsagan',version:1,exported:new Date().toISOString(),persons,places,sources,views:ALL.views,comments:ALL.comments,logs:ALL.logs},null,1)); Backup.mark(); }
   if(kind==='csv'){
     const ids={}; Object.values(S.persons).forEach((p,i)=>ids[p.id]=i+1);
