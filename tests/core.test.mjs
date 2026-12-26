@@ -381,6 +381,55 @@ describe('read-only links: living people', () => {
   });
 });
 
+describe('people with a baptism but no birth date', () => {
+  const dop = (date, more) => ({ id: 'x', given: 'Påhittad', events: [{ id: 'e1', type: 'Dop', date }], ...more });
+  const info = (p, others = {}) => core.livingInfo(p, { ...others, [p.id]: p }, 2026);
+
+  it('counts the year of the baptism as the year of birth', () => {
+    expect(info(dop('1850-03-04'))).toEqual({ living: false, year: 1850, estimated: false, baptised: true });
+    expect(info(dop('1950-03-04'))).toEqual({ living: true, year: 1950, estimated: false, baptised: true });
+  });
+  it('has the same limit as a birth', () => {
+    for (const [y, living] of [['1921', false], ['1922', true]]) expect([info(dop(y)).living, info({ id: 'x', birthDate: y }).living], y).toEqual([living, living]);
+  });
+  it('goes by the birth when there is one', () => {
+    expect(info(dop('1850', { birthDate: '1950' }))).toEqual({ living: true, year: 1950, estimated: false });
+    expect(info(dop('1950', { birthDate: 'ca 1850' }))).toEqual({ living: false, year: 1850, estimated: false });
+    expect(info(dop('1850', { birthDate: 'okänt' }))).toMatchObject({ living: false, year: 1850 });
+  });
+  it('takes the last year that the baptism allows, and the first of several', () => {
+    for (const [date, year, living] of [['ca 1850', 1850, false], ['före 1900', 1900, false], ['mellan 1840 och 1850', 1850, false], ['mellan 1915 och 1925', 1925, true], ['1915–1925', 1925, true]]) expect(info(dop(date)), date).toMatchObject({ year, living });
+    expect(info({ id: 'x', events: [{ type: 'Dop', date: '1950' }, { type: 'Dop' }, { type: 'Dop', date: '1850' }] })).toMatchObject({ year: 1850, living: false });
+  });
+  it('still counts people as living when nothing says when they were born', () => {
+    for (const p of [dop(''), dop(undefined), dop('okänt'), dop('efter 1915'), dop(' Efter 1850'), { id: 'x', events: [{ type: 'Konfirmation', date: '1865' }] }]) expect(info(p)).toEqual({ living: true, year: null, estimated: false });
+  });
+  it('goes by the baptism of parents, partners and children too', () => {
+    const q = (date) => ({ q: { ...dop(date), id: 'q' } }), child = (date) => ({ q: { ...dop(date), id: 'q', motherId: 'x' } });
+    expect(info({ id: 'x', fatherId: 'q' }, q('1850'))).toEqual({ living: false, year: 1870, estimated: true });
+    expect(info({ id: 'x', motherId: 'q' }, q('1950'))).toEqual({ living: true, year: 1970, estimated: true });
+    expect(info({ id: 'x', spouseIds: ['q'] }, q('1850'))).toEqual({ living: false, year: 1850, estimated: true });
+    expect(info({ id: 'x' }, child('1850'))).toEqual({ living: false, year: 1835, estimated: true });
+    // their own baptism says more than the family
+    expect(info(dop('1950', { fatherId: 'q' }), q('1850'))).toMatchObject({ living: true, year: 1950, estimated: false });
+  });
+  it('gives readers all of somebody baptised in 1850, and only the name of somebody baptised in 1950', () => {
+    const old = { id: 'old', kind: 'person', given: 'Gammal', events: [{ id: 'e1', type: 'Dop', date: '1850-03-04', placeId: 'pl_old' }], citations: [{ id: 'c1', sourceId: 's_old' }], notes: 'Torpare' };
+    const young = { id: 'young', kind: 'person', given: 'Ung', surname: 'Ek', events: [{ id: 'e2', type: 'Dop', date: '1950-03-04', placeId: 'pl_young' }], citations: [{ id: 'c2', sourceId: 's_young' }], notes: 'Bor kvar', media: [{ url: 'kl:photo9' }] };
+    const { pub, priv } = core.splitForReaders({ persons: { old, young }, places: { pl_old: { id: 'pl_old' }, pl_young: { id: 'pl_young' } }, sources: { s_old: { id: 's_old' }, s_young: { id: 's_young' } } }, 2026);
+    expect(pub.persons.old).toEqual(old);
+    expect(pub.persons.young).toEqual({ kind: 'person', id: 'young', given: 'Ung', surname: 'Ek', sex: '', birthDate: '', fatherId: '', motherId: '', spouseIds: [], living: true });
+    expect([Object.keys(pub.places), Object.keys(pub.sources)]).toEqual([['pl_old'], ['s_old']]);
+    expect(priv.persons).toEqual({ young });
+  });
+  it('suggests the parents of somebody baptised more than 80 years ago as deceased', () => {
+    const kid = (date) => ({ kid: { ...dop(date), id: 'kid', fatherId: 'x' } }), likely = (p, others) => core.likelyDeceased(p, { ...others, x: p }, 2026);
+    expect(likely({ id: 'x' }, kid('1944'))).toBe(true);
+    expect(likely({ id: 'x' }, kid('1950'))).toBe(false);
+    expect(likely(dop('1925'), kid('1944'))).toBe(false); // has a year of their own, as with a birth
+  });
+});
+
 describe("what's new since your last visit", () => {
   const before = { persons: { a: { id: 'a', given: 'Karl', birthDate: '1900' }, b: { id: 'b', given: 'Berit' } }, comments: {} };
   const base = core.hashArchive(before);

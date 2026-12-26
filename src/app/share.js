@@ -373,7 +373,7 @@ function livingModal(after){
   const now=new Date().getFullYear();
   const rows=livingStats().sort((a,b)=>(b.suggest-a.suggest)||((a.year||9999)-(b.year||9999))||fullName(a.p).localeCompare(fullName(b.p),'sv'));
   if(!rows.length){ toast('Ingen räknas som levande.'); return; }
-  const why=r=>r.year?(r.estimated?`ingen egen födelsedag – uppskattat ~${r.year}`:`född ${r.year} · ${now-r.year} år`):'inga årtal att gå på';
+  const why=r=>r.year?(r.estimated?`ingen egen födelsedag – uppskattat ~${r.year}`:`${r.baptised?'döpt':'född'} ${r.year} · ${now-r.year} år`):'inga årtal att gå på';
   modal(`<h3>Vilka räknas som levande?</h3>
     <p class="muted" style="margin-top:-4px;line-height:1.5">De här visas bara med namn och födelseår för den som har läslänken. Kryssa i dem som har dött – de räknas då som döda även utan datum. ${rows.some(r=>r.suggest)?'De ikryssade har barn eller barnbarn födda för mer än 80 år sedan.':''}</p>
     <div class="lv-bar"><button class="btn sm" id="lvAll">Kryssa i alla</button><button class="btn sm" id="lvNone">Inga</button><span class="small muted" id="lvCount"></span></div>

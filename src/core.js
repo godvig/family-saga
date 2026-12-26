@@ -427,14 +427,6 @@
 
   /* ------------------------------------------------ Read-only links and living people */
 
-  /**
-   * Is this person probably alive? Used to decide what readers of a read-only link may see.
-   * Errs on the side of "alive": no death date, no death place, not marked deceased, and
-   * either born less than 105 years ago or with no birth year to go on. Without a birth year
-   * we estimate one from parents (+20) and children (−15); someone whose child was born
-   * 120 years ago is not alive.
-   * @param {any} p @param {Record<string,any>} persons @param {number} nowYear
-   */
   /** Children by parent id, built once for a whole archive. @param {Record<string,any>} persons */
   function kidsIndex(persons) {
     /** @type {Map<string, any[]>} */ const m = new Map();
@@ -443,22 +435,39 @@
   }
 
   /**
-   * Is this person probably alive, and what is that based on? Errs on the side of "alive":
-   * no death date, no death place, not marked deceased, and either born less than 105 years
-   * ago or with no birth year to go on. Without a birth year one is estimated from parents
-   * (+20), partners (±0) and children (−15).
+   * The last year somebody can have been baptised in. Nobody is born after their baptism, so this never
+   * makes anyone older than they are: "mellan 1915 och 1925" is 1925, and "efter 1915" says nothing.
+   * @param {any} p @returns {number|null}
+   */
+  function baptisedBy(p) {
+    const years = /** @type {number[]} */ ([]);
+    for (const e of p.events || []) {
+      const date = e.type === 'Dop' ? String(e.date || '').trim() : '', ys = /^efter/i.test(date) ? null : date.match(/\d{4}/g);
+      if (ys) years.push(Math.max(...ys.map(Number)));
+    }
+    return years.length ? Math.min(...years) : null;
+  }
+  /** The year of the birth or, without one, of the baptism. @param {any} p @returns {number|null} */
+  const bornBy = (p) => yearOf(p.birthDate) || baptisedBy(p);
+
+  /**
+   * Is this person probably alive, and what is that based on? Decides what readers of a read-only
+   * link may see. Errs on the side of "alive": no death date, no death place, not marked deceased,
+   * and either born less than 105 years ago or with no birth year to go on. Without a birth the year
+   * of the baptism counts, and without either a year is estimated from parents (+20), partners (±0)
+   * and children (−15).
    * @param {any} p @param {Record<string,any>} persons @param {number} nowYear @param {Map<string,any[]>} [kids]
-   * @returns {{living:boolean, year:number|null, estimated:boolean}}
+   * @returns {{living:boolean, year:number|null, estimated:boolean, baptised?:boolean}} baptised: the year is that of the baptism
    */
   function livingInfo(p, persons, nowYear, kids) {
     if (!p || p.deceased || p.deathDate || p.deathPlace || (p.events || []).some((/** @type {any} */ e) => e.type === 'Död' || e.type === 'Begravning'))
       return { living: false, year: p ? yearOf(p.birthDate) : null, estimated: false };
-    const own = yearOf(p.birthDate);
-    if (own) return { living: nowYear - own < 105, year: own, estimated: false };
+    const own = bornBy(p);
+    if (own) return { living: nowYear - own < 105, year: own, estimated: false, ...(yearOf(p.birthDate) ? {} : { baptised: true }) };
     const ests = /** @type {number[]} */ ([]);
-    for (const k of ['fatherId', 'motherId']) { const q = persons[p[k]]; const y = q && yearOf(q.birthDate); if (y) ests.push(y + 20); }
-    for (const id of p.spouseIds || []) { const q = persons[id]; const y = q && yearOf(q.birthDate); if (y) ests.push(y); }
-    for (const c of (kids || kidsIndex(persons)).get(p.id) || []) { const y = yearOf(c.birthDate); if (y) ests.push(y - 15); }
+    for (const k of ['fatherId', 'motherId']) { const q = persons[p[k]]; const y = q && bornBy(q); if (y) ests.push(y + 20); }
+    for (const id of p.spouseIds || []) { const q = persons[id]; const y = q && bornBy(q); if (y) ests.push(y); }
+    for (const c of (kids || kidsIndex(persons)).get(p.id) || []) { const y = bornBy(c); if (y) ests.push(y - 15); }
     const by = ests.length ? Math.min(...ests) : null;
     return { living: !by || nowYear - by < 105, year: by, estimated: !!by };
   }
@@ -466,17 +475,17 @@
   function isLiving(p, persons, nowYear, kids) { return livingInfo(p, persons, nowYear, kids).living; }
 
   /**
-   * Someone counted as living who almost certainly isn't: no birth year of their own, and a
-   * child, grandchild or later descendant born more than 80 years ago.
+   * Someone counted as living who almost certainly isn't: no year of birth or baptism of their
+   * own, and a child, grandchild or later descendant born more than 80 years ago.
    * @param {any} p @param {Record<string,any>} persons @param {number} nowYear @param {Map<string,any[]>} [kids]
    */
   function likelyDeceased(p, persons, nowYear, kids) {
     const k = kids || kidsIndex(persons);
-    if (yearOf(p.birthDate) || !livingInfo(p, persons, nowYear, k).living) return false;
+    if (bornBy(p) || !livingInfo(p, persons, nowYear, k).living) return false;
     const seen = new Set([p.id]); let gen = [p.id];
     for (let d = 0; d < 6 && gen.length; d++) {
       const next = [];
-      for (const id of gen) for (const c of k.get(id) || []) { if (seen.has(c.id)) continue; seen.add(c.id); const y = yearOf(c.birthDate); if (y && nowYear - y > 80) return true; next.push(c.id); }
+      for (const id of gen) for (const c of k.get(id) || []) { if (seen.has(c.id)) continue; seen.add(c.id); const y = bornBy(c); if (y && nowYear - y > 80) return true; next.push(c.id); }
       gen = next;
     }
     return false;
