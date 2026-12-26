@@ -1,0 +1,36 @@
+# Four times a day: does sharing answer? One small read from the database with the shared trees, and an issue if it does
+# not answer as it should. The read is also there for its own sake: Supabase pauses a project on the free plan after a
+# week with too little activity, and then nobody can open or publish a shared tree. A few requests a day are typically
+# enough to prevent that, says https://supabase.com/docs/guides/platform/free-project-pausing.
+# GitHub turns off the schedule when nothing has happened in the repository for 60 days. It is turned on again under Actions.
+name: Sharing
+
+on:
+  schedule:
+    - cron: '43 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ask:
+    if: github.repository == 'godvig/family-saga' # a fork has a project of its own to ask, see the README
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/check-sharing.mjs > report.md
+      - name: Open an issue, unless one is open already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Sharing does not answer
+        run: |
+          if [ ! -s report.md ]; then exit 0; fi
+          cat report.md
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq 'length')
+          if [ "$open" -gt 0 ]; then echo 'One is open already.'; exit 0; fi
+          gh issue create --title "$TITLE" --body-file report.md

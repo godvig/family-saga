@@ -1,12 +1,12 @@
 /* Släktsagan · relationship.js — The relationship calculator. */
-import { demoActive } from './demo.js?v=75';
-import { P, fullName, homePerson, partners, shortName } from './domain.js?v=75';
-import { modal } from './modal.js?v=75';
-import { personByLabel } from './panel.js?v=75';
-import { emptyState, setFocus } from './router.js?v=75';
-import { S, ui } from './state.js?v=75';
-import { allPersonsDatalist, bindChips, chipHTML, listJoin, openCard, personPicker } from './theme.js?v=75';
-import { $, blood, bloodTerm, esc, genitive, sx, toast } from './util.js?v=75';
+import { demoActive } from './demo.js?v=76';
+import { P, fullName, homePerson, partners, shortName } from './domain.js?v=76';
+import { modal } from './modal.js?v=76';
+import { personByLabel } from './panel.js?v=76';
+import { emptyState, setFocus } from './router.js?v=76';
+import { S, ui } from './state.js?v=76';
+import { allPersonsDatalist, bindChips, chipHTML, listJoin, openCard, personPicker } from './theme.js?v=76';
+import { $, blood, bloodTerm, esc, genitive, sx, toast } from './util.js?v=76';
 
 /* ============ RELATIONSHIP ============ */
 function relation(aId,bId){

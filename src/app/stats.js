@@ -7,6 +7,8 @@
    in the format GoatCounter's own count.js uses (https://www.goatcounter.com/help/countjs-host). */
 
 let counted=false;
+/** The address as the page was opened: a share link is taken out of it before the presentation page can show. */
+const opened={search:location.search,hash:location.hash};
 
 /** Where to count: config.js sets the endpoint and the hosts; a fork without them counts nothing. */
 function settings(){
@@ -18,8 +20,8 @@ function settings(){
 function allowed(){
   const {endpoint,hosts}=settings();
   if(!endpoint||!hosts.includes(location.hostname)) return false;
-  if(location.search&&location.search!=='?enkelt') return false;
-  if(/^#(visa|dela)-/.test(location.hash)) return false;
+  if(opened.search&&opened.search!=='?enkelt') return false;
+  if(/^#(visa|dela)-/.test(opened.hash)) return false;
   if(document.visibilityState==='prerender'||window.top!==window) return false;
   return true;
 }

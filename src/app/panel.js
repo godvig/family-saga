@@ -1,17 +1,17 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=75';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=75';
-import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=75';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=75';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=75';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=75';
-import { logSection } from './research.js?v=75';
-import { linkModal } from './start.js?v=75';
-import { ALL, S, ui } from './state.js?v=75';
-import { Hist, Store } from './store.js?v=75';
-import { openCard } from './theme.js?v=75';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=75';
-import { fillNames, hideModal } from './views.js?v=75';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=76';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=76';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=76';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=76';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=76';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=76';
+import { logSection } from './research.js?v=76';
+import { linkModal } from './start.js?v=76';
+import { ALL, S, ui } from './state.js?v=76';
+import { Hist, Store } from './store.js?v=76';
+import { openCard } from './theme.js?v=76';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=76';
+import { fillNames, hideModal } from './views.js?v=76';
 
 /* ============ PANEL ============ */
 function renderPanel(){
@@ -152,7 +152,7 @@ function voiceSection(o){
 function bindVoices(root,o){
   root.querySelectorAll('[data-play]').forEach(b=>b.onclick=async e=>{e.stopPropagation(); const m=o.media[+b.dataset.play]; const row=b.closest('.vm'); const box=row.querySelector('.vm-player');
     if(box.firstChild){ const a=box.querySelector('audio'); if(a.paused) a.play(); else a.pause(); return; }
-    b.textContent='…'; const src=await blobUrl(m); if(!src||src===PIXEL){b.textContent='▶'; toast('Inspelningen kunde inte hämtas just nu.'); return;}
+    b.textContent='…'; const src=await blobUrl(m).catch(()=>''); if(!src||src===PIXEL){b.textContent='▶'; toast('Inspelningen kunde inte hämtas just nu.'); return;}
     box.innerHTML=`<audio controls autoplay src="${esc(src)}"></audio>`; const a=box.querySelector('audio');
     a.onplay=()=>b.textContent='❚❚'; a.onpause=a.onended=()=>b.textContent='▶'; b.textContent='❚❚'; a.play().catch(()=>{});});
   root.querySelectorAll('[data-vedit]').forEach(b=>b.onclick=e=>{e.stopPropagation(); voiceEdit(o,+b.dataset.vedit);});

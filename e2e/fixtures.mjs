@@ -38,14 +38,21 @@ export function fakeServer() {
   return { rpc, trees, ver, blobs };
 }
 
-/** Route a page: local copies of the CDN libraries (if asked) and Supabase to a fake server (or nowhere). */
+/**
+ * Route a page: local copies of the CDN libraries (if asked) and Supabase to a fake server (or nowhere).
+ * server.down answers instead of the fake server for as long as it is set. It gets the route, and a function
+ * that gives the usual answer after all.
+ */
 export async function wire(page, server) {
   await page.route('**/*', async (route) => {
     const u = route.request().url();
     if (u.includes('/rest/v1/rpc/')) {
       if (!server) return route.abort();
-      const [status, body] = server.rpc(u.split('/').pop(), JSON.parse(route.request().postData() || '{}'));
-      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const answer = () => {
+        const [status, body] = server.rpc(u.split('/').pop(), JSON.parse(route.request().postData() || '{}'));
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      };
+      return server.down ? server.down(route, answer) : answer();
     }
     if (LIB) { const f = LIBS.find((n) => u.endsWith(n)); if (f && existsSync(join(LIB, f))) return route.fulfill({ body: readFileSync(join(LIB, f)), contentType: 'application/javascript' }); }
     return route.continue();

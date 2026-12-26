@@ -98,8 +98,8 @@ test('an old single-key tree gets read-only links, and the old link stops workin
 
   await B.goto('/#' + old.split('#')[1]);
   await expect(B.locator('.toast')).toContainText('Kunde inte öppna', { timeout: 15000 });
-  await B.goto('/#' + read.split('#')[1]); await B.reload();
-  await expect.poll(() => B.evaluate(() => app.Share.readOnly()), { timeout: 15000 }).toBe(true);
+  await B.goto('/#' + read.split('#')[1]); // in the tab that is open: the app loads again by itself
+  await expect.poll(() => B.evaluate(() => typeof app !== 'undefined' && app.Share.readOnly()).catch(() => false), { timeout: 15000 }).toBe(true);
   await ctxA.close(); await ctxB.close();
 });
 
