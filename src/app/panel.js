@@ -56,7 +56,7 @@ function personPanel(p){
     </div></div>
   ${p.updatedBy&&Store.user?`<div class="sec small muted" style="padding:8px 20px">Senast ändrad ${esc(fmtDate((p.updatedAt||'').slice(0,10)))} av <span data-uid="${esc(p.updatedBy)}">…</span></div>`:''}
   ${ed&&Share.cur()&&Share.cur().v===2&&!p.living&&KinCore.isLiving(p,ALL.persons,new Date().getFullYear())?'<div class="sec small muted" style="padding:10px 20px">🔒 Räknas som levande – i läslänken visas bara namn och födelseår. Har personen dött? Fyll i dödsdatum eller kryssa i <i>Avliden, datum okänt</i> under Redigera.</div>':''}
-  ${p.living&&Share.readOnly()?'<div class="sec small muted" style="padding:10px 20px">🔒 Personen lever. Med en läslänk visas bara namn och födelseår – datum, orter, bilder och anteckningar ser bara de som kan redigera.</div>':''}
+  ${p.living&&Share.readOnly()?'<div class="sec small muted" style="padding:10px 20px">🔒 Personen räknas som levande. Med en läslänk visas bara namn och födelseår – datum, orter, bilder och anteckningar ser bara de som kan redigera.</div>':''}
   <div class="sec"><h4>Fakta</h4><dl class="facts">
     <dt>Född</dt><dd>${esc(p.birthDate||'–')}${p.birthPlace?` <a href="#" data-place="${p.birthPlace}">${esc(placeName(p.birthPlace))}</a>`:''}</dd>
     <dt>Död</dt><dd>${esc(p.deathDate||'–')}${p.deathPlace?` <a href="#" data-place="${p.deathPlace}">${esc(placeName(p.deathPlace))}</a>`:''}</dd>

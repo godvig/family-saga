@@ -366,14 +366,20 @@ function livingLine(){
   return `<p class="small sh-living">🔒 <b>${rows.length}</b> ${rows.length===1?'person räknas':'personer räknas'} som levande och visas bara med namn och födelseår i läslänken.${sug?` <b>${sug}</b> av dem är troligen döda.`:''} <a href="#" id="shLiving">Granska</a></p>`;
 }
 /**
- * Review everyone counted as living. People with no dates of their own whose descendants
+ * Review everyone counted as living. People without a year of their own whose descendants
  * were born more than 80 years ago are ticked from the start; one save, one undo step.
  */
 function livingModal(after){
   const now=new Date().getFullYear();
   const rows=livingStats().sort((a,b)=>(b.suggest-a.suggest)||((a.year||9999)-(b.year||9999))||fullName(a.p).localeCompare(fullName(b.p),'sv'));
   if(!rows.length){ toast('Ingen räknas som levande.'); return; }
-  const why=r=>r.year?(r.estimated?`ingen egen födelsedag – uppskattat ~${r.year}`:`${r.baptised?'döpt':'född'} ${r.year} · ${now-r.year} år`):'inga årtal att gå på';
+  // The birth as the app reads it: "född 1950 · 76 år", "född mellan 1910 och 1950 · minst 76 år", "född efter 1850".
+  const why=r=>{
+    const born=KinCore.onlyYears(r.p.birthDate), age=`${Math.max(now-r.year,0)} år`;
+    if(r.baptised) return `döpt ${r.year} · ${age}`;
+    if(r.estimated) return `${born?'född '+born:'ingen egen födelsedag'} – uppskattat ~${r.year}`;
+    return born?`född ${born}${r.year?` · ${/^\d/.test(born)?'':'minst '}${age}`:''}`:'inga årtal att gå på';
+  };
   modal(`<h3>Vilka räknas som levande?</h3>
     <p class="muted" style="margin-top:-4px;line-height:1.5">De här visas bara med namn och födelseår för den som har läslänken. Kryssa i dem som har dött – de räknas då som döda även utan datum. ${rows.some(r=>r.suggest)?'De ikryssade har barn eller barnbarn födda för mer än 80 år sedan.':''}</p>
     <div class="lv-bar"><button class="btn sm" id="lvAll">Kryssa i alla</button><button class="btn sm" id="lvNone">Inga</button><span class="small muted" id="lvCount"></span></div>

@@ -34,7 +34,7 @@ test('a read-only link shows living people as name and birth year, and cannot pu
   expect(seen.p.birthDate).toBe('1985'); expect(seen.p.notes).toBeUndefined(); expect(seen.p.living).toBe(true);
   expect(seen.comments).toBe(0); expect(seen.canEdit).toBe(false); expect(seen.ro).toBe(true);
   await B.evaluate((pid) => { location.hash = 'trad'; app.select('person', pid); }, pid);
-  await expect(B.locator('#panel')).toContainText('Personen lever');
+  await expect(B.locator('#panel')).toContainText('Personen räknas som levande');
   await expect(B.locator('#panel')).not.toContainText('Redigera');
   for (const t of ['Inga källor', 'Inga filer', 'Inga händelser', 'Spela in', 'Ladda upp']) await expect(B.locator('#panel')).not.toContainText(t);
 
@@ -111,6 +111,7 @@ test('editors can review who counts as living and mark the old ones as deceased'
     await app.Store.put({ kind: 'person', id: 'p_mid', given: 'Mellan', surname: 'Ana', sex: 'M', fatherId: 'p_ana' });
     await app.Store.put({ kind: 'person', id: 'p_gk', given: 'Barnbarn', surname: 'Ana', sex: 'K', fatherId: 'p_mid', birthDate: '1935' });
     for (const [id, given, date] of [['p_d1', 'Nydöpt', '1950-03-04'], ['p_d2', 'Gammeldöpt', '1850-03-04']]) await app.Store.put({ kind: 'person', id, given, surname: 'Bo', sex: 'K', events: [{ id: 'e_' + id, type: 'Dop', date }] });
+    for (const [id, given, birthDate] of [['p_o1', 'Spann', 'mellan 1910 och 1950'], ['p_o2', 'Tidig', 'före 1950'], ['p_o3', 'Sen', 'efter 1850'], ['p_o4', 'Gammal', 'mellan 1840 och 1850']]) await app.Store.put({ kind: 'person', id, given, surname: 'Cö', sex: 'M', birthDate });
     app.Share.st.name = 'Adam'; app.Share.save(); await app.Share.create(); app.shareTreeModal();
   });
   await expect(page.locator('.sh-living')).toContainText('troligen döda');
@@ -121,6 +122,13 @@ test('editors can review who counts as living and mark the old ones as deceased'
   // Without a birth date it is the baptism that decides.
   await expect(page.locator('.lv-row', { hasText: 'Nydöpt Bo' })).toContainText('döpt 1950');
   await expect(page.locator('.lv-row', { hasText: 'Gammeldöpt Bo' })).toHaveCount(0);
+  // A birth date that leaves the year open counts by its last year, and is shown as it stands in the tree.
+  const age = new Date().getFullYear() - 1950;
+  await expect(page.locator('.lv-row', { hasText: 'Spann Cö' })).toContainText(`född mellan 1910 och 1950 · minst ${age} år`);
+  await expect(page.locator('.lv-row', { hasText: 'Tidig Cö' })).toContainText(`född före 1950 · minst ${age} år`);
+  await expect(page.locator('.lv-row', { hasText: 'Sen Cö' })).toHaveText('Sen Cöfödd efter 1850');
+  await expect(page.locator('.lv-row', { hasText: 'Barnbarn Ana' })).toContainText(`född 1935 · ${age + 15} år`);
+  await expect(page.locator('.lv-row', { hasText: 'Gammal Cö' })).toHaveCount(0);
   await page.click('#lvNone'); await row.locator('input').check();
   await page.click('#lvSave');
   expect(await page.evaluate(() => [app.ALL.persons.p_ana.deceased, app.ALL.persons.p_gk.deceased])).toEqual([true, undefined]);
