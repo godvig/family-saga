@@ -28,6 +28,14 @@ test('an event with a second person shows for both, once', async ({ page }) => {
   await expect(page.locator('#panel .ev', { hasText: 'Vigsel' })).toHaveCount(1);
 });
 
+test('a date in words does not run into the event beside it', async ({ page }) => {
+  await family(page);
+  await page.evaluate(async () => { await app.Store.put({ ...app.P('el'), birthDate: 'mellan 1915-05-01 och 1925-06-02' }); location.hash = 'trad'; app.setFocus('el'); app.select('person', 'el'); });
+  const width = (row) => page.locator('#panel .ev', { hasText: row }).locator('.d').evaluate((d) => [d.scrollWidth <= d.clientWidth, d.getClientRects()[0].height]);
+  expect((await width('Född'))[0]).toBe(true);
+  const [fits, height] = await width('Vigsel'); expect(fits).toBe(true); expect(height).toBeLessThan(25); // a plain date stays on one line
+});
+
 test('former names are kept, shown and searchable', async ({ page }) => {
   await family(page);
   await page.evaluate(() => { location.hash = 'trad'; app.setFocus('lena'); app.select('person', 'lena'); });
