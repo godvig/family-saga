@@ -110,6 +110,7 @@ test('editors can review who counts as living and mark the old ones as deceased'
     await app.Store.put({ kind: 'person', id: 'p_ana', given: 'Odaterad', surname: 'Ana', sex: 'M' });
     await app.Store.put({ kind: 'person', id: 'p_mid', given: 'Mellan', surname: 'Ana', sex: 'M', fatherId: 'p_ana' });
     await app.Store.put({ kind: 'person', id: 'p_gk', given: 'Barnbarn', surname: 'Ana', sex: 'K', fatherId: 'p_mid', birthDate: '1935' });
+    for (const [id, given, date] of [['p_d1', 'Nydöpt', '1950-03-04'], ['p_d2', 'Gammeldöpt', '1850-03-04']]) await app.Store.put({ kind: 'person', id, given, surname: 'Bo', sex: 'K', events: [{ id: 'e_' + id, type: 'Dop', date }] });
     app.Share.st.name = 'Adam'; app.Share.save(); await app.Share.create(); app.shareTreeModal();
   });
   await expect(page.locator('.sh-living')).toContainText('troligen döda');
@@ -117,6 +118,9 @@ test('editors can review who counts as living and mark the old ones as deceased'
   const row = page.locator('.lv-row', { hasText: 'Odaterad Ana' });
   await expect(row.locator('input')).toBeChecked();
   await expect(page.locator('.lv-row', { hasText: 'Barnbarn Ana' }).locator('input')).not.toBeChecked();
+  // Without a birth date it is the baptism that decides.
+  await expect(page.locator('.lv-row', { hasText: 'Nydöpt Bo' })).toContainText('döpt 1950');
+  await expect(page.locator('.lv-row', { hasText: 'Gammeldöpt Bo' })).toHaveCount(0);
   await page.click('#lvNone'); await row.locator('input').check();
   await page.click('#lvSave');
   expect(await page.evaluate(() => [app.ALL.persons.p_ana.deceased, app.ALL.persons.p_gk.deceased])).toEqual([true, undefined]);
