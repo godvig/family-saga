@@ -23,6 +23,20 @@
   const yearOf = (s) => { const m = String(s ?? '').match(/(\d{4})/); return m ? +m[1] : null; };
 
   /**
+   * The latest year that a free-text date allows: 1925 for "mellan 1915 och 1925" and "1915–25", 1929 for
+   * "1920-talet", 1915 for "före 1915" and "ca 1915". Null for "efter 1915", which allows any later year.
+   * @param {unknown} s @returns {number|null}
+   */
+  function latestYear(s) {
+    const text = String(s ?? ''); if (/^\s*efter|^\D*efter (år |ca )?\d{4}/i.test(text)) return null;
+    const years = [...text.matchAll(/(\d{4})(?:\s*[-–—/]\s*(\d\d)(?!\d))?([-–\s]?tal)?/gi)].map(([, y, end, tal]) => {
+      const last = +end > 12 && +end > +y % 100 ? +y - +y % 100 + +end : +y; // "1840-05" is a month, "1840–50" a range
+      return tal && last % 10 === 0 ? last + (last % 100 ? 9 : 99) : last;
+    });
+    return years.length ? Math.max(...years) : null;
+  }
+
+  /**
    * Sortable number for a genealogical date. Missing month/day sort mid-year.
    * @param {string|null|undefined} s
    * @returns {number|null}
@@ -454,27 +468,23 @@
   }
 
   /**
-   * The last year somebody can have been baptised in. Nobody is born after their baptism, so this never
-   * makes anyone older than they are: "mellan 1915 och 1925" is 1925, and "efter 1915" says nothing.
+   * The latest year somebody can have been born in, so that this never makes anyone older than they are.
+   * Nobody is born after their baptism, so that counts too. One from before the year in the birth date is
+   * left out: when the two do not agree, the later year is the safe one.
    * @param {any} p @returns {number|null}
    */
-  function baptisedBy(p) {
-    const years = /** @type {number[]} */ ([]);
-    for (const e of p.events || []) {
-      const date = e.type === 'Dop' ? String(e.date || '').trim() : '', ys = /^efter/i.test(date) ? null : date.match(/\d{4}/g);
-      if (ys) years.push(Math.max(...ys.map(Number)));
-    }
+  function bornBy(p) {
+    const baptisms = (p.events || []).filter((/** @type {any} */ e) => e.type === 'Dop').map((/** @type {any} */ e) => e.date);
+    const years = [p.birthDate, ...baptisms].map(latestYear).filter((y) => y && y >= yearOf(p.birthDate));
     return years.length ? Math.min(...years) : null;
   }
-  /** The year of the birth or, without one, of the baptism. @param {any} p @returns {number|null} */
-  const bornBy = (p) => yearOf(p.birthDate) || baptisedBy(p);
 
   /**
    * Is this person probably alive, and what is that based on? Decides what readers of a read-only
    * link may see. Errs on the side of "alive": no death date, no death place, not marked deceased,
-   * and either born less than 105 years ago or with no birth year to go on. Without a birth the year
-   * of the baptism counts, and without either a year is estimated from parents (+20), partners (±0)
-   * and children (−15).
+   * and either born less than 105 years ago or with no birth year to go on. What counts is the latest
+   * year that the birth date and the baptism allow. Without one a year is estimated from parents (+20),
+   * partners (±0) and children (−15), though never one before the year in "efter 1915".
    * @param {any} p @param {Record<string,any>} persons @param {number} nowYear @param {Map<string,any[]>} [kids]
    * @returns {{living:boolean, year:number|null, estimated:boolean, baptised?:boolean}} baptised: the year is that of the baptism
    */
@@ -482,12 +492,12 @@
     if (!p || p.deceased || p.deathDate || p.deathPlace || (p.events || []).some((/** @type {any} */ e) => e.type === 'Död' || e.type === 'Begravning'))
       return { living: false, year: p ? yearOf(p.birthDate) : null, estimated: false };
     const own = bornBy(p);
-    if (own) return { living: nowYear - own < 105, year: own, estimated: false, ...(yearOf(p.birthDate) ? {} : { baptised: true }) };
+    if (own) return { living: nowYear - own < 105, year: own, estimated: false, ...(own === latestYear(p.birthDate) ? {} : { baptised: true }) };
     const ests = /** @type {number[]} */ ([]);
     for (const k of ['fatherId', 'motherId']) { const q = persons[p[k]]; const y = q && bornBy(q); if (y) ests.push(y + 20); }
     for (const id of p.spouseIds || []) { const q = persons[id]; const y = q && bornBy(q); if (y) ests.push(y); }
     for (const c of (kids || kidsIndex(persons)).get(p.id) || []) { const y = bornBy(c); if (y) ests.push(y - 15); }
-    const by = ests.length ? Math.min(...ests) : null;
+    const by = ests.length ? Math.max(Math.min(...ests), yearOf(p.birthDate) || 0) : null;
     return { living: !by || nowYear - by < 105, year: by, estimated: !!by };
   }
   /** @param {any} p @param {Record<string,any>} persons @param {number} nowYear @param {Map<string,any[]>} [kids] */
@@ -495,12 +505,13 @@
 
   /**
    * Someone counted as living who almost certainly isn't: no year of birth or baptism of their
-   * own, and a child, grandchild or later descendant born more than 80 years ago.
+   * own ("efter 1850" gives none, but "efter 1930" is too late for this), and a child, grandchild
+   * or later descendant born more than 80 years ago.
    * @param {any} p @param {Record<string,any>} persons @param {number} nowYear @param {Map<string,any[]>} [kids]
    */
   function likelyDeceased(p, persons, nowYear, kids) {
     const k = kids || kidsIndex(persons);
-    if (bornBy(p) || !livingInfo(p, persons, nowYear, k).living) return false;
+    if (bornBy(p) || nowYear - yearOf(p.birthDate) < 105 || !livingInfo(p, persons, nowYear, k).living) return false;
     const seen = new Set([p.id]); let gen = [p.id];
     for (let d = 0; d < 6 && gen.length; d++) {
       const next = [];
@@ -510,11 +521,17 @@
     return false;
   }
 
+  /** A birth date as its years alone: "1985", "före 1930", "efter 1915" or "mellan 1915 och 1925". @param {any} date */
+  function onlyYears(date) {
+    const y = yearOf(date), last = latestYear(date); if (!y) return '';
+    if (!last) return `efter ${y}`;
+    return last > y ? `mellan ${y} och ${last}` : /^\s*(före|fore|innan)/i.test(date) ? `före ${y}` : String(y);
+  }
+
   /** The few fields a reader may see about a living person: name, birth year, family links. */
   function redactLiving(/** @type {any} */ p) {
-    const y = yearOf(p.birthDate);
     /** @type {any} */ const r = { kind: 'person', id: p.id, given: p.given || '', surname: p.surname || '', sex: p.sex || '',
-      birthDate: y ? String(y) : '', fatherId: p.fatherId || '', motherId: p.motherId || '', spouseIds: (p.spouseIds || []).slice(), living: true };
+      birthDate: onlyYears(p.birthDate), fatherId: p.fatherId || '', motherId: p.motherId || '', spouseIds: (p.spouseIds || []).slice(), living: true };
     if (p.callName) r.callName = p.callName;
     if (p.home) r.home = true;
     if (p.createdAt) r.createdAt = p.createdAt;
@@ -1614,7 +1631,7 @@
     return { queries, skipped };
   }
 
-  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

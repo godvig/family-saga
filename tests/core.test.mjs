@@ -456,6 +456,82 @@ describe('people with a baptism but no birth date', () => {
   });
 });
 
+describe('birth dates that leave the year open', () => {
+  const born = (birthDate, more) => ({ id: 'x', given: 'Påhittad', birthDate, ...more });
+  const info = (p, others = {}) => core.livingInfo(p, { ...others, [p.id]: p }, 2026);
+  const kin = (birthDate, more) => ({ q: { id: 'q', given: 'Släkting', birthDate, ...more } });
+
+  it('counts a range by its last year', () => {
+    for (const [date, year, living] of [['mellan 1915 och 1925', 1925, true], ['1915–1925', 1925, true], ['1915-25', 1925, true], ['1915 eller 1925', 1925, true],
+      ['1920-talet', 1929, true], ['1910–20-talet', 1929, true], ['1900-talet', 1999, true],
+      ['mellan 1840-05-01 och 1850-06', 1850, false], ['1840–50', 1850, false], ['1840-talet', 1849, false], ['1800-talet', 1899, false]]) expect(info(born(date)), date).toEqual({ living, year, estimated: false });
+  });
+  it('counts "före 1915" as 1915', () => {
+    for (const [date, year, living] of [['före 1915', 1915, false], ['innan 1915', 1915, false], ['före 1950', 1950, true]]) expect(info(born(date)), date).toEqual({ living, year, estimated: false });
+  });
+  it('gets no year from "efter 1915": then the family decides, and without one the person counts as living', () => {
+    for (const date of ['efter 1915', 'Efter 1915-05-01', 'efter den 5 maj 1915', 'troligen efter 1915', 'någon gång efter år 1915', 'efter 1850']) expect(info(born(date)), date).toEqual({ living: true, year: null, estimated: false });
+    expect(info(born('efter 1915', { motherId: 'q' }), kin('1930'))).toEqual({ living: true, year: 1950, estimated: true });
+    expect(info(born('efter 1915', { spouseIds: ['q'] }), kin('1918'))).toEqual({ living: false, year: 1918, estimated: true });
+    expect(info(born('efter 1915'), kin('1950', { fatherId: 'x' }))).toEqual({ living: true, year: 1935, estimated: true });
+  });
+  it('knows that nobody is born after their baptism', () => {
+    const baptised = (birthDate, date, more) => info(born(birthDate, { events: [{ type: 'Dop', date }], ...more }), kin('1930'));
+    expect(baptised('efter 1915', '1918', { motherId: 'q' })).toEqual({ living: false, year: 1918, estimated: false, baptised: true }); // before what the family says
+    expect(baptised('mellan 1915 och 1925', '1918')).toEqual({ living: false, year: 1918, estimated: false, baptised: true });
+    expect(baptised('mellan 1915 och 1925', '1930')).toEqual({ living: true, year: 1925, estimated: false });
+    expect(baptised('1950', '1950-06-01')).toEqual({ living: true, year: 1950, estimated: false });
+    // baptised before the birth: one of the two is wrong, and the baptism does not make anyone older
+    expect(baptised('1950', '1850')).toEqual({ living: true, year: 1950, estimated: false });
+    expect(baptised('efter 1930', '1920')).toEqual({ living: true, year: null, estimated: false });
+    expect(info(born('', { fatherId: 'q' }), kin('efter 1902', { events: [{ type: 'Dop', date: '1900' }] }))).toEqual({ living: true, year: null, estimated: false });
+  });
+  it('has the same limit as a plain year', () => {
+    for (const [y, living] of [['1921', false], ['1922', true]]) for (const date of [y, `mellan 1910 och ${y}`, `före ${y}`]) {
+      expect(info(born(date)).living, date).toBe(living);
+      expect(info(born('efter 1850', { spouseIds: ['q'] }), kin(date)).living, `partner ${date}`).toBe(living);
+    }
+  });
+  it('counts all other dates as before', () => {
+    for (const date of ['1915', '1915-05', '1915-12-24', '19150512', 'ca 1915', '1915?', '1915/14', '1915, efter 1914 års bok', 'andra söndagen efter påsk 1915']) expect(info(born(date)), date).toEqual({ living: false, year: 1915, estimated: false });
+    expect(info(born('1908-12')).year).toBe(1908); // December, not 1908–1912
+  });
+  it('reads the dates of parents, partners and children the same way', () => {
+    expect(info(born('', { fatherId: 'q' }), kin('mellan 1890 och 1910'))).toEqual({ living: true, year: 1930, estimated: true });
+    expect(info(born('', { spouseIds: ['q'] }), kin('före 1915'))).toEqual({ living: false, year: 1915, estimated: true });
+    expect(info(born(''), kin('1930-talet', { motherId: 'x' }))).toEqual({ living: true, year: 1924, estimated: true });
+    expect(info(born('', { fatherId: 'q' }), kin('efter 1850'))).toEqual({ living: true, year: null, estimated: false });
+  });
+  it('never takes somebody born "efter 1930" for older than that', () => {
+    for (const [more, others] of [[{ spouseIds: ['q'] }, kin('1915')], [{ fatherId: 'q' }, kin('1880')]]) expect(info(born('efter 1930', more), others)).toEqual({ living: true, year: 1930, estimated: true });
+  });
+  it('hides more people than the first year of the date would, and shows nobody new', () => {
+    const forms = [(y) => `mellan ${y} och ${y + 9}`, (y) => `${y}–${y + 9}`, (y) => `före ${y}`, (y) => `efter ${y}`, (y) => `${y}-talet`, (y) => `efter ${y}, döpt ${y - 40}`, (y) => `ca ${y}`];
+    const homes = [() => [{}, {}], (d) => [{ fatherId: 'q' }, kin(d)], (d) => [{ spouseIds: ['q'] }, kin(d)], (d) => [{}, kin(d, { motherId: 'x' })], (d) => [{ spouseIds: ['q'], events: [{ type: 'Dop', date: d }] }, kin(d)]];
+    let hidden = 0;
+    for (let y = 1870; y <= 2000; y += 10) for (let z = 1870; z <= 2000; z += 10) for (const own of forms) for (const theirs of forms) for (const home of homes) {
+      const living = (a, b) => { const [more, others] = home(b); return info(born(a, more), others).living; };
+      const before = living(String(y), String(z)), now = living(own(y), theirs(z));
+      expect(now || !before, `${own(y)} / ${theirs(z)}`).toBe(true); if (now && !before) hidden++;
+    }
+    expect(hidden).toBeGreaterThan(100);
+  });
+  it('gives readers the years that the date leaves open, and nothing else that it says', () => {
+    const seen = (birthDate) => core.splitForReaders({ persons: { x: born(birthDate, { notes: 'hemligt' }) } }, 2026).pub.persons.x;
+    for (const [date, text] of [['1985-11-19', '1985'], ['ca 1985', '1985'], ['före 1985-11-19', 'före 1985'], ['efter 1915-05-01', 'efter 1915'], ['mellan 1915-05-01 och 1925-06-02', 'mellan 1915 och 1925'], ['1915–25', 'mellan 1915 och 1925'],
+      ['1920-talet', 'mellan 1920 och 1929'], ['1985 på Storgatan 1', '1985'], ['efter 1915 på Storgatan 1', 'efter 1915'], ['mellan 1915 och 1925 på Storgatan 1', 'mellan 1915 och 1925'], ['okänt', '']]) {
+      expect(seen(date).birthDate, date).toBe(text); expect(seen(date).notes, date).toBeUndefined();
+    }
+    expect(seen('före 1915')).toEqual(born('före 1915', { notes: 'hemligt' })); // not living, so in full
+  });
+  it('suggests somebody born "efter 1850" as deceased when the family is old, but not somebody born "efter 1930"', () => {
+    const likely = (date, year) => { const ps = { x: born(date), kid: { id: 'kid', fatherId: 'x' }, gk: { id: 'gk', fatherId: 'kid', birthDate: year } }; return core.likelyDeceased(ps.x, ps, 2026); };
+    expect(likely('efter 1850', '1930')).toBe(true);
+    expect(likely('efter 1850', '1950')).toBe(false);
+    expect(likely('efter 1930', '1945')).toBe(false);
+  });
+});
+
 describe("what's new since your last visit", () => {
   const before = { persons: { a: { id: 'a', given: 'Karl', birthDate: '1900' }, b: { id: 'b', given: 'Berit' } }, comments: {} };
   const base = core.hashArchive(before);
