@@ -47,11 +47,37 @@ describe('dates', () => {
     expect(whenText('1496-05-12')).toBe('den 12 maj 1496');
     expect(whenText('1496')).toBe('år 1496');
   });
+  it('shows a date without a real month or day as it was typed', () => {
+    for (const s of ['1840-00-00', '1887-05-00', '1840-13-01', '1840-50', '1840–50', '1840-1850', 'ca 1820']) expect([fmtDate(s), whenText(s)], s).toEqual([s, s]);
+  });
   it('converts to GEDCOM dates', () => {
     expect(gedDate('1823-04-12')).toBe('12 APR 1823');
     expect(gedDate('ca 1780')).toBe('ABT 1780');
     expect(gedDate('före 1700')).toBe('BEF 1700');
     expect(gedDate('1882-04')).toBe('APR 1882');
+  });
+  it('writes both ends of a range to GEDCOM', () => {
+    expect(gedDate('mellan 1840 och 1850')).toBe('BET 1840 AND 1850');
+    expect(gedDate('Mellan 1840-05-01 och 1850-06')).toBe('BET 1 MAY 1840 AND JUN 1850');
+    expect(gedDate('mellan ca 1840 och ca 1850')).toBe('BET 1840 AND 1850'); // GEDCOM has no "about" inside a range
+    expect(gedDate('troligen mellan åren 1840 och 1850')).toBe('BET 1840 AND 1850');
+    expect(gedDate('mellan 0950 och 0960')).toBe('BET 950 AND 960');
+  });
+  it('reads a dash between two years as a range', () => {
+    for (const s of ['1840–1850', '1840-1850', '1840 - 1850', 'mellan 1840–1850', 'ca 1840-1850', '1840–50', '1840-50', 'ca 1840-50']) expect(gedDate(s), s).toBe('BET 1840 AND 1850');
+    expect(gedDate('1840-05-01–1850-06-15')).toBe('BET 1 MAY 1840 AND 15 JUN 1850');
+    expect(gedDate('1840-05-1850-06')).toBe('BET MAY 1840 AND JUN 1850');
+    expect(gedDate('1908-12')).toBe('DEC 1908'); // the app's own way to write a month, never 1908–1912
+    expect(gedDate('1908-13')).toBe('BET 1908 AND 1913');
+    expect(gedDate('1810 – 15 maj 1811')).toBe('1810'); // not 1815
+    expect(gedDate('före 1240-1250')).toBe('BEF 1240');
+    expect(gedDate('efter 1240-1250')).toBe('AFT 1240');
+  });
+  it('writes nothing to GEDCOM that is no year, month or day', () => {
+    for (const [s, ged] of [['1840-00-00', '1840'], ['1840-13', '1840'], ['1840-40', '1840'], ['ca 1840-00', 'ABT 1840'], ['1887-12-31', '31 DEC 1887'], ['1887-05-00', 'MAY 1887'], ['1887-05-40', 'MAY 1887'], ['1887-05-??', 'MAY 1887'], ['mellan 1840-00-00 och 1850-00-00', 'BET 1840 AND 1850'], ['mellan 1840', '1840'], ['mellan jul och nyår 1840', '1840']]) expect(gedDate(s), s).toBe(ged);
+  });
+  it('reads back the dates that it writes to GEDCOM', () => {
+    for (const s of ['1850', '1850-01', '1850-01-12', 'ca 1850', 'före 1850-03-03', 'efter 1850', 'mellan 1840 och 1850', 'mellan 1840-05-01 och 1850-06', 'okänt']) expect(core.fromGedDate(gedDate(s)), s).toBe(s);
   });
 });
 

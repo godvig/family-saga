@@ -36,34 +36,53 @@
 
   const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
 
+  // The app's own dates. With a month or a day that does not exist ("1840-00-00", "1840-50") it is free text.
+  const ISO_DAY = /^(\d{4})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])$/, ISO_MONTH = /^(\d{4})-(0?[1-9]|1[0-2])$/;
+
   /** "1496-05-12" → "12 maj 1496". Anything else is returned as-is. @param {string|null|undefined} s */
   function fmtDate(s) {
     if (!s) return '';
-    const m = String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if (m) return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}`;
-    const m2 = String(s).match(/^(\d{4})-(\d{1,2})$/); if (m2) return `${MONTHS[+m2[2] - 1]} ${m2[1]}`;
+    const m = String(s).match(ISO_DAY); if (m) return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}`;
+    const m2 = String(s).match(ISO_MONTH); if (m2) return `${MONTHS[+m2[2] - 1]} ${m2[1]}`;
     return String(s);
   }
 
   /** Date phrase for running text: "den 12 maj 1496", "år 1496", "ca 1820". @param {string|null|undefined} s */
   function whenText(s) {
     if (!s) return '';
-    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) return 'den ' + fmtDate(s);
-    if (/^\d{4}-\d{1,2}$/.test(s)) return 'i ' + fmtDate(s);
+    if (ISO_DAY.test(s)) return 'den ' + fmtDate(s);
+    if (ISO_MONTH.test(s)) return 'i ' + fmtDate(s);
     if (/^\d{4}$/.test(s)) return 'år ' + s;
     return s;
   }
 
-  /** Free-text date → GEDCOM 5.5.1 date ("ca 1780" → "ABT 1780"). @param {string|null|undefined} s */
+  /**
+   * Free-text date → GEDCOM 5.5.1 date ("ca 1780" → "ABT 1780", "mellan 1840 och 1850" or "1840–50" → "BET 1840 AND 1850").
+   * A month or a day that does not exist ("1840-00-00") is left out.
+   * @param {string|null|undefined} s
+   */
   function gedDate(s) {
     if (!s) return '';
     s = String(s).trim();
     const M = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    /** The date in a match whose group i is the year, followed by the month and the day. @param {RegExpMatchArray} m */
+    const date = (m, i = 1) => {
+      const mon = M[+m[i + 1] - 1], day = +m[i + 2];
+      return mon ? (day > 0 && day < 32 ? day + ' ' : '') + mon + ' ' + m[i] : String(+m[i]);
+    };
     let pre = '';
     if (/^(ca|cirka|omkr|omkring|~)/i.test(s)) pre = 'ABT ';
     else if (/^(före|fore|innan)/i.test(s)) pre = 'BEF ';
     else if (/^(efter)/i.test(s)) pre = 'AFT ';
-    const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return pre + (+m[3]) + ' ' + M[+m[2] - 1] + ' ' + m[1];
-    const m2 = s.match(/(\d{4})-(\d{1,2})/); if (m2) return pre + M[+m2[2] - 1] + ' ' + m2[1];
+    if (!pre || pre === 'ABT ') { // a range, which has no "about" in GEDCOM
+      // "1840–50": two digits after the year that are too high for a month are the last year
+      const c = s.match(/^\D*(\d\d)(\d\d)\s*[-–—]\s*(\d\d)$/);
+      if (c && +c[3] > 12 && c[3] > c[2]) return `BET ${+(c[1] + c[2])} AND ${+(c[1] + c[3])}`;
+      const D = '(\\d{4})(?:-(\\d{1,2})(?:-(\\d{1,2}))?)?';
+      const r = s.match(new RegExp(`^\\D*${D}\\s*[-–—]\\s*${D}`)) || s.match(new RegExp(`mellan .*?${D}.*? och .*?${D}`, 'i'));
+      if (r) return `BET ${date(r)} AND ${date(r, 4)}`;
+    }
+    const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/) || s.match(/(\d{4})-(\d{1,2})(?!\d)/); if (m) return pre + date(m);
     const y = yearOf(s); return y ? pre + y : s;
   }
 
