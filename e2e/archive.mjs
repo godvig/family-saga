@@ -12,9 +12,9 @@ export const ROW = {
 export const LISA = { kind: 'person', id: 'p_lisa', given: 'Lisa', surname: 'Påhittad', sex: 'K', birthDate: '1850' };
 const ORIGIN = 'http://localhost:8123';
 
-/** Somebody with a browser of their own, that has room for 6 MB and whose database can be made not to open (broken). */
+/** Somebody with a browser of their own, that has room for 6 MB and whose database can be made not to open (broken). errors: what nobody has caught, in any tab. */
 export async function visitor(browser, server = fakeServer()) {
-  const ctx = await browser.newContext(), page = await ctx.newPage(); await wire(page, server);
+  const ctx = await browser.newContext(), page = await ctx.newPage(), errors = []; await wire(page, server); ctx.on('weberror', (e) => errors.push(String(e.error())));
   await ctx.addInitScript(() => {
     const open = IDBFactory.prototype.open;
     IDBFactory.prototype.open = function (...a) {
@@ -24,7 +24,7 @@ export async function visitor(browser, server = fakeServer()) {
   });
   await page.goto('/robots.txt'); // the quota counts at once if it is set before anything has been saved
   await (await ctx.newCDPSession(page)).send('Storage.overrideQuotaForOrigin', { origin: ORIGIN, quotaSize: 6_000_000 });
-  return { server, ctx, page };
+  return { server, ctx, page, errors };
 }
 /** … and the ten people of the example, shared or not. */
 export async function somebody(browser, { share = false } = {}) {
@@ -58,13 +58,18 @@ export const beside = (page) => page.evaluate(() => Object.keys(localStorage).fi
 export const sharing = (page) => page.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return { version: app.Share.cur().version, listed: l.trees[app.Share.st.active].version, toPublish: app.Share.recount() }; });
 /** What a version of the app from before the marks does when it saves: the same record, without one. */
 export const olderSaves = (page, sara) => page.evaluate(async (sara) => { const k = app.Share.lsKey(), { mark, ...o } = await app.IDB.aget(k); void mark; const p = Object.values(o.persons).find((x) => x.given === 'Sara'); if (sara) o.persons[p.id] = { ...p, occupation: sara, updatedAt: new Date().toISOString() }; await app.IDB.tx('readwrite', (st) => st.put(o, k), 'archive'); }, sara);
-/** The answer to one of the server's functions, usually the version that is asked for, waits until what this gives is called. asked: when it has been asked. */
-export const hold = (server, fn = 'kl_get') => {
+/**
+ * The answer to one of the server's functions, usually the version that is asked for, waits until what this gives is called. asked: when it has been asked.
+ * It is what the server has by then, or with late what it had when it was asked. Only the first question waits.
+ */
+export const hold = (server, fn = 'kl_get', { late = false } = {}) => {
   let go, ask; const wait = new Promise((r) => { go = r; }), asked = new Promise((r) => { ask = r; });
-  server.down = (route, answer) => { if (!route.request().url().endsWith(fn)) return answer(); ask(); return wait.then(answer); };
-  return Object.assign(() => { server.down = null; go(); }, { asked });
+  server.down = (route, answer, now) => { if (!route.request().url().endsWith(fn)) return answer(); server.down = null; const was = late ? now() : undefined; ask(); return wait.then(() => answer(was)); };
+  return Object.assign(go, { asked });
 };
 
 export const view = (page) => page.locator('#view'), toast = (page) => page.locator('.toast'), row = (page) => page.locator('#saveBar');
 export const button = (page, name) => view(page).getByRole('button', { name });
 export const says = (page, text) => expect(row(page).locator('span').first()).toHaveText(text);
+/** There is no line under the header, and none on its way. */
+export const quiet = async (page) => { await page.evaluate(() => app.Store.settled()); await expect(row(page)).toBeHidden(); };

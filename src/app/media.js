@@ -1,7 +1,7 @@
 /* Släktsagan · media.js — Photos and documents: upload, drag and drop, thumbnails, face framing, lightbox. */
 import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=77';
 import { confirmBox, modal } from './modal.js?v=77';
-import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=77';
+import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=77';
 import { bindLogs } from './research.js?v=77';
 import { renderAll, select } from './router.js?v=77';
 import { ALL, S, ui } from './state.js?v=77';
@@ -152,17 +152,18 @@ function openLightbox(o,i){
     // Load the neighbours so stepping feels instant.
     for(const d of [1,-1]){ const n=list[(k+d+list.length)%list.length][0]; if(/^image\//.test(n.contentType||'')){const im=new Image(); im.src=murl(n);} }
     if(E.canEdit){
+      const now=()=>{const f=fileNow(o,m,idx); if(!f.length) close(); return f;};
       const sw=lb.querySelector('#lbSwap'); if(sw) sw.onclick=()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept=photoAccept();
         inp.onchange=async()=>{ const file=inp.files&&inp.files[0]; if(!file) return; try{
-          const url=await shrinkImage(file), id=await storeBlob(url), tid=await storeBlob(await makeThumb(url)), c=clone(currentSelObj()), old=c.media[idx].url;
-          Object.assign(c.media[idx],{url:'kl:'+id,thumb:'kl:'+tid,tv:2,name:file.name,contentType:'image/jpeg'});
+          const url=await shrinkImage(file), id=await storeBlob(url), tid=await storeBlob(await makeThumb(url)), [c,mm]=now(); if(!c) return; const old=mm.url;
+          Object.assign(mm,{url:'kl:'+id,thumb:'kl:'+tid,tv:2,name:file.name,contentType:'image/jpeg'});
           for(const x of c.media) if(x.forImg===old) x.forImg='kl:'+id;
-          Hist.label('Bytt bildfil'); await Store.put(c); o=c; list[k][0]=c.media[idx]; show(); toast('Bilden är utbytt. Bildtext och röstminnen följde med.');
+          Hist.label('Bytt bildfil'); await Store.put(c); o=c; list[k][0]=mm; show(); toast('Bilden är utbytt. Bildtext och röstminnen följde med.');
         }catch(e){ toast('Kunde inte byta bilden: '+(e.message||e)); } }; inp.click(); };
       const rb=lb.querySelector('#lbRec'); if(rb) rb.onclick=()=>{close(); recordModal(currentSelObj(),{forImg:m.url});};
-      lb.querySelector('#lbSave').onclick=()=>{const c=clone(currentSelObj()); c.media[idx].caption=lb.querySelector('#lbCap').value; Store.put(c); o=c; list[k][0]=c.media[idx]; toast('Bildtexten är sparad');};
-      const pb=lb.querySelector('#lbProf'); if(pb) pb.onclick=()=>{const c=clone(currentSelObj()); c.media.forEach((x,j)=>{if(j===idx) x.profile=true; else delete x.profile;}); Store.put(c); close(); toast('Profilbilden är bytt');};
-      lb.querySelector('#lbDel').onclick=()=>{close(); confirmBox('Ta bort filen?','Filen tas bort från arkivet för gott.','Ta bort',async()=>{const c=clone(currentSelObj()); const [rm]=c.media.splice(idx,1); await Store.put(c); if(rm&&rm.assetId&&E.assets){try{await E.assets.delete(rm.assetId);}catch(e){}}});};
+      lb.querySelector('#lbSave').onclick=()=>{const [c,mm]=now(); if(!c) return; mm.caption=lb.querySelector('#lbCap').value; Store.put(c); o=c; list[k][0]=mm; toast('Bildtexten är sparad');};
+      const pb=lb.querySelector('#lbProf'); if(pb) pb.onclick=()=>{const [c,mm]=now(); if(!c) return; c.media.forEach(x=>{if(x===mm) x.profile=true; else delete x.profile;}); Store.put(c); close(); toast('Profilbilden är bytt');};
+      lb.querySelector('#lbDel').onclick=()=>{close(); confirmBox('Ta bort filen?','Filen tas bort från arkivet för gott.','Ta bort',async()=>{const [c,rm,at]=now(); if(!c) return; c.media.splice(at,1); await Store.put(c); if(rm.assetId&&E.assets){try{await E.assets.delete(rm.assetId);}catch(e){}}});};
     }
   }
   lb.onclick=e=>{if(e.target===lb||e.target.classList.contains('lb-stage')) close();};

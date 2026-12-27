@@ -276,7 +276,7 @@ const Share={
     const {data,conflicts}=hadLocal?KinCore.merge3(t.base,mine,theirs):{data:theirs,conflicts:[]};
     Object.assign(ALL,data); Hist.clear(); t.version=v.version; t.base=KinCore.hashArchive(theirs); this.newer=false; applyView(); Store.saveNow();
     t.uploaded=t.uploaded||{}; for(const [sid] of photos) t.uploaded[sid]=1; this.save();
-    if(oldVer&&v.version!==oldVer) await this.noteNews(t,oldBase,mine,theirs,oldVer,v,quiet);
+    if(oldVer&&v.version!==oldVer&&!v.lost) await this.noteNews(t,oldBase,mine,theirs,oldVer,v,quiet); // what readers do not see is gone for somebody who is locked out, and that is no news
     ui.treeKey=null; if(quiet) Store.show(); else renderAll(true); this.updateStatus();
     if(!quiet||conflicts.length){const by=v.meta&&v.meta.by; toast(`Hämtade version ${v.version}${by?' från '+by:''}.`+(conflicts.length?` ${conflicts.length} uppgift(er) hade ändrats av er båda – den senaste ändringen behölls.`:'')+(hadLocal?' Dina egna ändringar ligger kvar opublicerade.':''),6500);}
     return {conflicts};
@@ -302,7 +302,7 @@ const Share={
     return gone*2<=was.length||confirmBox(`Publicera utan ${gone} av ${was.length} personer?`,'De finns i den publicerade versionen men inte här, och försvinner för alla som har länken. Har du inte tagit bort dem själv? Avbryt då, och välj ”Släng mina ändringar” när du klickar på Dela.','Publicera');
   },
   /** The server has taken version v of the tree t. base: its hashes. If another archive is open by now, the version is fetched when the tree is opened again. */
-  published(t,v,base){ if(t===Store.here.t&&v>t.version){ t.version=v; t.base=base; this.newer=false; Store.saveNow(); } this.save(); this.updateStatus(); },
+  published(t,v,base){ if(v>t.version){ t.version=v; t.base=base; this.newer=false; Store.saveNow(); } this.save(); this.updateStatus(); },
   /** Resolves to true when the tree is published, and to false if the user changed their mind. */
   async publish(){
     if(!this.cur()||this.busy) return; if(Store.demo){toast('Stäng exemplet först.');return;}
