@@ -149,8 +149,11 @@ test('somebody can go on without an archive that cannot be read, and the two are
 });
 
 test('the published tree can be fetched again when the one in the browser cannot be read, and unpublished changes come back with it', async ({ browser }) => {
-  const { ctx, page } = await somebody(browser, { share: true }); await job(page, 'smed'); expect(await sharing(page)).toMatchObject({ toPublish: 1 });
-  await broken(page, true); await page.reload(); await button(page, 'Hämta det publicerade trädet').click();
+  const { server, ctx, page } = await somebody(browser, { share: true }), heading = view(page).locator('h2'); await job(page, 'smed'); expect(await sharing(page)).toMatchObject({ toPublish: 1 });
+  await broken(page, true); await page.reload(); server.down = (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+  await button(page, 'Hämta det publicerade trädet').click(); await expect(toast(page)).toContainText('Delningen svarar inte just nu.'); await expect(heading).toHaveText('Trädet går inte att läsa just nu'); expect(await beside(page)).toEqual([]);
+  let settle; const wait = new Promise((r) => { settle = r; }); server.down = (route, answer) => wait.then(answer);
+  await button(page, 'Hämta det publicerade trädet').click(); await page.click('#nav a[data-v=personer]'); await expect(view(page)).toHaveText('Laddar släktarkivet…'); server.down = null; settle(); // nor is it empty while it is fetched
   await expect.poll(() => look(page)).toMatchObject({ people: 10, sara: '' }); expect(await sharing(page)).toMatchObject({ version: 1, toPublish: 0 }); await says(page, ROW.unread);
   await put(page, LISA); await broken(page, false); await again(page);
   expect(await look(page)).toMatchObject({ people: 11, lisa: true, sara: 'smed' }); expect(await sharing(page)).toMatchObject({ version: 1, toPublish: 2 }); await says(page, ROW.joined);

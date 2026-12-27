@@ -155,7 +155,10 @@ const Store={
   /** Go on without an archive that cannot be read: with an empty one, or with the published version of a shared tree. What is done now waits in the reserve. */
   async goOn(){
     const t=Share.st.trees[Share.st.active]; this.unread=false; Share.applyRole();
-    if(t){ t.version=0; t.base=null; await Share.pull(); if(!t.version){ this.unread=true; this.canEdit=false; } }
+    if(t){ // it is on its way, and not empty: "loading" until it is here
+      this.loaded=false; renderAll(); t.version=0; t.base=null; await Share.pull().catch(e=>console.error(e)); this.loaded=true;
+      if(!t.version){ this.unread=true; this.canEdit=false; }
+    }
     applyView(); Share.updateStatus(); renderAll(true);
   },
   mark(h,t){ return {at:new Date().toISOString(),page:this.page,n:++this.n,on:h.on,...(t?{version:t.version,base:t.base}:{}),...(h.joined?{joined:true}:{})}; },
@@ -277,7 +280,7 @@ function renderUnread(v){
     <p>Webbläsaren lämnar inte ut det. Släktsagan har inte ändrat något i det. Försök igen, eller starta om webbläsaren.</p>
     <div class="acts"><button class="btn primary" data-retry>Försök igen</button><button class="btn" data-on>${t?'Hämta det publicerade trädet':'Börja med ett tomt arkiv så länge'}</button></div></div>`;
   v.querySelector('[data-retry]').onclick=()=>Share.reload();
-  v.querySelector('[data-on]').onclick=e=>{ e.target.disabled=true; Store.goOn(); };
+  v.querySelector('[data-on]').onclick=()=>Store.goOn();
 }
 
 export { Hist, updateUndoBtns, Store, setStatus, updateSaveBar, renderUnread };

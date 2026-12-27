@@ -313,7 +313,8 @@ table.list{width:100%;border-collapse:collapse;background:var(--card);border:1px
 #saveBar.on{display:flex}
 #saveBar>span{flex:1;min-width:0}
 #saveBar .btn{flex:none;padding:5px 12px;font-size:13px}
-@media (max-width:700px){#saveBar:not([data-say=joined]){flex-wrap:wrap}#saveBar:not([data-say=joined])>span{flex-basis:100%}}
+#saveBar .iconbtn{flex:none;color:inherit}
+@media (max-width:700px){#saveBar:not([data-say=joined]){flex-wrap:wrap}#saveBar:not([data-say=joined])>span{flex-basis:100%}#saveBar .iconbtn{width:44px;height:44px;margin:-4px -14px -4px 0}}
 .sp-kind{margin:4px 0 6px}
 .sp-warn{color:var(--warn)}
 .sopt small.sp-warn{color:var(--warn)}.sopt small[hidden]{display:none}
