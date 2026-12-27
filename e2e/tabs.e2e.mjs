@@ -94,6 +94,11 @@ for (const marks of [false, true]) for (const share of [false, true]) test(`an o
   await v.ctx.close();
 });
 
+test('a tab that is found to be behind an older version shares nothing, also from a dialog that was open', async ({ browser }) => {
+  const v = await somebody(browser), page = v.page, save = await olderTab(page, true); await page.evaluate(() => { app.Share.st.name = 'Adam'; }); await put(page, LISA); await page.click('#shareBtn'); await save('smed');
+  await page.click('#shCreate'); await expect(view(page).locator('h2')).toHaveText(ELSEWHERE); await expect(page.locator('.ov')).toHaveCount(0); expect(Object.keys(v.server.trees)).toEqual([]); expect(await toast(page).count()).toBe(0); await v.ctx.close();
+});
+
 test('an older version of the app in another tab that only goes on from what is here is followed', async ({ browser }) => {
   const v = await somebody(browser), page = v.page, save = await olderTab(page, true);
   await save('smed'); await back(page); expect(await look(page)).toMatchObject({ sara: 'smed' }); await save('piga'); await save('timmerman'); await back(page); expect(await look(page)).toMatchObject({ people: 10, sara: 'timmerman' });
@@ -166,6 +171,12 @@ test('somebody who is writing is left in peace by what another tab has saved, an
   await a.locator('#cmText').fill('Vem var Per?'); await a.locator('#home').focus(); await job(b, 'piga'); await back(a); await a.waitForTimeout(400); await expect(a.locator('#cmText')).toHaveValue('Vem var Per?'); // written, but not sent
   await remove(b, 'Sara'); await back(a); await expect(a.locator('#panel')).not.toHaveClass(/open/); expect(await look(a)).toEqual({ people: 10, lisa: true, harald: true, sara: '' }); // there is nobody left to write about
   await v.ctx.close();
+});
+
+test('a tab that nobody sees is not drawn until somebody goes back to it', async ({ browser }) => {
+  const v = await somebody(browser), a = v.page, b = await tab(v), hide = (page, hidden) => page.evaluate((hidden) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }); }, hidden); await a.evaluate(() => { location.hash = 'personer'; }); await expect(view(a)).toContainText('Harald');
+  await hide(a, true); await put(b, LISA); await a.evaluate(() => app.Share.check(true)); await a.evaluate(() => app.Store.look()); expect(await look(a)).toMatchObject({ people: 11, lisa: true }); await expect(view(a)).not.toContainText('Lisa Påhittad');
+  await hide(a, false); await back(a, 'visibilitychange'); await expect(view(a)).toContainText('Lisa Påhittad'); await v.ctx.close();
 });
 
 test('the copy that a closed tab has left beside the database is gone when another tab has what it saved', async ({ browser }) => {

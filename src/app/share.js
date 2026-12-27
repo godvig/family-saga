@@ -197,9 +197,9 @@ const Share={
     else setStatus('ok',`Delat · version ${t.version}`);
     const s=$('#status'); if(s){s.querySelector('span').textContent=this.newer?'Ny version':n?`${n} att publicera`:'Delat';}
   },
-  /** Resolves to the id of the shared tree, or to null if another archive has been opened meanwhile: then the tree is in the list. */
+  /** Resolves to the id of the shared tree. Or to null: if another archive has been opened meanwhile, and the tree is in the list, or if this tab has stopped. */
   async create(){
-    await migrateInline(); await Store.look(); await Store.settled(); // what is open now stays as it is, and the shared tree is another archive
+    await migrateInline(); await Store.look(); await Store.settled(); if(Store.unread) return null; // what is open now stays as it is, and the shared tree is another archive
     const own=Store.here, data=Store.archive(), t={v:2,r:KinCore.newKey(),e:KinCore.newKey(),keys:[],version:1,base:KinCore.hashArchive(data),created:new Date().toISOString(),name:treeTitle(),uploaded:{}};
     const payload=await this.encode(data,{by:this.st.name||'',at:new Date().toISOString()},t);
     const id=await this.rpc('kl_create_tree',{write_secret:await KinCore.writeSecret(t.e),payload});

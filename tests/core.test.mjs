@@ -319,6 +319,9 @@ describe('two tabs', () => {
     expect(join(tree(), out, rekeyed).e).toBe('e2'); // it was this browser that changed the link
     for (const [mine, now] of [[again, out], [out, again]]) { const t = join(out, mine, now); expect(t).toMatchObject({ e: 'e3', joined: '2026-02-01' }); expect(t).not.toHaveProperty('lostEdit'); } // a new link has been opened in one of them
     expect(join({ key: 'k', version: 1 }, { v: 2, r: 'r2', e: 'e2', keys: ['k'], version: 2 }, { key: 'k', version: 1 })).toEqual({ v: 2, r: 'r2', e: 'e2', keys: ['k'], version: 2 }); // a tree from before there were read-only links
+    // what a key has replaced says more than when a link was opened, or how many older keys there are
+    const late = tree({ joined: '2026-02-02' }), knows = tree({ keys: ['k0', 'k1', 'k2'] }), read = tree({ r: 'r2', keys: ['r1', 'e1'] }), after = tree({ r: 'r2', e: 'e2', keys: ['r1', 'e1', 'r2'] });
+    for (const [old, next] of [[late, rekeyed], [knows, rekeyed], [late, read], [knows, read], [read, after], [rekeyed, tree({ e: 'e3', keys: ['r1', 'e1', 'e2'] })]]) for (const [mine, now] of [[old, next], [next, old]]) for (const was of [tree(), mine, now]) { const { r, e } = join(was, mine, now); expect({ r, e }).toEqual({ r: next.r, e: next.e }); }
   });
   it('is the same as what is there, down to the letter, when nothing here is newer', () => {
     const now = list({ t: { version: 2, base: null, ...tree({ version: 2, base: null }), me: 'p1' } }), was = list({ t: tree() });

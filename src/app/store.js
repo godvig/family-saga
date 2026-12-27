@@ -237,10 +237,10 @@ const Store={
     if(open&&!this.demo){ applyView(); if(took){ Hist.clear(); this.show(); } Share.updateStatus(); updateSaveBar(); }
     return left;
   },
-  /** Show what has been taken in. A redraw would take away what somebody is writing on the page, so then it waits until they are done. */
+  /** Show what has been taken in: when somebody looks at this tab, and when they have finished writing there, as a redraw would take that away. */
   show(){
     const gone=ui.sel&&ui.sel.type==='person'&&!P(ui.sel.id), fields=/** @type {any[]} */([...document.querySelectorAll('#view input.t,#view textarea,#panel input.t,#panel textarea')]);
-    this._stale=!gone&&fields.some(x=>x===document.activeElement||x.value!==x.defaultValue); if(!this._stale) renderAll();
+    this._stale=document.hidden||!gone&&fields.some(x=>x===document.activeElement||x.value!==x.defaultValue); if(!this._stale) renderAll();
   },
   /**
    * An older version of the app, open in another tab, has saved over what is here, and would do it again. So this tab stops. What is done here goes into
@@ -263,7 +263,7 @@ const Store={
         const own=this._want>this._kept||/^[^#]/.test(h.on), left=this.other(h,null,d); // a copy that the older version has made itself has nothing that it lacks
         if(h.older?own:left) this.saveNow(); else if(!h.older){ this._kept=this._want; h.place='db'; updateSaveBar(); }
       }
-      if(!h.older) this.fromReserve(h); return '';
+      if(!h.older) this.fromReserve(h); if(this._stale) this.show(); return '';
     }).finally(()=>{ this._look=null; });
   },
   /** The database has the copy c now. One in the reserve that is older than that is no longer needed, nor one that has been taken in here if c has all that is here. */

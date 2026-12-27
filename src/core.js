@@ -452,12 +452,16 @@
   /**
    * The list of shared trees when another tab has written it (now) since this one last read or wrote it (was). mine: as this tab has it in memory.
    * Every tree stays. What has been changed here counts, and otherwise what is there. The keys go together, and the latest ones count wherever
-   * they are, as a key that is lost is lost for good: those of a link opened later, or of one that has been replaced more times.
+   * they are, as a key that is lost is lost for good.
    * @param {any} was @param {any} mine @param {any} now @returns {any}
    */
   function joinLists(was, mine, now) {
     const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
-    const later = (/** @type {any} */ a, /** @type {any} */ b) => (a.joined || '') === (b.joined || '') ? (a.keys || []).length > (b.keys || []).length : (a.joined || '') > (b.joined || '');
+    /** Does a have later keys than b: ones that have replaced those of b, that came with a link opened later, or that have more older ones behind them? */
+    const later = (/** @type {any} */ a, /** @type {any} */ b) => {
+      const of = (/** @type {any} */ t) => [t.r, t.e, t.key], replaced = (/** @type {any} */ x, /** @type {any} */ y) => of(y).some((k) => k && !of(x).includes(k) && (x.keys || []).includes(k)), opened = (/** @type {any} */ t) => t.joined || '';
+      return replaced(a, b) || !replaced(b, a) && (opened(a) === opened(b) ? (a.keys || []).length > (b.keys || []).length : opened(a) > opened(b));
+    };
     /** Every field that any of them has, those of now first. */
     const fields = (/** @type {any} */ n, /** @type {any} */ m, /** @type {(f: string) => any} */ value) =>
       Object.fromEntries([...new Set([...Object.keys(n), ...Object.keys(m)])].map((f) => [f, value(f)]).filter(([, v]) => v !== undefined));
