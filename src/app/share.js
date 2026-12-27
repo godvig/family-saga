@@ -36,9 +36,17 @@ const lacks=(e,fn)=>e.code==='server'&&RegExp(fn+'|PGRST202|function|404','i').t
 const Share={
   cfg:window.KLANSAGAN_CONFIG||{}, pendingJoin:null, waiting:null, newer:false, busy:false, _dirty:0, _ct:null,
   st:(()=>{try{return JSON.parse(localStorage.getItem('klansagan-shares')||'')||{active:null,trees:{}};}catch(e){return {active:null,trees:{}};}})(),
-  save(){try{localStorage.setItem('klansagan-shares',JSON.stringify(this.st));}catch(e){}},
+  /**
+   * What version of each tree the database has, and its hashes. The list is saved with these: it may be behind the open tree, as then the
+   * version is only fetched again. Ahead of the database it would make what is published look undone here, ready to be undone for everybody.
+   */
+  stored:{},
+  save(){const trees=Object.fromEntries(Object.entries(this.st.trees).map(([id,t])=>[id,{...t,...this.stored[id]}])); try{localStorage.setItem('klansagan-shares',JSON.stringify({...this.st,trees}));}catch(e){}},
+  /** The database has taken a copy of a tree with this mark. */
+  confirmed(id,{version,base}){const was=this.stored[id]; if(!id||was&&was.version===version&&was.base===base) return; this.stored[id]={version,base}; this.save();},
   enabled(){return !!this.cfg.supabaseUrl&&Store.mode!=='db';},
-  cur(){return this.st.active?this.st.trees[this.st.active]:null;},
+  /** The open tree, or null when the local archive is open, or when what is open has not been read. */
+  cur(){return this.st.active&&!Store.unread?this.st.trees[this.st.active]:null;},
   lsKey(){return this.st.active?'klansagan-tree-'+this.st.active:'klansagan-v1';},
   base(){return location.origin+location.pathname;},
   /** The edit link (a reader gets the read link). person: open the tree from that person. */
@@ -51,7 +59,7 @@ const Share={
    */
   meId(){if(Store.mode==='db') return null; const t=this.cur(); return t&&t.me||null;},
   /** Did this browser create the active share? create() stamps t.created, join() t.joined (both since sharing began; rekey keeps them). */
-  ownTree(){const t=this.cur(); return !!t&&!!t.created&&!t.joined;},
+  ownTree(t=this.cur()){return !!t&&!!t.created&&!t.joined;},
   setMe(id){const t=this.cur(); if(!t) return false; t.me=id; this.save(); return true;},
   /**
    * After a link with a person opened: focus them and, if this browser hasn't picked who it
@@ -65,7 +73,7 @@ const Share={
     if(t.me||(home&&home.id===pid)||(t.noMe||[]).includes(pid)) hideMeBar(); else showMeBar(pid);
     if(location.hash!=='#trad') location.replace('#trad'); else renderAll(true);
   },
-  readOnly(){const t=this.cur(); return !!t&&t.v===2&&!t.e;},
+  readOnly(t=this.cur()){return !!t&&t.v===2&&!t.e;},
   /** The key whose write secret publishes, or null for readers. */
   wkey(t=this.cur()){return !t?null:t.v===2?(t.e||null):t.key;},
   applyRole(){ if(Store.mode==='db') return; Store.canEdit=!this.readOnly(); },
@@ -152,6 +160,7 @@ const Share={
   updateStatus(){
     const b=$('#shareBtn'); if(b) b.hidden=!this.enabled()||Store.demo;
     if(Store.mode==='db') return;
+    if(Store.unread){setStatus('err','Går inte att läsa'); return;}
     const t=this.cur();
     if(!t){setStatus('warn','Sparas bara i den här webbläsaren'); return;}
     if(this.readOnly()){ setStatus(this.newer?'warn new':'ok',this.newer?'Ny version finns – klicka för att hämta':`Läsversion · version ${t.version}`); const s=$('#status'); if(s) s.querySelector('span').textContent='Läser'; return; }
@@ -162,12 +171,12 @@ const Share={
     const s=$('#status'); if(s){s.querySelector('span').textContent=this.newer?'Ny version':n?`${n} att publicera`:'Delat';}
   },
   async create(){
-    await migrateInline();
+    await migrateInline(); await Store.settled(); // what is open now stays as it is, and the shared tree is another archive
     const t={v:2,r:KinCore.newKey(),e:KinCore.newKey(),keys:[],version:1,created:new Date().toISOString(),name:treeTitle(),uploaded:{}}, data=this.archive();
     const payload=await this.encode(data,{by:this.st.name||'',at:new Date().toISOString()},t);
     const id=await this.rpc('kl_create_tree',{write_secret:await KinCore.writeSecret(t.e),payload});
     this.st.trees[id]={...t,base:KinCore.hashArchive(data)};
-    this.st.active=id; this.save(); Store.saveNow(); this.updateStatus();
+    this.st.active=id; this.save(); Store.open(this.lsKey(),id); Store.saveNow(); this.updateStatus();
     try{await this.uploadBlobs(data,(i,n)=>{if(i===1||i===n||i%10===0) toast(`Laddar upp bilder… ${i} av ${n}`,4000);});}
     catch(e){toast('Länken är klar, men alla bilder kom inte upp. De laddas upp nästa gång du publicerar.',7000);}
     return id;
@@ -199,7 +208,7 @@ const Share={
       Object.assign(t,{version:row.version,base:KinCore.hashArchive(data),joined:new Date().toISOString(),name:(known&&known.name)||''});
       await this.markUploaded(t,data);
       // Saved before it is the open tree: one that could not be saved would look as if everybody had been removed, ready to publish.
-      await Store.writeArchive('klansagan-tree-'+id,data).catch(()=>{throw new Said('webbläsaren kunde inte spara det. Lagringen kan vara full.');});
+      if(!await Store.saveTree(id,t,data,!!known&&(!this.readOnly(known)||!!known.lostEdit&&this.ownTree(known)))) throw new Said('webbläsaren kunde inte spara det. Lagringen kan vara full.');
       this.st.trees[id]=t; this.st.active=id; this.save(); this.applyRole();
       const ro=t.v===2&&!t.e;
       setTimeout(()=>{const n=Object.keys(data.persons).length; toast(ro?`Du tittar på ett delat släktträd – ${n} personer. Levande personer visas med namn och födelseår.`:`Du är med i ett delat släktträd – ${n} personer. Dina ändringar syns för de andra när du publicerar.`,7000);},600);
@@ -223,13 +232,13 @@ const Share={
     const t=this.cur(); if(!t) return {conflicts:[]};
     let v; try{ v=await this.fetchVersion(this.st.active,t); }catch(e){ if(e.code==='key'){ t.stale=true; this.save(); this.newer=false; this.updateStatus(); if(!quiet) toast(e.message,8000); return {conflicts:[]}; }
       if(quiet) throw e; toast(failed('Kunde inte hämta den nya versionen',e,'Den nya versionen går att hämta senare.'),6000); return {conflicts:[]}; }
-    if(v.lost){ delete t.e; t.lostEdit=true; this.save(); this.applyRole(); toast('Redigeringslänken till det här trädet har bytts ut. Du kan fortfarande läsa det, men be om den nya länken för att kunna ändra.',9000); }
+    if(v.lost){ delete t.e; t.lostEdit=true; this.save(); this.applyRole(); Store.lockedOut(this.ownTree()); toast('Redigeringslänken till det här trädet har bytts ut. Du kan fortfarande läsa det, men be om den nya länken för att kunna ändra.',9000); }
     const theirs=v.data;
     const mine=this.archive(), hadLocal=this.recount()>0, oldBase=t.base, oldVer=t.version;
     const {data,conflicts}=hadLocal?KinCore.merge3(t.base,mine,theirs):{data:theirs,conflicts:[]};
     Object.assign(ALL,data); Hist.clear(); t.version=v.version; t.base=KinCore.hashArchive(theirs); this.newer=false;
     t.uploaded=t.uploaded||{}; for(const [sid] of await this.blobPlan(theirs,t)) t.uploaded[sid]=1; this.save();
-    if(v.version!==oldVer) await this.noteNews(t,oldBase,mine,theirs,oldVer,v,quiet);
+    if(oldVer&&v.version!==oldVer) await this.noteNews(t,oldBase,mine,theirs,oldVer,v,quiet);
     applyView(); Store.saveNow(); ui.treeKey=null; renderAll(true); this.updateStatus();
     if(!quiet||conflicts.length){const by=v.meta&&v.meta.by; toast(`Hämtade version ${v.version}${by?' från '+by:''}.`+(conflicts.length?` ${conflicts.length} uppgift(er) hade ändrats av er båda – den senaste ändringen behölls.`:'')+(hadLocal?' Dina egna ändringar ligger kvar opublicerade.':''),6500);}
     return {conflicts};
@@ -249,9 +258,16 @@ const Share={
   /** What's waiting to be seen in the active tree, without people who have since been removed. */
   news(){const t=this.cur(); return t&&t.news?KinCore.pruneNews(t.news,ALL):null;},
   seen(){const t=this.cur(); if(t){delete t.news; this.save();}},
+  /** Is more than half of the published tree gone here? Then something else than a change may have happened, so ask before it is gone for everybody. */
+  async sure(){
+    const t=this.cur(), was=Object.keys(t.base&&t.base.persons||{}), gone=was.filter(id=>!ALL.persons[id]).length;
+    return gone*2<=was.length||confirmBox(`Publicera utan ${gone} av ${was.length} personer?`,'De finns i den publicerade versionen men inte här, och försvinner för alla som har länken. Har du inte tagit bort dem själv? Avbryt då, och välj ”Släng mina ändringar” när du klickar på Dela.','Publicera');
+  },
+  /** Resolves to true when the tree is published, and to false if the user changed their mind. */
   async publish(){
     const t=this.cur(); if(!t||this.busy) return; if(Store.demo){toast('Stäng exemplet först.');return;} if(!this.wkey(t)){toast('Du har en läslänk och kan inte publicera.');return;}
     if(!this.st.name){ const n=await askName(); if(!n) return; this.st.name=n; this.save(); }
+    if(!await this.sure()) return false;
     this.busy=true;
     try{
       for(let attempt=0;attempt<3;attempt++){
@@ -265,7 +281,7 @@ const Share={
         try{
           const args={tree:this.st.active,base_version:t.version,write_secret:await KinCore.writeSecret(this.wkey(t)),payload};
           let v; try{ v=await this.rpc('kl_publish2',{...args,meta}); }catch(e2){ if(!lacks(e2,'kl_publish2')) throw e2; v=await this.rpc('kl_publish',args); }
-          t.version=v; t.base=KinCore.hashArchive(data); this.newer=false; this.save(); this.updateStatus();
+          t.version=v; t.base=KinCore.hashArchive(data); this.newer=false; this.save(); Store.saveNow(); this.updateStatus();
           toast(`Publicerat! Version ${v} syns nu för alla med länken.`,4500); return true;
         }catch(e){ if(e.code!=='conflict') throw e; this.busy=false; await this.pull(true); this.busy=true; }
       }
@@ -274,7 +290,7 @@ const Share={
     finally{ this.busy=false; }
   },
   async discard(){const t=this.cur(); if(!t) return;
-    let v; try{ v=await this.fetchVersion(this.st.active,t,t.version); }catch(e){ toast(failed('Kunde inte hämta den publicerade versionen',e,'Dina ändringar ligger kvar.'),6000); return; }
+    let v; try{ v=await this.fetchVersion(this.st.active,t,t.version||null); }catch(e){ toast(failed('Kunde inte hämta den publicerade versionen',e,'Dina ändringar ligger kvar.'),6000); return; }
     Object.assign(ALL,v.data); Hist.clear(); applyView(); Store.saveNow(); ui.treeKey=null; renderAll(true); this.updateStatus(); toast('Dina opublicerade ändringar är borttagna.');},
   async history(){const t=this.cur(); const rows=await this.rpc('kl_history',{tree:this.st.active})||[];
     const keys=t.v===2?[t.e,...(t.keys||[])]:[t.key];
@@ -284,7 +300,11 @@ const Share={
     Object.assign(ALL,v.data); Hist.clear();
     applyView(); Store.saveNow(); ui.treeKey=null; ui.sel=null; renderAll(true); this.updateStatus();
     toast(`Trädet ser nu ut som i version ${ver}. Tryck Publicera för att alla ska få det.`,7000,{label:'Publicera',fn:()=>this.publish()});},
-  async switchTo(id){hideMeBar(); this.leave(); await Store.saveNow(); this.st.active=id||null; this.newer=false; this.save(); this.applyRole(); await Store.loadLocal(); applyView(); ui.focus=null; ui.sel=null; ui.treeKey=null; this.updateStatus(); renderAll(true); if(id) this.check(true);},
+  /** Open another archive. Resolves to false if the user stayed because this one could not be saved. */
+  async switchTo(id){
+    if(!await Store.settled()&&Store.canEdit&&!await confirmBox('Byta arkiv utan att spara?','Dina senaste ändringar i det här arkivet kunde inte sparas. De försvinner om du byter. Avbryt och spara en säkerhetskopia först.','Byt ändå')) return false;
+    hideMeBar(); this.leave(); this.st.active=id||null; this.newer=false; this.save(); this.applyRole(); await Store.loadLocal(); applyView(); ui.focus=null; ui.sel=null; ui.treeKey=null; this.updateStatus(); renderAll(true); if(id) this.check(true); return true;
+  },
   /**
    * New keys for the active tree, published as a new version in one step.
    * what: 'upgrade' (old single-key tree → read-only links), 'edit' (new edit link),
@@ -293,6 +313,7 @@ const Share={
   async rekey(what){
     const t=this.cur(); if(!t||!this.wkey(t)||this.busy) return false;
     if(!this.st.name){ const n=await askName(); if(!n) return false; this.st.name=n; this.save(); }
+    if(!await this.sure()) return false; // new keys come with a new version
     this.busy=true;
     try{
       await migrateInline();
@@ -309,7 +330,7 @@ const Share={
       const meta=await KinCore.encryptJSON({by:this.st.name,at,n:this.recount(),names:[what==='read'?'Ny läslänk':what==='edit'?'Ny redigeringslänk':'Läslänk skapad'],persons:Object.keys(data.persons).length},nt.e);
       // Until the answer is here the new keys are nowhere else, so giving up on one that is on its way would lock everybody out: wait longer.
       const v=await this.rpc('kl_rekey',{tree:this.st.active,base_version:t.version,write_secret:await KinCore.writeSecret(this.wkey(t)),new_write_hash:await KinCore.sha256hex(await KinCore.writeSecret(nt.e)),payload,meta},120000);
-      nt.version=v; nt.base=KinCore.hashArchive(data); delete nt.key; this.st.trees[this.st.active]=nt; this.newer=false; this.save(); this.updateStatus();
+      nt.version=v; nt.base=KinCore.hashArchive(data); delete nt.key; this.st.trees[this.st.active]=nt; this.newer=false; this.save(); Store.saveNow(); this.updateStatus();
       try{ await this.uploadBlobs(data,(i,n)=>{if(i===1||i===n||i%10===0) toast(`Krypterar om bilder… ${i} av ${n}`,4000);}); }catch(e){ toast('Alla bilder kom inte upp. De laddas upp nästa gång du publicerar.',7000); }
       return true;
     }catch(e){ toast(lacks(e,'kl_rekey')?'Kunde inte byta länk: kör filen 0004_rekey.sql i Supabase först.':failed('Kunde inte byta länk',e,'Länken går att byta senare.'),8000); return false; }
@@ -317,6 +338,7 @@ const Share={
   },
   startPolling(){ if(this._poll) return; this._poll=setInterval(()=>this.check(true),60000); document.addEventListener('visibilitychange',()=>{if(!document.hidden) this.check(true);}); if(this.cur()) setTimeout(()=>this.check(true),1500); },
 };
+for(const [id,{version,base}] of Object.entries(Share.st.trees)) Share.stored[id]={version,base};
 /** Take a share link out of the address: its key should not stay there once the tree is open. */
 function clearLink(){
   const qs=new URLSearchParams(location.search); qs.delete('p'); const s=qs.toString();
@@ -458,6 +480,7 @@ function livingModal(after){
 function shareTreeModal(opts={}){
   if(!Share.enabled()){toast('Delning är inte påslagen på den här sidan.');return;}
   if(Store.demo){toast('Stäng exemplet först – exemplet kan inte delas.');return;}
+  if(Store.unread){toast('Det går inte att dela eller byta arkiv förrän arkivet går att läsa.');return;}
   const t=Share.cur(), others=Object.entries(Share.st.trees).filter(([id])=>id!==Share.st.active);
   const n=Share.recount(), names=Share.changedNames();
   const otherList=`${others.length||t?`<div class="sgroup"><div class="slab">Byt arkiv</div>
@@ -500,14 +523,14 @@ function shareTreeModal(opts={}){
     <div class="foot"><button class="btn" data-x>Avbryt</button><button class="btn primary" id="shCreate" ${Object.keys(ALL.persons).length?'':'disabled'}>Skapa delningslänk</button></div>`,
   (ov,close)=>{const q=x=>ov.querySelector(x);
     q('[data-x]').onclick=close;
-    ov.querySelectorAll('[data-sw]').forEach(b=>b.onclick=()=>{close(); Share.switchTo(b.dataset.sw||null); toast(b.dataset.sw?'Bytte till det delade trädet.':'Du är i ditt lokala arkiv.');});
+    ov.querySelectorAll('[data-sw]').forEach(b=>b.onclick=async()=>{close(); if(await Share.switchTo(b.dataset.sw||null)) toast(b.dataset.sw?'Bytte till det delade trädet.':'Du är i ditt lokala arkiv.');});
     ov.querySelectorAll('[data-copy]').forEach(cp=>cp.onclick=async()=>{const i=q('#'+cp.dataset.copy); i.select(); try{await navigator.clipboard.writeText(i.value);}catch(e){document.execCommand('copy');} cp.textContent='Kopierad ✓';});
     const rk=(sel,what,title,text)=>{const b=q(sel); if(b) b.onclick=()=>{close(); confirmBox(title,text,'Byt',async()=>{ if(await Share.rekey(what)){ shareTreeModal(); toast('Klart! Kopiera den nya länken och skicka den.',6000);} });};};
     {const lv=q('#shLiving'); if(lv) lv.onclick=e=>{e.preventDefault(); close(); livingModal(()=>shareTreeModal());};}
     rk('#shUpgrade','upgrade','Skapa läslänk?','Du får en läslänk och en ny redigeringslänk. Den gamla länken slutar fungera, så skicka den nya redigeringslänken till dem som ska kunna ändra.');
     rk('#shNewEdit','edit','Byta redigeringslänk?','Den nuvarande redigeringslänken slutar fungera för alla. De som har den kan fortfarande titta, som med läslänken. Skicka den nya till dem som ska fortsätta ändra.');
     rk('#shNewRead','read','Byta läslänk?','Både läslänken och redigeringslänken byts ut och de gamla slutar fungera. Skicka de nya länkarna till dem som ska ha dem.');
-    const pb=q('#shPub'); if(pb) pb.onclick=async()=>{pb.disabled=true; pb.textContent='Publicerar…'; const ok=await Share.publish(); close(); if(ok) shareTreeModal();};
+    const pb=q('#shPub'); if(pb) pb.onclick=async()=>{pb.disabled=true; pb.textContent='Publicerar…'; const ok=await Share.publish(); close(); if(ok!==undefined) shareTreeModal();};
     const pl=q('#shPull'); if(pl) pl.onclick=async()=>{pl.disabled=true; await Share.pull(); close(); shareTreeModal();};
     const hs=q('#shHist'); if(hs) hs.onclick=()=>{close(); historyModal();};
     const dc=q('#shDiscard'); if(dc) dc.onclick=()=>{close(); confirmBox('Släng dina ändringar?','Allt du ändrat sedan senaste publiceringen försvinner.','Släng',()=>Share.discard());};

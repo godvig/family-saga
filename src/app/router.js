@@ -13,7 +13,7 @@ import { renderRel } from './relationship.js?v=76';
 import { renderAbout, renderStart } from './start.js?v=76';
 import { countVisit } from './stats.js?v=76';
 import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=76';
-import { Store, updateUndoBtns } from './store.js?v=76';
+import { Store, renderUnread, updateSaveBar, updateUndoBtns } from './store.js?v=76';
 import { renderTimeline } from './timeline.js?v=76';
 import { reachInLockedTree, renderTree } from './tree.js?v=76';
 import { $, esc, toast } from './util.js?v=76';
@@ -27,8 +27,8 @@ function updateMoreBtn(){const mb=$('#moreBtn'); if(!mb) return; const desk=!mat
 function route(){const h=location.hash.slice(1); if(h.startsWith('vy-')){ui.pendingView=h.slice(3); location.replace('#trad'); return;} if(h==='exempel'||h.startsWith('exempel-')){ui.pendingDemo=demoViewName(h.slice(8)); location.replace('#trad'); return;} ui.view=VIEWS[h]?h:'start'; followSelection(); if(matchMedia('(max-width:700px)').matches&&!ui.keepSel) ui.sel=null; ui.keepSel=false; /* on phones the person sheet would cover the new tab */ const nv=NAVMAP[ui.view]||ui.view; document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===nv)); {updateMoreBtn(); $('#morePop').classList.remove('open');} $('#view').scrollTop=0; ui.treeKey=null; mapState.drawn=false; renderAll(true);}
 let lastView=null;
 function renderAll(force){
-  if(!Store.loaded){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
-  if(ui.pendingDemo){const name=ui.pendingDemo; ui.pendingDemo=null; if(!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(name); return;}
+  if(!Store.loaded||Store.unread&&!Store.here.missed){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
+  if(ui.pendingDemo){const name=ui.pendingDemo; ui.pendingDemo=null; if(!Store.unread&&!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(name); return;}
   if(ui.pendingView){const pv=Object.values(ALL.views).find(x=>x.slug===ui.pendingView); ui.pendingView=null; if(pv){ui.viewId=pv.id; try{localStorage.setItem('sa-viewid',pv.id);}catch(e){} applyView(); ui.treeKey=null; setTimeout(()=>toast('Visar vyn '+pv.name),300);}}
   if(ui.viewId&&!ALL.views[ui.viewId]){ui.viewId=null; applyView();}
   if(ui.focus&&!P(ui.focus)) ui.focus=null;
@@ -37,7 +37,8 @@ function renderAll(force){
   if(ui.sel&&ui.sel.type==='person'&&!P(ui.sel.id)) ui.sel=null;
   if(ui.sel&&ui.sel.type==='place'&&!S.places[ui.sel.id]) ui.sel=null;
   if(ui.sel&&ui.sel.type==='source'&&!S.sources[ui.sel.id]) ui.sel=null;
-  renderPanel(); updateDemoBar(); updateViewBtn(); updateUndoBtns();
+  renderPanel(); updateDemoBar(); updateSaveBar(); updateViewBtn(); updateUndoBtns();
+  if(Store.unread&&!Store.demo){ lastView=null; renderUnread($('#view')); return; }
   try{ VIEWS[ui.view](force||lastView!==ui.view); lastView=ui.view; }
   catch(e){ console.error(e); lastView=null;
     $('#view').innerHTML=`<div class="empty"><h2>Något gick fel på den här sidan</h2><p>Dina uppgifter är orörda. Prova att ladda om sidan. Om felet kommer tillbaka: skicka texten här nedanför till den som sköter sidan.</p><p class="muted small" style="font-family:monospace">${esc(APP_VERSION)} · ${esc(ui.view)} · ${esc(String(e&&e.message||e))}</p><p><button class="btn primary" onclick="location.reload()">Ladda om</button></p></div>`; }

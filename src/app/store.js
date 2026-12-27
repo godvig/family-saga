@@ -1,10 +1,10 @@
-/* Släktsagan · store.js — Saving and loading: undo/redo history, IndexedDB/localStorage, the artifact database, photos and voice memories as blobs. */
+/* Släktsagan · store.js — Saving and loading: undo/redo history, IndexedDB and the reserve beside it, the artifact database, photos and voice memories as blobs. */
 import { Backup, Unpub } from './backup.js?v=76';
 import { purgeLegacyDemo } from './demo.js?v=76';
 import { IDB, P, backfillThumbs, fullName, migrateInline } from './domain.js?v=76';
 import { renderAll } from './router.js?v=76';
 import { Share } from './share.js?v=76';
-import { ALL, COLS, KIND, applyView, archiveData, cols, ui } from './state.js?v=76';
+import { ALL, COLS, KIND, applyView, cols, ui } from './state.js?v=76';
 import { $, clone, toast } from './util.js?v=76';
 
 /* ============ Store ============ */
@@ -53,6 +53,27 @@ function updateUndoBtns(){
   u.disabled=!pu; r.disabled=!pr;
   u.title=pu?'Ångra: '+Hist.describe(pu)+' (Ctrl+Z)':'Inget att ångra'; r.title=pr?'Gör om: '+Hist.describe(pr)+' (Ctrl+Shift+Z)':'Inget att göra om';
 }
+/* ============ Where the archive is kept ============
+   IndexedDB has one record per archive, the local one and every shared tree: its collections, and a mark that says which
+   copy it is and, in a shared tree, what version it goes with (Mark in core.js). They are one record so that they never part.
+   A copy that the database does not take is kept beside it, in localStorage: the reserve, one per archive. Every save tries
+   the database first, and the next start puts the two together. What could not be read is never written over. */
+const UNSAVED='klansagan-unsaved', IN_DB='klansagan-in-db', reserve=k=>k+'-reserve';
+/** Where older versions of the app kept an archive outside the database: before it was moved there, or when it did not take it. */
+const outside=k=>k==='klansagan-v1'?[k,'kinsaga-v1','slaktarkivet-v1']:[k];
+const lsText=x=>{try{return localStorage.getItem(x);}catch(e){return null;}};
+const lsGet=x=>{try{return JSON.parse(lsText(x)||'null');}catch(e){return null;}};
+const lsPut=(x,text)=>{try{localStorage.setItem(x,text); return true;}catch(e){return false;}};
+const lsDel=x=>{try{localStorage.removeItem(x);}catch(e){}};
+/** Note which archives the database has, so that one it cannot read is not taken for one that does not exist. */
+function noteInDb(k,c){ const all=lsGet(IN_DB)||[], has=Object.keys(c&&c.persons||{}).length>0; if(all.includes(k)!==has) lsPut(IN_DB,JSON.stringify(has?[...all,k]:all.filter(x=>x!==k))); }
+/**
+ * What this page knows about the copies of an archive. k, id: its place, and its id if it is a shared tree. on: the copy the database had.
+ * read: could the database be read? missed: it has an archive that could not be. spare: the number of the copy in the reserve, if this
+ * page may remove it. aside: what is in the reserve must stay as it is. old: what older versions left outside the database, now taken in.
+ * place: where the latest copy is: 'db', 'reserve' or '' (nowhere). joined: as in the mark.
+ */
+const copiesOf=(k,id=null)=>({k,id,on:'',read:true,missed:false,spare:null,aside:false,old:[],place:'db',joined:false});
 const Store={
   mode:'loading',col:null,demo:null,canEdit:true,isAdmin:true,myId:null,user:null,assets:null,downloads:null,chains:{},loaded:false,
   async init(){
@@ -74,9 +95,8 @@ const Store={
       const j=Share.pendingJoin; if(j){Share.pendingJoin=null; await Share.join(j);}
       await this.loadLocal(); this.loaded=true; purgeLegacyDemo(); applyView();
       if(j&&j.person&&!Share.waiting&&Share.st.active===j.id) Share.arrive(j.person);
-      // IndexedDB is asynchronous and may not finish while a page closes, so unsaved edits
-      // also get a synchronous emergency copy that the next start picks up.
-      const flush=()=>{ if(!this._dirty) return; try{localStorage.setItem('klansagan-unsaved',JSON.stringify({k:Share.lsKey(),data:archiveData()}));}catch(e){} this.saveNow(); };
+      // IndexedDB is asynchronous and may not finish while a page closes, so what it has not confirmed is also put in the reserve.
+      const flush=()=>{ if(this._want>this._kept) this.saveNow(true); };
       addEventListener('pagehide',flush); document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); });
       Share.updateStatus(); Share.startPolling();
       setTimeout(()=>Backup.remind(),5000);
@@ -97,46 +117,95 @@ const Store={
       this.loaded=true; if(!this._purged){this._purged=true; purgeLegacyDemo();} applyView(); renderAll();
     },err=>{clearTimeout(timer); setStatus('err','Kunde inte läsa data ('+err.code+')'); this.loaded=true; renderAll();});
   },
-  /* The archive text lives in IndexedDB (no 5 MB cap like localStorage). Older versions kept it
-     in localStorage: it is moved over the first time and the old copy removed once the new one is safe.
-     If IndexedDB is unavailable (some private modes), localStorage is still used. */
-  backend:'idb',
+  /** page, n: what the marks call this page load, and the number of its latest copy. _want, _kept: the changes, counted, and how many of them are saved somewhere. */
+  page:KinCore.newKey().slice(0,8), n:0, _want:0, _kept:0, _saving:Promise.resolve(''),
+  /** here: the copies of the open archive. unread: it is not here yet, or the browser does not give it out (renderUnread). */
+  here:copiesOf('klansagan-v1'), unread:false,
+  open(k,id){ this._kept=this._want; return this.here=copiesOf(k,id); },
   async loadLocal(){
-    Share.applyRole();
-    const k=Share.lsKey(); Object.assign(ALL,cols(null)); Hist.clear();
-    const use=o=>{ if(!o) return; Object.assign(ALL,cols(o)); };
-    let o=null;
-    if(this.backend==='idb' && typeof indexedDB!=='undefined'){
-      try{ o=await IDB.aget(k); }catch(e){ console.warn('IndexedDB unavailable, using localStorage',e); this.backend='ls'; }
-    } else this.backend='ls';
-    const legacy=()=>{try{const raw=localStorage.getItem(k)||(k==='klansagan-v1'?(localStorage.getItem('kinsaga-v1')||localStorage.getItem('slaktarkivet-v1')):null); return raw?JSON.parse(raw):null;}catch(e){return null;}};
-    try{const u=JSON.parse(localStorage.getItem('klansagan-unsaved')||'null'); if(u&&u.k===k&&u.data){ o=u.data; if(this.backend==='idb'){ await IDB.aput(k,o); } else localStorage.setItem(k,JSON.stringify(o)); localStorage.removeItem('klansagan-unsaved'); }}catch(e){}
-    if(o){ use(o); return; }
-    const old=legacy(); use(old);
-    if(old&&this.backend==='idb'){ // move it over, then free the old space
-      try{ await IDB.aput(k,old); const back=await IDB.aget(k);
-        if(back&&Object.keys(back.persons||{}).length===Object.keys(old.persons||{}).length){ for(const x of [k,'kinsaga-v1','slaktarkivet-v1']) if(x===k||k==='klansagan-v1') try{localStorage.removeItem(x);}catch(e){} }
-      }catch(e){ console.warn('Could not move the archive to IndexedDB',e); this.backend='ls'; }
+    const id=Share.st.active, t=id?Share.st.trees[id]:null, h=this.open(Share.lsKey(),id);
+    this.unread=true; Object.assign(ALL,cols(null)); Hist.clear(); // until it has been read there is nothing here to count, publish or save
+    const listed=t&&{version:t.version,base:t.base}, goes=c=>c.mark&&c.mark.version!==undefined?c.mark:listed; // one without a mark goes with the version in the list
+    let c=null, at=null, save=false;
+    try{ c=await IDB.aget(h.k)||null; noteInDb(h.k,c); }catch(e){ console.warn('The archive could not be read',e); h.read=false; }
+    if(h!==this.here) return; // another one was opened in the meantime
+    if(c){ at=goes(c); h.on=KinCore.copyId(c); if(t) Share.stored[id]={version:at.version,base:at.base}; if(c.mark) this.n=Math.max(this.n,c.mark.n); }
+    /** Take in a copy from outside the database. False if it has nothing that is not there already. */
+    const take=o=>{
+      const which=KinCore.pickCopy(c,o);
+      if(which==='other'){ c=o; at=goes(o); save=true; return true; }
+      const j=which==='both'&&!Share.readOnly(t)&&KinCore.joinCopies(c,o); if(!j||!j.changed) return false; // a reader has made no changes
+      if(t&&goes(o).version<at.version) at=goes(o); // counted from the older version, the next one that is fetched is merged as it should
+      c={...j.data,mark:{page:'',n:0,on:'',joined:true}}; save=true; return true;
+    };
+    h.aside=!!t&&!!t.lostEdit&&Share.ownTree(t);
+    if(!h.aside){
+      const u=lsGet(UNSAVED), r=lsGet(reserve(h.k));
+      if(u&&u.k===h.k&&u.data){ if(take(u.data)) h.old.push(UNSAVED); else lsDel(UNSAVED); }
+      if(r){ if(r.mark){ this.n=Math.max(this.n,r.mark.n); if(!h.read) h.on=r.mark.on; } if(take(r)) h.spare=0; else lsDel(reserve(h.k)); }
     }
+    const known=(lsGet(IN_DB)||[]).includes(h.k);
+    if(!c&&(h.read||!known)){ const old=outside(h.k).filter(x=>lsGet(x)); if(old.length){ c=lsGet(old[0]); at=goes(c); h.old.push(...old); save=true; } }
+    h.missed=!h.read&&(known||!!t&&!c);
+    if(h.missed&&!c){ this.canEdit=false; return; }
+    if(t){ t.version=c?at.version:0; t.base=c?at.base:null; } // a tree that the database has lost is fetched again: it is not one where everybody has been removed
+    Object.assign(ALL,cols(c)); h.joined=!!(c&&c.mark&&c.mark.joined); this.unread=false; Share.applyRole();
+    if(save) this.saveNow();
   },
-  async writeArchive(k,data){
-    if(this.backend==='idb'){ try{ await IDB.aput(k,data); try{localStorage.removeItem('klansagan-unsaved');}catch(e){} return; }catch(e){ console.warn('IndexedDB write failed, falling back',e); } }
-    localStorage.setItem(k,JSON.stringify(data)); this.backend='ls'; // only when it took it: otherwise what is in IndexedDB is still the archive
+  /** Go on without an archive that cannot be read: with an empty one, or with the published version of a shared tree. What is done now waits in the reserve. */
+  async goOn(){
+    const t=Share.st.trees[Share.st.active]; this.unread=false; Share.applyRole();
+    if(t){ t.version=0; t.base=null; await Share.pull(); if(!t.version){ this.unread=true; this.canEdit=false; } }
+    applyView(); Share.updateStatus(); renderAll(true);
+  },
+  mark(h,t){ return {at:new Date().toISOString(),page:this.page,n:++this.n,on:h.on,...(t?{version:t.version,base:t.base}:{}),...(h.joined?{joined:true}:{})}; },
+  /** Put a copy in the database, or beside it if it does not take it. Resolves to where the copy is. */
+  async keep(h,c){
+    let place='';
+    if(h.read) try{ await IDB.aput(h.k,c); place='db'; }catch(e){ console.warn('The database did not take the archive',e); }
+    if(place){ if(h.spare!==null&&h.spare<=c.mark.n){ lsDel(reserve(h.k)); h.spare=null; } noteInDb(h.k,c); Share.confirmed(h.id,c.mark); }
+    else if(h.spare===c.mark.n||this.toReserve(h,c)) place='reserve';
+    if(place){ h.old.forEach(lsDel); h.old=[]; }
+    h.place=place; updateSaveBar(); return place;
+  },
+  /** Put a copy in the reserve. If there is no room, what older versions have left of the same archive gives way. */
+  toReserve(h,c){
+    if(h.aside) return false;
+    const text=JSON.stringify(c), put=()=>lsPut(reserve(h.k),text); let ok=put();
+    if(!ok){ const old=outside(h.k).map(x=>[x,lsText(x)]).filter(o=>o[1]!==null); old.forEach(([x])=>lsDel(x)); ok=old.length>0&&put(); if(!ok) old.forEach(([x,v])=>lsPut(x,v)); }
+    if(ok) h.spare=c.mark.n; return ok;
+  },
+  /** Save a shared tree that is not open: one just fetched by its link. mine: a reserve it already has can hold changes made here. */
+  async saveTree(id,t,data,mine){
+    const h=copiesOf('klansagan-tree-'+id,id); try{ h.on=KinCore.copyId(await IDB.aget(h.k)); }catch(e){ h.read=false; }
+    h.aside=mine&&!!lsGet(reserve(h.k)); return this.keep(h,{...data,mark:this.mark(h,t)});
+  },
+  /**
+   * The edit link has been replaced: this browser can only read the tree from now on. What was kept beside the database has living people's
+   * details, so it goes. In the browser that shared the tree (own) it stays, until the new link is opened there.
+   */
+  lockedOut(own){
+    const h=this.here, u=lsGet(UNSAVED); h.spare=null; h.aside=own; if(own) return;
+    [reserve(h.k),...outside(h.k)].forEach(lsDel); if(u&&u.k===h.k) lsDel(UNSAVED);
   },
   saveLocal(){
     if(this.demo) return;
-    clearTimeout(this._lt);
-    this._dirty=true; this._lt=setTimeout(()=>this.saveNow(),250);
+    this._want++; clearTimeout(this._lt); this._lt=setTimeout(()=>this.saveNow(),250);
   },
-  saveNow(){
-    clearTimeout(this._lt); this._dirty=false;
-    const data=archiveData(), k=Share.lsKey();
-    // IndexedDB copies the object when the write starts (structured clone), so later edits can't sneak in half-done
-    const p=this.writeArchive(k,data).catch(()=>toast('Webbläsarens lagring är full – ta bort några bilder eller exportera en säkerhetskopia.',6000));
-    this._saving=p; Share.changed();
+  /** Save the open archive. Resolves to where it is: 'db', 'reserve' or '' (nowhere). closing: the page may be gone before the database is done. */
+  saveNow(closing){
+    clearTimeout(this._lt); if(this.unread) return Promise.resolve('');
+    const h=this.here, a=this.demo?this.demo.saved:ALL, c={...Object.fromEntries(COLS.map(x=>[x,{...a[x]}])),mark:this.mark(h,Share.cur())};
+    const want=++this._want, kept=place=>{ if(place&&h===this.here) this._kept=Math.max(this._kept,want); return place; };
+    if(closing&&this.toReserve(h,c)) kept('reserve');
+    // one at a time, so that a save that has to try again never lands after a later one
+    this._saving=this._saving.then(()=>this.keep(h,c)).catch(e=>{console.error(e); return '';}).then(kept);
+    Share.changed();
     if(!this._persistAsked&&Object.keys(ALL.persons).length&&navigator.storage&&navigator.storage.persist){this._persistAsked=true; navigator.storage.persisted().then(y=>y||navigator.storage.persist()).catch(()=>{});}
-    return p;
+    return this._saving;
   },
+  /** Is the open archive saved as it is now? What waits to be saved is saved first. */
+  async settled(){ await (this._want>this._kept?this.saveNow():this._saving); return this._want<=this._kept; },
   async write(id,fn){
     const prev=this.chains[id]||Promise.resolve();
     const next=prev.catch(()=>{}).then(fn);
@@ -185,4 +254,30 @@ const Store={
 };
 function setStatus(cls,txt){const s=$('#status'); s.className='status '+cls; const short={'Sparas bara i den här webbläsaren':'Lokalt','Delas & sparas i molnet':'Delat','Endast läsning':'Läsläge','Hämtar…':'Hämtar…','Databasen svarar inte ännu':'Väntar…'}[txt]; s.querySelector('span').textContent=short||txt; s.title=txt;}
 
-export { Hist, updateUndoBtns, Store, setStatus };
+
+/* When the archive could not be saved or read as usual, a line under the header says so for as long as it is so. */
+const SAVE_SAYS={
+  lost:'Dina ändringar kunde inte sparas. Webbläsarens lagring kan vara full. De försvinner när du stänger sidan, så spara en säkerhetskopia.',
+  unread:'Arkivet går inte att läsa just nu. Det du gör sparas för sig i webbläsaren och läggs ihop med arkivet när det går igen.',
+  reserve:'Webbläsaren kan inte spara i arkivet just nu. Dina ändringar ligger för sig i webbläsaren och läggs in när det går igen.',
+  joined:'Ändringar som inte hade kunnat sparas har lagts ihop med arkivet. Något du tagit bort kan ha kommit tillbaka.',
+};
+function updateSaveBar(){
+  const b=$('#saveBar'), h=Store.here; if(!b) return;
+  const say=Store.mode!=='local'||Store.demo||!Store.canEdit?'':!h.place?'lost':h.missed?'unread':h.place==='reserve'?'reserve':h.joined?'joined':'';
+  if((b.dataset.say||'')===say) return; b.dataset.say=say; b.classList.toggle('on',!!say); if(!say){ b.innerHTML=''; return; }
+  const [act,fn]={unread:['Försök igen',()=>Share.reload()],joined:['',()=>{Store.here.joined=false; updateSaveBar(); Store.saveNow();}]}[say]||['Spara säkerhetskopia',()=>Backup.save()];
+  b.innerHTML=`<span>${SAVE_SAYS[say]}</span>`+(act?`<button class="btn">${act}</button>`:`<button class="iconbtn" title="Stäng" aria-label="Stäng"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>`);
+  b.querySelector('button').onclick=fn;
+}
+/** Instead of every page when the browser does not give out an archive that it has: it must not look empty. */
+function renderUnread(v){
+  const t=Share.st.trees[Share.st.active];
+  v.innerHTML=`<div class="empty" role="alert"><h2>${t?'Trädet':'Arkivet'} går inte att läsa just nu</h2>
+    <p>Webbläsaren lämnar inte ut det. Släktsagan har inte ändrat något i det. Försök igen, eller starta om webbläsaren.</p>
+    <div class="acts"><button class="btn primary" data-retry>Försök igen</button><button class="btn" data-on>${t?'Hämta det publicerade trädet':'Börja med ett tomt arkiv så länge'}</button></div></div>`;
+  v.querySelector('[data-retry]').onclick=()=>Share.reload();
+  v.querySelector('[data-on]').onclick=e=>{ e.target.disabled=true; Store.goOn(); };
+}
+
+export { Hist, updateUndoBtns, Store, setStatus, updateSaveBar, renderUnread };
