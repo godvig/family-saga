@@ -1,13 +1,14 @@
 /* Släktsagan · modal.js — Modals and the add/edit person dialog. */
-import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=76';
-import { personByLabel, personOptions, placeOptions } from './panel.js?v=76';
-import { renderAll, setFocus } from './router.js?v=76';
-import { S, ui } from './state.js?v=76';
-import { Store } from './store.js?v=76';
-import { clone, esc, toast, uid } from './util.js?v=76';
+import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=77';
+import { personByLabel, personOptions, placeOptions } from './panel.js?v=77';
+import { renderAll, setFocus } from './router.js?v=77';
+import { S, ui } from './state.js?v=77';
+import { Store } from './store.js?v=77';
+import { clone, esc, toast, uid } from './util.js?v=77';
 
 /* ============ Modal ============ */
-function modal(html,onMount){
+/** onClose runs when the dialog has closed, in whatever way. */
+function modal(html,onMount,onClose){
   const ov=document.createElement('div'); ov.className='ov'; ov.innerHTML=`<div class="modal">${html}</div>`;
   // heading with a close button on top, the content in between (it scrolls on a phone), the buttons below
   const m=ov.firstElementChild, h3=m.querySelector(':scope>h3:first-child'), foot=m.querySelector(':scope>.foot:last-child');
@@ -20,15 +21,16 @@ function modal(html,onMount){
   // the keyboard and the browser's address bar take height from the visible area: keep the dialog inside it
   const vv=window.visualViewport, fit=()=>{ if(vv&&matchMedia('(max-width:700px),(max-height:500px)').matches){ov.style.top=vv.offsetTop+'px'; ov.style.height=vv.height+'px';} };
   if(vv){ vv.addEventListener('resize',fit); vv.addEventListener('scroll',fit); fit(); }
-  const close=()=>{ov.remove();document.removeEventListener('keydown',kd); if(vv){vv.removeEventListener('resize',fit); vv.removeEventListener('scroll',fit);}};
+  const close=()=>{ov.remove();document.removeEventListener('keydown',kd); if(vv){vv.removeEventListener('resize',fit); vv.removeEventListener('scroll',fit);} if(onClose) onClose();};
   const kd=e=>{if(e.key==='Escape') close();};
   document.addEventListener('keydown',kd);
   head.querySelector('.m-x').onclick=()=>{ const x=ov.querySelector('.foot [data-x]'); if(x) x.click(); else close(); };
   ov.addEventListener('mousedown',e=>{if(e.target===ov) close();});
   onMount&&onMount(ov,close); return close;
 }
+/** Ask first. Resolves to whether the answer was yes. */
 function confirmBox(title,text,okLabel,onOk){
-  modal(`<h3>${esc(title)}</h3><p style="color:var(--ink2);line-height:1.5">${esc(text)}</p><div class="foot"><button class="btn" data-x>Avbryt</button><button class="btn primary" style="background:var(--err);border-color:var(--err)" data-ok>${esc(okLabel)}</button></div>`,(ov,close)=>{ov.querySelector('[data-x]').onclick=close; ov.querySelector('[data-ok]').onclick=()=>{close();onOk();};});
+  let yes=false; return new Promise(res=>{ modal(`<h3>${esc(title)}</h3><p style="color:var(--ink2);line-height:1.5">${esc(text)}</p><div class="foot"><button class="btn" data-x>Avbryt</button><button class="btn primary" style="background:var(--err);border-color:var(--err)" data-ok>${esc(okLabel)}</button></div>`,(ov,close)=>{ov.querySelector('[data-x]').onclick=close; ov.querySelector('[data-ok]').onclick=()=>{yes=true; close(); if(onOk) onOk();};},()=>res(yes)); });
 }
 function openPersonModal(p,ctx){
   const isNew=!p; ctx=ctx||{};

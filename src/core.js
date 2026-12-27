@@ -388,6 +388,49 @@
     return { data, conflicts };
   }
 
+  /* ---------- The copies of an archive that a browser saves ---------- */
+
+  /**
+   * An archive as it is saved in the browser: its collections, and a mark that says which copy it is. The mark is the
+   * browser's own bookkeeping and never leaves it: what is shared or exported takes the collections and nothing else.
+   * page: the page load that saved it. n: a running number. on: the copy in the database that page had opened, by copyId.
+   * version, base: in a shared tree, the version it goes with and the hashes that unpublished changes are counted against.
+   * joined: two copies have been put together, and the user has not yet closed the line that says so.
+   * @typedef {{ at: string, page: string, n: number, on: string, version?: number, base?: Record<string, Record<string, string>>, joined?: boolean }} Mark
+   * @typedef {{ mark?: Mark, [collection: string]: any }} Copy
+   */
+
+  /** A name for a copy: its page and number, or its content if an older version of the app saved it, without a mark. @param {Copy | null | undefined} c @returns {string} */
+  const copyId = c => !c ? '' : c.mark ? c.mark.page + ':' + c.mark.n : '#' + docHash(COLS.map(k => c[k] || {}));
+
+  /**
+   * Which copy is the latest: the one in the database, or the other one, kept beside it when the database did not take it?
+   * 'both' when neither builds on the other, as when an older version of the app has saved in the meantime.
+   * @param {Copy | null | undefined} db @param {Copy | null | undefined} other
+   * @returns {'db' | 'other' | 'both'}
+   */
+  function pickCopy(db, other) {
+    if (!other) return 'db';
+    if (!db) return 'other';
+    const d = db.mark, o = other.mark;
+    if (!o) return d ? 'both' : 'other'; // the emergency copy of a version without marks
+    if (d && d.page === o.page) return d.n < o.n ? 'other' : 'db';
+    return o.on === copyId(db) ? 'other' : 'both';
+  }
+
+  /**
+   * Put two copies of an archive together when there is no telling what has been removed since they parted: the latest
+   * change of each document counts, and a document that only one of them has is kept. changed: is it more than what a has,
+   * or has something come back that b was saved without?
+   * @param {Copy} a @param {Copy} b
+   * @returns {{ data: Record<string, Record<string, any>>, changed: boolean }}
+   */
+  function joinCopies(a, b) {
+    const { data } = merge3({}, a, b), at = b.mark ? b.mark.at : '';
+    const back = COLS.some(k => Object.entries(a[k] || {}).some(([id, d]) => !(b[k] || {})[id] && (!at || String(d.updatedAt || '') <= at)));
+    return { data, changed: back || copyId(data) !== copyId({ ...a, mark: undefined }) };
+  }
+
   /** @param {Uint8Array} u @returns {string} */
   function b64u(u) {
     let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, Array.from(u.subarray(i, i + 0x8000)));
@@ -1631,7 +1674,7 @@
     return { queries, skipped };
   }
 
-  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

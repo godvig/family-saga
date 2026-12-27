@@ -1,10 +1,10 @@
 /* Släktsagan · domain.js — Family logic on top of the store: names, places, relatives, ancestors, blobs and thumbnails. */
-import { loadImg } from './media.js?v=76';
-import { renderAll, select, setFocus } from './router.js?v=76';
-import { Share } from './share.js?v=76';
-import { ALL, S, applyView, bumpRev, ui } from './state.js?v=76';
-import { Store } from './store.js?v=76';
-import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=76';
+import { loadImg } from './media.js?v=77';
+import { renderAll, select, setFocus } from './router.js?v=77';
+import { Share } from './share.js?v=77';
+import { ALL, S, applyView, bumpRev, ui } from './state.js?v=77';
+import { Store } from './store.js?v=77';
+import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=77';
 
 /* ============ Domain helpers ============ */
 const P=id=>S.persons[id];
@@ -82,16 +82,27 @@ function avImg(p,A=1){const m=avatarMedia(p); if(!m) return ''; const c=cropPct(
    server, each one encrypted with the tree's key, and fetched when first needed. */
 const BLOB={}, BLOB_WAIT=new Set();
 /* IndexedDB, two stores: "blobs" (photos, voice memories) and "archive" (the text of each
-   archive: the local one and every shared tree, keyed like the old localStorage keys). */
+   archive: the local one and every shared tree, keyed like the old localStorage keys).
+   The version stays at 2: an older version of the app cannot open a later one. */
 const IDB={_db:null,
   open(){return this._db||(this._db=new Promise((ok,bad)=>{const r=indexedDB.open('klansagan',2);
     r.onupgradeneeded=()=>{const db=r.result; for(const n of ['blobs','archive']) if(!db.objectStoreNames.contains(n)) db.createObjectStore(n);};
     r.onsuccess=()=>{const db=r.result; db.onversionchange=()=>{db.close(); IDB._db=null;}; ok(db);}; r.onerror=()=>bad(r.error); r.onblocked=()=>bad(new Error('blocked'));}));},
-  async tx(mode,fn,store='blobs'){const db=await this.open(); return new Promise((ok,bad)=>{const t=db.transaction(store,mode); const st=t.objectStore(store); const out=fn(st); t.oncomplete=()=>ok(out?out.result:undefined); t.onerror=()=>bad(t.error); t.onabort=()=>bad(t.error||new Error('aborted'));});},
+  /** One transaction. A connection can be lost while the app is open: then the database is opened again and the same is tried once more. */
+  async tx(mode,fn,store='blobs',again=true){
+    const from=this.open();
+    try{ const db=await from; return await new Promise((ok,bad)=>{const t=db.transaction(store,mode); const st=t.objectStore(store); const out=fn(st); t.oncomplete=()=>ok(out?out.result:undefined); t.onerror=e=>bad(e.target.error); t.onabort=()=>bad(t.error||new Error('aborted'));}); }
+    catch(e){
+      if(e&&e.name==='QuotaExceededError') throw e; // it is full, and would be the next time too
+      if(this._db===from) this._db=null; from.then(db=>db.close(),()=>{});
+      if(!again) throw e; return this.tx(mode,fn,store,false);
+    }
+  },
   get(id){return this.tx('readonly',st=>st.get(id));},
   put(id,v){return this.tx('readwrite',st=>st.put(v,id));},
-  aget(k){return this.tx('readonly',st=>st.get(k),'archive');},
-  aput(k,v){return this.tx('readwrite',st=>st.put(v,k),'archive');},
+  /* the archive itself: a browser that has no IndexedDB at all keeps it in localStorage */
+  async aget(k){return typeof indexedDB==='undefined'?JSON.parse(localStorage.getItem(k)||'null'):this.tx('readonly',st=>st.get(k),'archive');},
+  async aput(k,v){return typeof indexedDB==='undefined'?localStorage.setItem(k,JSON.stringify(v)):this.tx('readwrite',st=>st.put(v,k),'archive');},
 };
 const PIXEL='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const blobId=m=>m&&typeof m.url==='string'&&m.url.startsWith('kl:')?m.url.slice(3):null;

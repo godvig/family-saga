@@ -217,6 +217,57 @@ describe('sharing: merge and encryption', () => {
   });
 });
 
+describe('saved copies of an archive', () => {
+  const { copyId, pickCopy, joinCopies } = core;
+  /** A copy saved by a page as its save number n, built on another one. */
+  const saved = (page, n, on = '') => ({ persons: { a: { id: 'a' } }, mark: { page, n, on } });
+  /** A copy from before copies were marked. */
+  const plain = (...ids) => ({ persons: Object.fromEntries(ids.map((id) => [id, { id }])) });
+
+  it('tells them apart by the page and its number, and by the content when there is no mark', () => {
+    expect(copyId(undefined)).toBe('');
+    expect(copyId(saved('k3', 7))).toBe('k3:7');
+    expect(copyId(plain('a', 'b'))).toBe(copyId(plain('a', 'b')));
+    expect(copyId(plain('a', 'b'))).not.toBe(copyId(plain('a')));
+  });
+  it('takes the one there is', () => {
+    expect(pickCopy(saved('a', 1), null)).toBe('db');
+    expect(pickCopy(undefined, saved('b', 2, 'a:1'))).toBe('other');
+  });
+  it('takes the reserve when it builds on what is in the database', () => {
+    expect(pickCopy(saved('a', 4), saved('b', 5, 'a:4'))).toBe('other');
+    const before = plain('a', 'b'); expect(pickCopy(before, saved('b', 1, copyId(before)))).toBe('other');
+  });
+  it('knows the order of two copies from the same page', () => {
+    expect(pickCopy(saved('a', 5), saved('a', 6, 'z:1'))).toBe('other'); // the save in between was on its way
+    expect(pickCopy(saved('a', 6), saved('a', 6, 'z:1'))).toBe('db');
+    expect(pickCopy(saved('a', 7), saved('a', 6, 'z:1'))).toBe('db');
+  });
+  it('takes both when neither builds on the other', () => {
+    expect(pickCopy(saved('c', 6), saved('b', 5, 'a:4'))).toBe('both');
+    expect(pickCopy(plain('a'), saved('b', 5, copyId(plain('a', 'b'))))).toBe('both'); // an older version of the app has saved since
+  });
+  it('lets a copy without a mark replace another one without, as before, but never a marked one', () => {
+    expect(pickCopy(plain('a'), plain('a', 'b'))).toBe('other');
+    expect(pickCopy(saved('a', 1), plain('a', 'b'))).toBe('both');
+  });
+  it('puts two copies together: the latest change of each document, and nothing is removed', () => {
+    const doc = (id, given, updatedAt) => ({ id, given, updatedAt });
+    const a = { persons: { x: doc('x', 'Ny', '3'), y: doc('y', 'Gammal', '1'), z: doc('z', 'Lika', '1') } }, b = { persons: { x: doc('x', 'Gammal', '2'), y: doc('y', 'Ny', '2'), z: doc('z', 'Lika', '1'), n: doc('n', 'Till', '1') } };
+    const r = joinCopies(a, b);
+    expect(Object.values(r.data.persons).map((p) => p.id + ' ' + p.given)).toEqual(['x Ny', 'y Ny', 'z Lika', 'n Till']);
+    expect(r.changed).toBe(true);
+    expect(joinCopies(r.data, b)).toEqual({ data: r.data, changed: false }); // b has nothing that is not there
+  });
+  it('says so too when all that happens is that something comes back', () => {
+    const doc = (id, updatedAt) => ({ id, updatedAt }), at = '2026-12-27T12:00', a = { persons: { x: doc('x', '2026-12-27T11:00'), y: doc('y', '2026-12-27T13:00') } };
+    const left = (...ids) => ({ persons: Object.fromEntries(ids.map((id) => [id, a.persons[id]])), mark: { at } });
+    expect(joinCopies(a, left('y'))).toEqual({ data: expect.objectContaining(a), changed: true }); // b was saved without x, that had not been touched since
+    expect(joinCopies(a, left('x'))).toEqual({ data: expect.objectContaining(a), changed: false }); // y is from after that
+    expect(joinCopies(a, { persons: { y: a.persons.y } }).changed).toBe(true); // without a mark nobody knows when
+  });
+});
+
 describe('createHistory', () => {
   const doc = (id, given) => ({ kind: 'person', id, given });
   it('groups changes, undoes newest first and redoes in order', () => {

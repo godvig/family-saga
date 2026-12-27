@@ -1,44 +1,44 @@
 /* Släktsagan · main.js — starts the app: wires the header, routes and loads the archive.
    Every other module only declares things; everything that runs on load is here, in order. */
-import { Unpub } from './backup.js?v=76';
-import { allNames, fullName, lifespan, placeName, sexColor } from './domain.js?v=76';
-import { mapState, renderMap } from './map.js?v=76';
-import { photoTo } from './media.js?v=76';
-import { PWA } from './pwa.js?v=76';
-import { renderAll, route, setFocus, showPerson, updateMoreBtn } from './router.js?v=76';
-import { Share, shareTreeModal } from './share.js?v=76';
-import { S, ui } from './state.js?v=76';
-import { Hist, Store } from './store.js?v=76';
-import { applySimple, applySize, applyTheme, settingsModal } from './theme.js?v=76';
-import { $, esc, norm, toast } from './util.js?v=76';
-import { openViewMenu } from './views.js?v=76';
-import * as util from './util.js?v=76';
-import * as state from './state.js?v=76';
-import * as store from './store.js?v=76';
-import * as domain from './domain.js?v=76';
-import * as router from './router.js?v=76';
-import * as tree from './tree.js?v=76';
-import * as persons from './persons.js?v=76';
-import * as panel from './panel.js?v=76';
-import * as media from './media.js?v=76';
-import * as modal from './modal.js?v=76';
-import * as places from './places.js?v=76';
-import * as timeline from './timeline.js?v=76';
-import * as map from './map.js?v=76';
-import * as importexport from './importexport.js?v=76';
-import * as theme from './theme.js?v=76';
-import * as start from './start.js?v=76';
-import * as fan from './fan.js?v=76';
-import * as card from './card.js?v=76';
-import * as dups from './dups.js?v=76';
-import * as relationship from './relationship.js?v=76';
-import * as print from './print.js?v=76';
-import * as views from './views.js?v=76';
-import * as demo from './demo.js?v=76';
-import * as share from './share.js?v=76';
-import * as backup from './backup.js?v=76';
-import * as pwa from './pwa.js?v=76';
-import * as research from './research.js?v=76';
+import { Unpub } from './backup.js?v=77';
+import { allNames, fullName, lifespan, placeName, sexColor } from './domain.js?v=77';
+import { mapState, renderMap } from './map.js?v=77';
+import { photoTo } from './media.js?v=77';
+import { PWA } from './pwa.js?v=77';
+import { renderAll, route, setFocus, showPerson, updateMoreBtn } from './router.js?v=77';
+import { Share, shareTreeModal } from './share.js?v=77';
+import { S, ui } from './state.js?v=77';
+import { Hist, Store } from './store.js?v=77';
+import { applySimple, applySize, applyTheme, settingsModal } from './theme.js?v=77';
+import { $, esc, norm, toast } from './util.js?v=77';
+import { openViewMenu } from './views.js?v=77';
+import * as util from './util.js?v=77';
+import * as state from './state.js?v=77';
+import * as store from './store.js?v=77';
+import * as domain from './domain.js?v=77';
+import * as router from './router.js?v=77';
+import * as tree from './tree.js?v=77';
+import * as persons from './persons.js?v=77';
+import * as panel from './panel.js?v=77';
+import * as media from './media.js?v=77';
+import * as modal from './modal.js?v=77';
+import * as places from './places.js?v=77';
+import * as timeline from './timeline.js?v=77';
+import * as map from './map.js?v=77';
+import * as importexport from './importexport.js?v=77';
+import * as theme from './theme.js?v=77';
+import * as start from './start.js?v=77';
+import * as fan from './fan.js?v=77';
+import * as card from './card.js?v=77';
+import * as dups from './dups.js?v=77';
+import * as relationship from './relationship.js?v=77';
+import * as print from './print.js?v=77';
+import * as views from './views.js?v=77';
+import * as demo from './demo.js?v=77';
+import * as share from './share.js?v=77';
+import * as backup from './backup.js?v=77';
+import * as pwa from './pwa.js?v=77';
+import * as research from './research.js?v=77';
 
 /** For the browser console and the browser tests: everything, under one name. */
 const app = Object.freeze(Object.assign({}, util, state, store, domain, router, tree, persons, panel, media, modal, places, timeline, map, importexport, theme, start, fan, card, dups, relationship, print, views, demo, share, backup, pwa, research));
@@ -109,7 +109,7 @@ window.addEventListener('resize',()=>{clearTimeout(window._rz); window._rz=setTi
   if(w===lastW||typing) return; lastW=w; ui.treeKey=null; mapState.drawn=false; renderAll();},200);});}
 route();
 {const l=KinCore.parseShareLink(location.search,location.hash); if(l) Share.pendingJoin={...l,hash:location.hash};}
-addEventListener('beforeunload',e=>{ if(!Share.reloading&&Unpub.count()){ e.preventDefault(); e.returnValue=''; } });
+addEventListener('beforeunload',e=>{ if(!Share.reloading&&(Unpub.count()||Store.canEdit&&!Store.here.place)){ e.preventDefault(); e.returnValue=''; } });
 {const sb=$('#shareBtn'); if(sb) sb.onclick=shareTreeModal; const st=$('#status'); if(st) st.onclick=()=>{ if(Share.newer) Share.pull(); else if(Share.enabled()) shareTreeModal(); };}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault(); PWA.prompt=e; if(Store.loaded) renderAll();});
 window.addEventListener('appinstalled',()=>{PWA.prompt=null;});

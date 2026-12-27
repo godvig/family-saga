@@ -109,11 +109,12 @@ index.html          markup shell, loads D3 + topojson from vendor/, start-up gua
 404.html            what GitHub Pages shows for an unknown address; stands alone, without the app
 slakttrad/          three pages in Swedish that show the example as finished trees (see The pages under /slakttrad/)
 src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history,
-                    and matching records in Riksarkivet's registers to people (nothing in the app calls that yet)
+                    which saved copy of an archive is the latest, and matching records in Riksarkivet's registers
+                    to people (nothing in the app calls that yet)
 src/app/            the UI as ES modules, one per area:
   main.js           everything that runs on load: header wiring, routing, start-up
   state.js          the archive in memory, the filtered view of it, UI state
-  store.js          saving and loading, undo/redo, IndexedDB / artifact database
+  store.js          saving and loading, undo/redo, IndexedDB with a reserve beside it / artifact database
   tree.js fan.js    the family tree and the fan chart
   panel.js media.js the person panel, photos, voice memories, questions
   share.js          end-to-end encrypted sharing, publish and merge
@@ -132,7 +133,10 @@ scripts/pages.mjs   makes the pictures and lists on the pages under slakttrad/ f
 - **No framework, no bundler.** The app is vanilla JavaScript, split into ES modules that the browser loads directly (every import carries the release's `?v=` so a browser never mixes two releases; `npm run bump` moves them all), with [D3](https://d3js.org) for the tree, fan chart, timeline and map. [SheetJS](https://sheetjs.com) and [jsPDF](https://github.com/parallax/jsPDF) load lazily, only when you import or print.
 - **Data model:** six document kinds (`person`, `place`, `source`, `view`, `comment`, `log`) stored as flat JSON documents. Relationships live on the person (`fatherId`, `motherId`, `spouseIds`), and events and citations are embedded.
 - **Storage adapters:**
-  - IndexedDB when the app runs standalone, such as on GitHub Pages: the archive text and photos, with no 5 MB cap (archives from older versions are moved over from `localStorage` automatically). Edits made just before a tab closes are also written synchronously as an emergency copy, so nothing is lost.
+  - IndexedDB when the app runs standalone, such as on GitHub Pages: the archive text and photos, with no 5 MB cap (archives from older versions are moved over from `localStorage` automatically).
+    - *The reserve.* What the database does not take, because it is full or does not answer, is kept in `localStorage`, one reserve per archive. So are edits made just before a tab closes. Every save tries the database first, and when it has taken the archive the reserve is removed.
+    - *The mark.* Each copy carries a mark that says which copy it was made from and, in a shared tree, which version it goes with. So the next start knows which copy is the latest. If neither was made from the other, the two are put together and a line says so: something that was removed may have come back. The mark never leaves the browser. It is not in what is shared, not in any export, and not in the checksums that unpublished changes are counted with.
+    - *Nothing fails silently.* A line under the header says when changes are only in the reserve, or saved nowhere. An archive that cannot be read is neither shown as empty nor written over: what is done until it can be read goes into the reserve.
   - A realtime document store with per-user attribution when it runs as a Claude artifact.
   
   The rest of the app only sees an in-memory store.
@@ -179,7 +183,7 @@ Once a month another workflow, *Registers at Riksarkivet*, looks whether Riksark
 
 **Dela** creates a link you send to relatives. The tree is encrypted in the browser with AES-256-GCM; the key sits in the link's `#fragment`, which browsers never send to a server. Supabase stores only ciphertext and checks a write secret derived from the key, so neither the host nor the site owner can read a shared tree.
 
-Everyone with the link can edit a local working copy and **publish** when ready. If two people publish in parallel, the second publish merges document by document (three-way merge); when both changed the same person, the newer edit wins. The server keeps the last 30 versions. Leaving the page with unpublished edits asks first, coming back to them shows a reminder with a Publish button, and so does sitting on them for ten minutes. When sharing does not answer, a link shows a message with a button to try again and stays in the address until the tree is open, and edits stay in the browser until they can be published.
+Everyone with the link can edit a local working copy and **publish** when ready. If two people publish in parallel, the second publish merges document by document (three-way merge); when both changed the same person, the newer edit wins. Publishing asks first when more than half of the published people are gone from the working copy, since that may be a fault and not a wish. The server keeps the last 30 versions. Leaving the page with unpublished edits asks first, coming back to them shows a reminder with a Publish button, and so does sitting on them for ten minutes. When sharing does not answer, a link shows a message with a button to try again and stays in the address until the tree is open, and edits stay in the browser until they can be published.
 
 **Two links: edit and read-only.** A shared tree has two keys. The edit link carries both; the read-only link carries only the read key. Publishing needs a secret derived from the editor key, so a read-only link can't publish. Living people (no death date, born less than 105 years ago, or with no dates to go on) are split out before encryption: readers get their name, birth year and family links, while their dates, places, photos, voice memories, notes and sources, along with all comments, are encrypted a second time with the editor key. A reader can't recover them even from the raw payload. Either link can be replaced: the old one stops working at once, and editors keep the old keys so history still opens. Trees shared before this existed keep their single link until someone presses **Skapa läslänk**.
 
