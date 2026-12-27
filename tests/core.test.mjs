@@ -214,13 +214,8 @@ describe('sharing: merge and encryption', () => {
     expect(came({ a, b }, { a, b, c })).toEqual({ took: false, left: true }); // removed here
     expect(came({ a, b, c, n }, { a, b, c, n: { ...n } })).toEqual({ took: false, left: false }); // the same change in both
     expect(came({ a: { ...a, updatedAt: '3' }, b, c }, { a: { ...a, updatedAt: '2' }, b })).toEqual({ took: true, left: true });
-  });
-  it('hashes a document once for as long as it is the same object, and keeps the hash it had when that was made', () => {
-    const data = { persons: { a: { id: 'a' }, b: { id: 'b' } } }, had = { data, hashes: core.hashArchive(data) }, before = had.hashes.persons.a;
-    data.persons.a.sex = 'K'; // changed where it lies, without being saved
-    const now = { persons: { a: data.persons.a, b: { id: 'b', given: 'Bo' }, c: { id: 'c' } } }, hashes = core.hashArchive(now, had);
-    expect(hashes.persons.a).toBe(before); expect(hashes).toEqual({ ...core.hashArchive(now), persons: { ...core.hashArchive(now).persons, a: before } });
-    expect(core.hashArchive(now, null)).toEqual(core.hashArchive(now));
+    // nothing to tell what they were made from: then everything that any of them has stays
+    const none = core.hashArchive(null); expect(Object.keys(none)).toEqual(core.COLS); expect(Object.keys(core.merge3(none, { persons: { a } }, { persons: { b } }).data.persons).sort()).toEqual(['a', 'b']);
   });
   it('round-trips encrypted data and rejects the wrong key', async () => {
     const key = core.newKey();

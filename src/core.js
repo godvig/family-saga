@@ -344,18 +344,13 @@
 
   /**
    * Hashes of every document in an archive: { persons: { id: hash }, … }.
-   * had: an earlier copy with its hashes. A document that is still the same object keeps its hash from there, so that a save costs what has changed.
-   * @param {Record<string, Record<string, unknown>>} data
-   * @param {{ data: Record<string, Record<string, unknown>>, hashes: Record<string, Record<string, string>> } | null} [had]
+   * @param {Record<string, Record<string, unknown>> | null} data
    * @returns {Record<string, Record<string, string>>}
    */
-  function hashArchive(data, had) {
+  function hashArchive(data) {
     /** @type {Record<string, Record<string, string>>} */
     const out = {};
-    for (const c of COLS) {
-      const D = (data && data[c]) || {}, H = (had && had.data[c]) || {}; out[c] = {};
-      for (const [id, d] of Object.entries(D)) out[c][id] = had && H[id] === d ? had.hashes[c][id] : docHash(d);
-    }
+    for (const c of COLS) { out[c] = {}; for (const [id, d] of Object.entries((data && data[c]) || {})) out[c][id] = docHash(d); }
     return out;
   }
 

@@ -106,7 +106,8 @@ const IDB={_db:null,
   async aswap(k,v,same){
     let other=null; const swap=(d,put)=>{ other=d&&!same(d)?d:null; if(!other) put(); };
     if(typeof indexedDB==='undefined') swap(JSON.parse(localStorage.getItem(k)||'null'),()=>localStorage.setItem(k,JSON.stringify(v)));
-    else await this.tx('readwrite',st=>{const q=st.get(k); q.onsuccess=()=>swap(q.result,()=>st.put(v,k)); return q;},'archive');
+    // reading and writing a large archive takes a moment each on a phone: with a question in between, whoever is using the page does not have to wait for both
+    else await this.tx('readwrite',st=>{const q=st.get(k); q.onsuccess=()=>swap(q.result,()=>{ st.getKey(k).onsuccess=()=>st.put(v,k); });},'archive');
     return other;
   },
 };
@@ -153,13 +154,13 @@ async function storeBlob(dataUrl){const id=KinCore.b64u(crypto.getRandomValues(n
 /** Move photos embedded in the data (older versions, imports) into the image store. */
 async function migrateInline(){
   if(Store.mode==='db'||typeof indexedDB==='undefined') return false; let n=0;
-  for(const col of ['persons','places','sources']) for(const o of Object.values(ALL[col])){
-    if(!(o.media||[]).some(m=>typeof m.url==='string'&&m.url.startsWith('data:'))) continue;
-    const map={};
+  for(const col of ['persons','places','sources']) for(const was of Object.values(ALL[col])){
+    if(!(was.media||[]).some(m=>typeof m.url==='string'&&m.url.startsWith('data:'))) continue;
+    const o=clone(was), map={}; // never the document itself: what is saved is compared with what it was (Store.takeIn)
     for(const m of o.media) if(typeof m.url==='string'&&m.url.startsWith('data:')){ try{const full=m.url; m.url='kl:'+await storeBlob(full); map[full]=m.url; if(isImg(m)){ m.thumb='kl:'+await storeBlob(await makeThumb(full)); m.tv=2; } delete m.local; n++;}catch(e){return false;} }
     for(const m of o.media) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg];
-    if(ALL[col][o.id]===o) ALL[col][o.id]={...o}; } // changed, so not the same document any more (hashArchive)
-  if(n){ Store.saveNow(); }
+    if(ALL[col][o.id]===was) ALL[col][o.id]=o; }
+  if(n){ applyView(); Store.saveNow(); }
   return n>0;
 }
 /** Give older photos a thumbnail, using full images already on this device. */

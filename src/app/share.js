@@ -203,9 +203,9 @@ const Share={
     const own=Store.here, data=Store.archive(), t={v:2,r:KinCore.newKey(),e:KinCore.newKey(),keys:[],version:1,base:KinCore.hashArchive(data),created:new Date().toISOString(),name:treeTitle(),uploaded:{}};
     const payload=await this.encode(data,{by:this.st.name||'',at:new Date().toISOString()},t);
     const id=await this.rpc('kl_create_tree',{write_secret:await KinCore.writeSecret(t.e),payload});
-    this.st.trees[id]=t; this.save(); // at once, as the keys are nowhere else
+    this.st.trees[id]=t; this.save(); await Store.settled(); // the list at once, as the keys are nowhere else
     if(own!==Store.here||Store.unread){ await Store.saveTree(id,t,data); toast(`”${t.name}” är delat. Du hittar det under Dela.`,7000); return null; }
-    await Store.settled(); this.st.active=id; this.save(); Store.open(this.lsKey(),id); Store.saveNow(); this.updateStatus(); // what has been changed meanwhile is in both, and waits to be published
+    this.st.active=id; this.save(); Store.open(this.lsKey(),id); Store.saveNow(); this.updateStatus(); // what has been changed meanwhile is in both, and waits to be published
     try{await this.uploadBlobs(id,t,data,(i,n)=>{if(i===1||i===n||i%10===0) toast(`Laddar upp bilder… ${i} av ${n}`,4000);});}
     catch(e){toast('Länken är klar, men alla bilder kom inte upp. De laddas upp nästa gång du publicerar.',7000);}
     return id;

@@ -84,7 +84,7 @@ function inDb(){
 function noteInDb(k,c){ const all=inDb(), has=Object.keys(c&&c.persons||{}).length>0; if(all.includes(k)!==has) lsPut(IN_DB,JSON.stringify(has?[...all,k]:all.filter(x=>x!==k))); }
 /**
  * What this page knows about the copies of an archive. k, id, t: its place, and its id and its entry in the list if it is a shared tree. ro: what is
- * here is what readers see. on: the copy that the database had when it was last read or written, by copyId, and had: that copy, with its hashes.
+ * here is what readers see. on: the copy that the database had when it was last read or written, by copyId, and had: that copy, unless it is a reader's.
  * read: could the database be read? missed: it has an archive that could not be. older: another tab has an older version of the app, so this one has stopped.
  * took: the copy in the reserve that is taken in here and can be removed, by copyId. aside: what is in the reserve must stay as it is. old: what older versions
  * left outside the database, now taken in. place: where the latest copy is: 'db', 'reserve' or '' (nowhere). joined: as in the mark.
@@ -191,7 +191,7 @@ const Store={
   /** The database has the copy c, and what is here builds on it. */
   knows(h,c){
     const {version,base}=this.goes(c,h.id); if(h.id) Share.stored[h.id]={version,base}; if(c.mark) this.n=Math.max(this.n,c.mark.n);
-    h.on=KinCore.copyId(c); h.had=h.ro?null:{data:c,hashes:KinCore.hashArchive(c,h.had)};
+    h.on=KinCore.copyId(c); h.had=h.ro?null:c;
   },
   /** Can this browser no longer do the same with the tree as when it was opened here? Then a new link has been opened in another tab, or that tab has found the old one replaced. */
   turned(h){ Share.look(); return h.ro!==Share.readOnly(h.t); },
@@ -209,7 +209,7 @@ const Store={
     let place='', d=null;
     for(let tries=9;tries--;){
       if(this.turned(h)){ if(h===this.here&&!this.demo) await this.again(); return h.place; }
-      if(d&&!this.other(h,c,d)){ this.tidy(h,d); place='db'; break; } // it has everything that is here
+      if(d&&!this.other(h,c,d)){ place='db'; break; } // it has everything that is here
       if(h.older||!h.read) break;
       if(h===this.here){ this.fromReserve(h); c=this.copy(h); } else c={...c,mark:this.mark(h,c.mark)};
       try{ d=await IDB.aswap(h.k,c,x=>this.mine(x)||KinCore.copyId(x)===h.on); }catch(e){ console.warn('The database did not take the archive',e); break; }
@@ -222,19 +222,18 @@ const Store={
   /** Another tab has saved the copy d. Take it in. True if there is something here that it lacks. */
   other(h,c,d){
     const behind=h.ro?this.goes(d,h.id).version<h.t.version:Share.readOnly(Share.st.trees[h.id]||null); // a reader has nothing but a version, and an editor has more than was saved for a reader
-    if(behind){ this.knows(h,d); return true; }
-    if(!h.ro&&!KinCore.follows(d.mark,h.on)){ this.stop(h); return true; }
-    const left=this.takeIn(h,c,d,h.had?h.had.hashes:{}); this.knows(h,d); return left;
+    if(!behind&&!h.ro&&!KinCore.follows(d.mark,h.on)){ this.stop(h); return true; }
+    const left=behind||this.takeIn(h,c,d,h.had); this.knows(h,d); this.tidy(h,d,!left); return left;
   },
   /**
-   * Put a copy that another tab has saved (o) together with what is here: the open archive, or the copy c of one that is not open. base: the hashes
-   * of the copy that both were made from. Changed in both, the latest change counts. True if there is something here that o lacks.
+   * Put a copy that another tab has saved (o) together with what is here: the open archive, or the copy c of one that is not open. was: the copy
+   * that both were made from. Changed in both, the latest change counts. True if there is something here that o lacks.
    */
-  takeIn(h,c,o,base){
+  takeIn(h,c,o,was){
     const open=h===this.here, mine=!open?c:this.demo?this.demo.saved:ALL, at=open?h.t:c.mark, v=this.goes(o,h.id), said=x=>!!(x&&x.mark&&x.mark.joined);
-    const {data,took,left}=KinCore.merge3(h.ro?KinCore.hashArchive(mine):base,mine,o); Object.assign(mine,data);
+    const {data,took,left}=KinCore.merge3(KinCore.hashArchive(h.ro?mine:was),mine,o); Object.assign(mine,data);
     if(h.t&&v.version>at.version){ at.version=v.version; at.base=v.base; if(open) Share.newer=false; }
-    if(h.joined===said(h.had&&h.had.data)) h.joined=said(o);
+    if(h.joined===said(h.had)) h.joined=said(o);
     if(open&&!this.demo){ applyView(); if(took){ Hist.clear(); this.show(); } Share.updateStatus(); updateSaveBar(); }
     return left;
   },
@@ -262,18 +261,18 @@ const Store={
       if(this.unread) return '';
       if(d&&!this.mine(d)&&KinCore.copyId(d)!==h.on){
         const own=this._want>this._kept||/^[^#]/.test(h.on), left=this.other(h,null,d); // a copy that the older version has made itself has nothing that it lacks
-        if(h.older?own:left) this.saveNow(); else if(!h.older){ this._kept=this._want; this.tidy(h,d); h.place='db'; updateSaveBar(); }
+        if(h.older?own:left) this.saveNow(); else if(!h.older){ this._kept=this._want; h.place='db'; updateSaveBar(); }
       }
       if(!h.older) this.fromReserve(h); return '';
     }).finally(()=>{ this._look=null; });
   },
-  /** The database has the copy c now. One in the reserve that is older than that, or that has been taken in here, is no longer needed. */
-  tidy(h,c){ const r=h.aside?null:lsGet(reserve(h.k)); if(r&&(KinCore.pickCopy(c,r)==='db'||KinCore.copyId(r)===h.took)) lsDel(reserve(h.k)); },
+  /** The database has the copy c now. One in the reserve that is older than that is no longer needed, nor one that has been taken in here if c has all that is here. */
+  tidy(h,c,all=true){ const r=h.aside?null:lsGet(reserve(h.k)); if(r&&(KinCore.pickCopy(c,r)==='db'||all&&KinCore.copyId(r)===h.took)) lsDel(reserve(h.k)); },
   /** Take in what another tab keeps in the reserve, if it was made from what this page knows. must: also if it was not, as it has to give way. */
   fromReserve(h,c,must){
     const r=h.aside||h.ro?null:lsGet(reserve(h.k)), id=KinCore.copyId(r); if(!r||this.mine(r)||id===h.took) return false;
     const safe=KinCore.follows(r.mark,h.on); if(!safe&&!must) return false;
-    this.takeIn(h,c,r,safe&&h.had?h.had.hashes:{}); if(!safe) h.joined=true;
+    this.takeIn(h,c,r,safe?h.had:null); if(!safe) h.joined=true;
     h.took=id; if(r.mark) this.n=Math.max(this.n,r.mark.n); return true;
   },
   /** Put a copy in the reserve. If there is no room, what older versions have left of the same archive gives way. */

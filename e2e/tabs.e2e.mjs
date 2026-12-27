@@ -1,4 +1,4 @@
-import { test, expect, wire } from './fixtures.mjs';
+import { test, expect, wire, importExample, jpeg } from './fixtures.mjs';
 import { ROW, LISA, visitor, somebody, ready, broken, fill, room, put, job, remove, look, inDb, beside, sharing, hold, view, toast, row, button, says } from './archive.mjs';
 
 /* The app open in two tabs of one browser. They share the database and the list of shared trees, and neither may undo what the other has done.
@@ -156,4 +156,94 @@ for (const [what, fn, run, version] of [['published', 'kl_publish2', () => app.S
   let anna = await relative(browser, server, await link(page)); expect(await look(anna.page)).toEqual({ people: 10, lisa: false, harald: true, sara: 'smed' }); await anna.ctx.close();
   await publish(page); expect(await sharing(page)).toMatchObject({ version: version + 1, toPublish: 0 }); anna = await relative(browser, server, await link(page)); expect(await look(anna.page)).toMatchObject({ people: 11, lisa: true });
   await ctx.close(); await anna.ctx.close();
+});
+
+test('somebody who is writing is left in peace by what another tab has saved, and sees it when they are done', async ({ browser }) => {
+  const v = await somebody(browser), a = v.page, b = await tab(v), notes = a.locator('#notes'), sara = await a.evaluate(() => { location.hash = 'personer'; const id = Object.values(app.ALL.persons).find((p) => p.given === 'Sara').id; app.select('person', id); return id; });
+  await notes.fill('Gifte om sig'); await job(b, 'smed'); await put(b, LISA); await back(a); await expect(notes).toBeFocused(); await expect(notes).toHaveValue('Gifte om sig'); await expect(view(a)).not.toContainText('Lisa Påhittad');
+  await notes.press('End'); await notes.pressSequentially(' med Per'); await a.locator('#home').focus(); await expect(view(a)).toContainText('Lisa Påhittad'); await a.evaluate(() => app.Store.settled());
+  for (const page of [a, b]) { await back(page); expect(await page.evaluate((id) => { const { notes, occupation } = app.ALL.persons[id]; return { notes, occupation }; }, sara)).toEqual({ notes: 'Gifte om sig med Per', occupation: 'smed' }); }
+  await a.locator('#cmText').fill('Vem var Per?'); await a.locator('#home').focus(); await job(b, 'piga'); await back(a); await a.waitForTimeout(400); await expect(a.locator('#cmText')).toHaveValue('Vem var Per?'); // written, but not sent
+  await remove(b, 'Sara'); await back(a); await expect(a.locator('#panel')).not.toHaveClass(/open/); expect(await look(a)).toEqual({ people: 10, lisa: true, harald: true, sara: '' }); // there is nobody left to write about
+  await v.ctx.close();
+});
+
+test('the copy that a closed tab has left beside the database is gone when another tab has what it saved', async ({ browser }) => {
+  const v = await somebody(browser), a = v.page, b = await tab(v); await put(b, LISA);
+  // the page is gone just when the database is done, before it has tidied up
+  await b.evaluate(async () => { app.Store.put({ ...Object.values(app.ALL.persons).find((p) => p.given === 'Sara'), occupation: 'smed' }); const done = app.Store.saveNow(true), left = localStorage.getItem('klansagan-v1-reserve'); await done; localStorage.setItem('klansagan-v1-reserve', left); }); await b.close();
+  await a.evaluate(async () => { app.Store.del('person', Object.values(app.ALL.persons).find((p) => p.given === 'Harald').id); await app.Store.look(); await app.Store.settled(); }); // with a change of its own that is not saved yet
+  const after = { people: 10, lisa: true, harald: false, sara: 'smed' }; expect(await inDb(a)).toEqual(after); expect(await beside(a)).toEqual([]);
+  await a.reload(); await ready(a); expect(await look(a)).toEqual(after); await expect(row(a)).toBeHidden(); await v.ctx.close();
+});
+
+test('changes that are thrown away in one tab, or undone by an older version, do not come back from the other', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), a = v.page, b = await tab(v); await job(a, 'smed'); await publish(a); await back(b);
+  await put(b, LISA); await a.evaluate(() => app.Share.discard()); await a.evaluate(() => app.Store.settled()); expect(await look(a)).toEqual({ people: 10, lisa: false, harald: true, sara: 'smed' });
+  await remove(b, 'Harald'); expect(await look(b)).toEqual({ people: 9, lisa: false, harald: false, sara: 'smed' }); await a.evaluate(() => app.Share.restore(1)); await a.evaluate(() => app.Store.settled()); await back(b);
+  for (const page of [a, b]) { expect(await look(page)).toEqual({ people: 10, lisa: false, harald: true, sara: '' }); expect(await sharing(page)).toEqual({ version: 2, listed: 2, toPublish: 1 }); }
+  await v.ctx.close();
+});
+
+test('a list of shared trees that an older version of the app writes over loses neither a tree nor a new link', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), a = v.page, id = await a.evaluate(() => app.Share.st.active), had = await a.evaluate(() => localStorage.getItem('klansagan-shares')), b = await tab(v), old = await link(a);
+  const older = () => a.evaluate((had) => { const l = JSON.parse(had); l.trees[Object.keys(l.trees)[0]].uploaded = { photo: 1 }; localStorage.setItem('klansagan-shares', JSON.stringify(l)); }, had), list = () => a.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return Object.values(l.trees).map((t) => [t.e, t.uploaded]); });
+  await a.evaluate(() => app.Share.rekey('edit')); await a.evaluate(() => app.Share.switchTo(null)); await put(a, LISA); await a.evaluate(() => app.Share.create()); await a.evaluate(() => app.Store.settled()); const all = await list(); expect(all.length).toBe(2);
+  await older(); await back(a); expect((await list()).map(([e]) => e).sort()).toEqual(all.map(([e]) => e).sort()); await older(); await back(b); expect((await list()).length).toBe(1); // that tab never knew of the other tree
+  await a.evaluate(() => app.Share.save()); expect((await list()).map(([e]) => e).sort()).toEqual(all.map(([e]) => e).sort()); expect((await list()).find(([e]) => e === all[0][0])).toEqual([all[0][0], { photo: 1 }]);
+  await a.reload(); await ready(a); expect(await look(a)).toMatchObject({ people: 11, lisa: true }); await a.evaluate((id) => app.Share.switchTo(id), id); expect(await link(a)).not.toBe(old); expect(await sharing(a)).toMatchObject({ version: 2, toPublish: 0 }); await job(a, 'smed'); await publish(a); await a.evaluate(() => app.Store.settled()); expect(await sharing(a)).toEqual({ version: 3, listed: 3, toPublish: 0 });
+  await v.ctx.close();
+});
+
+test('somebody who opens a new edit link keeps what they had not published, from any tab', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), anna = await relative(browser, v.server, await link(v.page)), a = anna.page, b = await tab(anna);
+  await put(a, LISA); await job(b, 'smed'); await v.page.evaluate(async () => { app.Share.st.name = 'Adam'; await app.Store.del('person', Object.values(app.ALL.persons).find((p) => p.given === 'Harald').id); await app.Share.rekey('edit'); });
+  await publish(a); await expect(toast(a).last()).toContainText('Kunde inte publicera: länken saknar skrivrätt.'); const c = await tab(anna, await link(v.page)), all = { people: 10, lisa: true, harald: false, sara: 'smed' };
+  expect(await look(c)).toEqual(all); expect(await sharing(c)).toEqual({ version: 2, listed: 2, toPublish: 2 }); await expect(row(c)).toBeHidden(); await back(b); await job(b, 'piga'); expect(await sharing(b)).toMatchObject({ version: 2, toPublish: 2 });
+  await back(a); await publish(a); await a.evaluate(() => app.Store.settled()); await back(b); await back(c); for (const page of [a, b, c]) { expect(await look(page)).toEqual({ ...all, sara: 'piga' }); expect(await sharing(page)).toEqual({ version: 3, listed: 3, toPublish: 0 }); }
+  await v.ctx.close(); await anna.ctx.close();
+});
+
+test('a reader without room in the database who gets the edit link has the whole tree, and is not told that two archives have been put together', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), other = await visitor(browser, v.server), b = other.page, born = await v.page.evaluate(() => Object.values(app.ALL.persons).find((p) => p.given === 'Sara').birthDate), read = await v.page.evaluate(() => app.Share.readLink());
+  await importExample(b); await b.evaluate(() => app.Store.settled()); await fill(b); await b.goto('about:blank'); await b.goto(read); await ready(b); expect(await b.evaluate(() => JSON.stringify(app.ALL))).not.toContain(born); expect(await beside(b)).toEqual(['klansagan-tree-reserve']);
+  for (const free of [false, true]) { if (free) await room(b); await b.goto('about:blank'); await b.goto(await link(v.page)); await ready(b); expect(await b.evaluate(() => [app.Share.readOnly(), JSON.stringify(app.ALL)])).toEqual([false, expect.stringContaining(born)]); expect(await sharing(b)).toMatchObject({ version: 1, toPublish: 0 }); await expect(row(b).filter({ hasText: 'lagts ihop' })).toHaveCount(0); }
+  await job(b, 'smed'); await b.reload(); await ready(b); expect(await look(b)).toMatchObject({ people: 10, sara: 'smed' }); await expect(row(b)).toBeHidden(); expect(await beside(b)).toEqual([]); await v.ctx.close(); await other.ctx.close();
+});
+
+test('a reader with two tabs has the latest version in both', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), other = await visitor(browser, v.server), a = other.page; await a.goto(await v.page.evaluate(() => app.Share.readLink())); await ready(a); const b = await tab(other);
+  await put(v.page, LISA); await publish(v.page); await a.evaluate(() => app.Share.check(true)); await a.evaluate(() => app.Store.settled()); expect(await look(a)).toMatchObject({ people: 11, lisa: true });
+  await b.evaluate(() => app.Store.saveNow()); expect(await inDb(b)).toMatchObject({ people: 11, lisa: true }); expect(await look(b)).toMatchObject({ people: 11, lisa: true }); expect(await sharing(b)).toEqual({ version: 2, listed: 2, toPublish: 0 }); await expect(b.locator('#status span')).toHaveText('Läser');
+  await v.ctx.close(); await other.ctx.close();
+});
+
+test('a version that another tab takes in while photos are on their way up is not written over', async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), a = v.page, b = await tab(v), anna = await relative(browser, v.server, await link(a)), photo = await jpeg(a);
+  await a.evaluate(async (photo) => { const p = Object.values(app.ALL.persons).find((x) => x.given === 'Harald'); await app.Store.put({ ...p, media: [{ id: 'm1', url: 'kl:' + await app.storeBlob(photo), contentType: 'image/jpeg' }] }); await app.Store.saveNow(); }, photo);
+  const arrive = hold(v.server, 'kl_put_blob'), done = publish(a); await arrive.asked; await job(anna.page, 'smed'); await publish(anna.page); await b.evaluate(() => app.Share.pull(true)); await b.evaluate(() => app.Store.settled()); await back(a); expect(await sharing(a)).toMatchObject({ version: 2, toPublish: 1 }); arrive(); expect(await done).toBe(true);
+  await a.evaluate(() => app.Store.settled()); await back(b); await anna.page.evaluate(() => app.Share.pull(true)); for (const page of [a, b, anna.page]) { expect(await look(page)).toMatchObject({ people: 10, sara: 'smed' }); expect(await page.evaluate(() => Object.values(app.ALL.persons).find((x) => x.given === 'Harald').media.length)).toBe(1); expect(await sharing(page)).toMatchObject({ version: 3, toPublish: 0 }); }
+  await v.ctx.close(); await anna.ctx.close();
+});
+
+for (const what of ['edit', 'read']) test(`new keys that one tab makes while another fetches the tree do not look like a link that is wrong: ${what}`, async ({ browser }) => {
+  const v = await somebody(browser, { share: true }), a = v.page, b = await tab(v), arrive = hold(v.server), done = a.evaluate(() => app.Share.pull()); await arrive.asked;
+  v.server.down = ((held) => (route, answer) => route.request().postDataJSON().new_write_hash ? answer() : held(route, answer))(v.server.down);
+  await b.evaluate((what) => app.Share.rekey(what), what); await b.evaluate(() => app.Store.settled()); arrive(); await done; await a.evaluate(() => app.Store.settled());
+  for (const page of [a, b]) { expect(await sharing(page)).toEqual({ version: 2, listed: 2, toPublish: 0 }); expect(await page.evaluate(() => [app.Share.readOnly(), !!app.Share.cur().stale, !!app.Share.cur().lostEdit])).toEqual([false, false, false]); expect(await link(page)).toBe(await link(b)); }
+  await expect(toast(a).filter({ hasText: /länken/i })).toHaveCount(0); await v.ctx.close();
+});
+
+test('a tree that is shared is in the list also when another archive is opened while it is on its way', async ({ browser }) => {
+  const { server, ctx, page } = await somebody(browser, { share: true }), first = await page.evaluate(() => app.Share.st.active); await page.evaluate(() => app.Share.switchTo(null)); await put(page, LISA);
+  const arrive = hold(server, 'kl_create_tree'), done = page.evaluate(() => app.Share.create()); await arrive.asked; await page.evaluate((id) => app.Share.switchTo(id), first); arrive(); expect(await done).toBe(null);
+  expect(await page.evaluate(() => app.Share.st.active)).toBe(first); expect(await look(page)).toMatchObject({ people: 10, lisa: false }); await expect(toast(page).last()).toHaveText(/är delat\. Du hittar det under Dela\.$/);
+  await page.reload(); await ready(page); await page.click('#shareBtn'); await page.click(`.ov [data-sw]:not([data-sw=""])`); await expect.poll(() => look(page)).toMatchObject({ people: 11, lisa: true }); expect(await sharing(page)).toEqual({ version: 1, listed: 1, toPublish: 0 }); await ctx.close();
+});
+
+test('an older version of the app that saves over the archive while the example is open does not close it, and says so afterwards', async ({ browser }) => {
+  const v = await somebody(browser), page = v.page, save = await olderTab(page, true); await put(page, LISA); await page.evaluate(() => app.loadDemo()); const kings = await page.evaluate(() => Object.keys(app.ALL.persons).length);
+  await save('smed'); await back(page); expect(await page.evaluate(() => Object.keys(app.ALL.persons).length)).toBe(kings); await expect(view(page).locator('h2').filter({ hasText: ELSEWHERE })).toHaveCount(0);
+  await page.evaluate(() => app.exitDemo()); await expect(view(page).locator('h2')).toHaveText(ELSEWHERE); await button(page, 'Fortsätt här').click(); await expect(view(page).locator('h2').filter({ hasText: ELSEWHERE })).toHaveCount(0); await ready(page); expect(await look(page)).toMatchObject({ people: 11, lisa: true, sara: 'smed' });
+  await v.ctx.close();
 });
