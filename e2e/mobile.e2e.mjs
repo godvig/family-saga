@@ -13,6 +13,16 @@ test('on a phone the tabs sit at the bottom and a person opens as a sheet', asyn
   await expect(panel).toHaveClass(/expanded/);
 });
 
+test('on a small phone the names the search finds stay on the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await example(page);
+  await page.fill('#q', 'gustav');
+  await expect(page.locator('#qres .item b').first()).toBeVisible();
+  const list = await page.locator('#qres').boundingBox();
+  expect(list.x).toBeGreaterThanOrEqual(0);
+  expect(list.x + list.width).toBeLessThanOrEqual(360);
+});
+
 test('the presentation page plays its film only when scrolled into view', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { location.hash = 'om'; });

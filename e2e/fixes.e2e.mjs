@@ -49,6 +49,28 @@ test('former names are kept, shown and searchable', async ({ page }) => {
   await expect(page.locator('#qres')).toContainText('Lena Rosengren');
 });
 
+/** How far a text stands out from what is behind it, counted as in WCAG: small text needs 4.5. */
+const contrast = (text) => text.evaluate((el) => {
+  const rgba = (c) => c.match(/[\d.]+/g).map(Number);
+  const light = (c) => rgba(c).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  let behind = el; while (behind.parentElement && rgba(getComputedStyle(behind).backgroundColor)[3] === 0) behind = behind.parentElement;
+  const [hi, lo] = [light(getComputedStyle(el).color), light(getComputedStyle(behind).backgroundColor)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+});
+
+test('what you search for and the names it finds can be read in every theme', async ({ page }) => {
+  await family(page);
+  await page.fill('#q', 'sjöberg');
+  const names = page.locator('#qres .item b');
+  await expect(names).toHaveCount(3);
+  for (const theme of ['wood', 'light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    expect.soft(await contrast(page.locator('#q')), `the typed text, ${theme}`).toBeGreaterThan(4.5);
+    expect.soft(await contrast(names.first()), `the marked name, ${theme}`).toBeGreaterThan(4.5);
+    expect.soft(await contrast(names.last()), `the other names, ${theme}`).toBeGreaterThan(4.5);
+  }
+});
+
 test('notes typed in the panel survive opening Redigera', async ({ page }) => {
   await family(page);
   await page.evaluate(() => { location.hash = 'trad'; app.select('person', 'maria'); });
