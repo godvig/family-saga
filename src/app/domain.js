@@ -102,7 +102,13 @@ const IDB={_db:null,
   put(id,v){return this.tx('readwrite',st=>st.put(v,id));},
   /* the archive itself: a browser that has no IndexedDB at all keeps it in localStorage */
   async aget(k){return typeof indexedDB==='undefined'?JSON.parse(localStorage.getItem(k)||'null'):this.tx('readonly',st=>st.get(k),'archive');},
-  async aput(k,v){return typeof indexedDB==='undefined'?localStorage.setItem(k,JSON.stringify(v)):this.tx('readwrite',st=>st.put(v,k),'archive');},
+  /** Put v there, unless what is there is another copy than one that this page knows (same): then nothing is written, and that copy is the answer. */
+  async aswap(k,v,same){
+    let other=null; const swap=(d,put)=>{ other=d&&!same(d)?d:null; if(!other) put(); };
+    if(typeof indexedDB==='undefined') swap(JSON.parse(localStorage.getItem(k)||'null'),()=>localStorage.setItem(k,JSON.stringify(v)));
+    else await this.tx('readwrite',st=>{const q=st.get(k); q.onsuccess=()=>swap(q.result,()=>st.put(v,k)); return q;},'archive');
+    return other;
+  },
 };
 const PIXEL='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const blobId=m=>m&&typeof m.url==='string'&&m.url.startsWith('kl:')?m.url.slice(3):null;
@@ -151,7 +157,8 @@ async function migrateInline(){
     if(!(o.media||[]).some(m=>typeof m.url==='string'&&m.url.startsWith('data:'))) continue;
     const map={};
     for(const m of o.media) if(typeof m.url==='string'&&m.url.startsWith('data:')){ try{const full=m.url; m.url='kl:'+await storeBlob(full); map[full]=m.url; if(isImg(m)){ m.thumb='kl:'+await storeBlob(await makeThumb(full)); m.tv=2; } delete m.local; n++;}catch(e){return false;} }
-    for(const m of o.media) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg]; }
+    for(const m of o.media) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg];
+    if(ALL[col][o.id]===o) ALL[col][o.id]={...o}; } // changed, so not the same document any more (hashArchive)
   if(n){ Store.saveNow(); }
   return n>0;
 }

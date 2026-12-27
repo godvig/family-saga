@@ -202,7 +202,7 @@ test('a change on its way when the page closes is there at the next start, also 
   const cut = (doc) => page.evaluate((doc) => { app.IDB.open = () => new Promise(() => {}); app.Store.put(doc); }, doc);
   await cut(LISA); await again(page); expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect.poll(() => beside(page)).toEqual([]); await expect(row(page)).toBeHidden();
   await cut({ ...LISA, occupation: 'piga' }); await page.goto('about:blank'); await page.goto('/robots.txt'); expect(await beside(page)).toEqual(['klansagan-v1-reserve']);
-  await page.evaluate((id) => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); l.active = id; localStorage.setItem('klansagan-shares', JSON.stringify(l)); }, id);
+  await page.evaluate((id) => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); l.active = id; localStorage.setItem('klansagan-shares', JSON.stringify(l)); sessionStorage.setItem('klansagan-open', id); }, id);
   await page.goto('/'); await ready(page); await job(page, 'smed'); await page.evaluate(() => app.Share.switchTo(null)); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga'); await expect(row(page)).toBeHidden();
   await ctx.close();
 });
@@ -211,9 +211,9 @@ test('a save that fails late does not take the place of a later one', async ({ b
   const { ctx, page } = await somebody(browser);
   await page.evaluate(async (lisa) => {
     const moment = () => new Promise((r) => setTimeout(r, 50)); let refuse;
-    app.IDB.aput = () => new Promise((_, no) => { refuse = no; }); app.Store.put(lisa); app.Store.saveNow(); await moment();
+    app.IDB.aswap = () => new Promise((_, no) => { refuse = no; }); app.Store.put(lisa); app.Store.saveNow(); await moment();
     app.Store.put({ ...lisa, occupation: 'piga' }); dispatchEvent(new Event('pagehide')); // the page closes with one save on its way and a later one waiting
-    app.IDB.aput = () => new Promise(() => {}); refuse(new DOMException('No room', 'QuotaExceededError')); await moment();
+    app.IDB.aswap = () => new Promise(() => {}); refuse(new DOMException('No room', 'QuotaExceededError')); await moment();
   }, LISA);
   await again(page); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga');
   await ctx.close();
@@ -229,7 +229,7 @@ test('a copy beside the database that has nothing new is gone at the next start'
 test('what an older version left behind is read as that version read it', async ({ browser }) => {
   const { ctx, page } = await somebody(browser);
   const leave = (key, { mark = false, people = null } = {}) => page.evaluate(async ([key, mark, people, lisa]) => {
-    const { mark: m, ...o } = await app.IDB.aget('klansagan-v1'); if (!mark && m) await app.IDB.aput('klansagan-v1', o);
+    const { mark: m, ...o } = await app.IDB.aget('klansagan-v1'); if (!mark && m) await app.IDB.tx('readwrite', (st) => st.put(o, 'klansagan-v1'), 'archive');
     const data = JSON.parse(JSON.stringify(people ? { ...o, persons: {} } : o)); data.persons[lisa.id] = lisa; localStorage.setItem(key, JSON.stringify(key === 'klansagan-unsaved' ? { k: 'klansagan-v1', data } : data));
   }, [key, mark, people, { ...LISA, updatedAt: new Date().toISOString() }]);
   await leave('klansagan-unsaved'); await again(page); expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect.poll(() => beside(page)).toEqual([]); await expect(row(page)).toBeHidden(); // edits made just before it closed
@@ -251,7 +251,7 @@ test('the mark stays in the browser: not in what is shared, not in any file, and
   const { server, ctx, page } = await somebody(browser, { share: true }), COLS = ['persons', 'places', 'sources', 'views', 'comments', 'logs'];
   await job(page, 'smed'); await page.evaluate(() => app.Share.publish()); await page.evaluate(() => app.Share.rekey('edit')); await page.evaluate(() => app.Share.rekey('read')); await again(page);
   const { mark } = await page.evaluate(() => app.IDB.aget(app.Share.lsKey())), secret = new RegExp(`"mark"|${mark.page}`);
-  expect(mark).toEqual({ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), page: expect.stringMatching(/^[\w-]{8}$/), n: expect.any(Number), on: '', version: 4, base: expect.any(Object) });
+  expect(mark).toEqual({ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), page: expect.stringMatching(/^[\w-]{8}$/), n: expect.any(Number), on: expect.stringMatching(/^[\w-]{8}:\d+$/), version: 4, base: expect.any(Object) });
   /** Everything in a version that was sent, opened with the keys: what readers get, and what only editors can open. */
   const sent = (ver) => page.evaluate(async (payload) => { const t = app.Share.cur(), d = await app.Share.tryKeys(payload, [t.r, ...t.keys]); return { fields: Object.keys(d), text: JSON.stringify(d) + JSON.stringify(await app.Share.tryKeys(d.priv, [t.e, ...t.keys])) }; }, Object.values(server.ver)[0][ver]);
   for (const [i, what] of ['the first share', 'a version that is published', 'a new edit link', 'a new read link'].entries()) await test.step(what, async () => {

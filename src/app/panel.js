@@ -267,7 +267,7 @@ function bindPersonPanel(p){
   pn.querySelectorAll('[data-unspouse]').forEach(b=>b.onclick=()=>{const o=P(b.dataset.unspouse); const q=clone(p); q.spouseIds=(q.spouseIds||[]).filter(x=>x!==o.id); Store.put(q,{silent:true}); if(o){const r=clone(o); r.spouseIds=(r.spouseIds||[]).filter(x=>x!==p.id); Store.put(r,{silent:true});} renderAll();});
   pn.querySelectorAll('[data-editev]').forEach(b=>b.onclick=()=>{const o=b.dataset.evowner?P(b.dataset.evowner):p; eventForm(o,(o.events||[]).find(e=>e.id===b.dataset.editev),p);});
   pn.querySelectorAll('[data-delcite]').forEach(b=>b.onclick=()=>{const q=clone(p); q.citations=(q.citations||[]).filter(c=>c.id!==b.dataset.delcite); Store.put(q);});
-  const nt=a('#notes'); if(nt) nt.onblur=()=>{if((p.notes||'')!==nt.value){const q=clone(P(p.id)); q.notes=nt.value; Store.put(q,{silent:true}); $('#notesHint').textContent='Sparat ✓';}};
+  const nt=a('#notes'); if(nt) nt.onblur=()=>{const now=P(p.id); if(now&&(p.notes||'')!==nt.value){const q=clone(now); q.notes=nt.value; Store.put(q,{silent:true}); nt.defaultValue=nt.value; $('#notesHint').textContent='Sparat ✓';}};
 }
 function placeOptions(){return `<datalist id="dlPlaces">${Object.values(S.places).sort((a,b)=>a.name.localeCompare(b.name,'sv')).map(pl=>`<option value="${esc(pl.name)}">`).join('')}</datalist>`;}
 function personOptions(exclude){return `<datalist id="dlPersons">${Object.values(S.persons).filter(x=>x.id!==exclude).map(x=>{const l=personLabel(x);return `<option value="${esc(l)}">`;}).join('')}</datalist>`;}

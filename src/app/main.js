@@ -109,7 +109,7 @@ window.addEventListener('resize',()=>{clearTimeout(window._rz); window._rz=setTi
   if(w===lastW||typing) return; lastW=w; ui.treeKey=null; mapState.drawn=false; renderAll();},200);});}
 route();
 {const l=KinCore.parseShareLink(location.search,location.hash); if(l) Share.pendingJoin={...l,hash:location.hash};}
-addEventListener('beforeunload',e=>{ if(!Share.reloading&&(Unpub.count()||Store.canEdit&&!Store.here.place)){ e.preventDefault(); e.returnValue=''; } });
+addEventListener('beforeunload',e=>{ if(!Share.reloading&&(Unpub.count()||(Store.canEdit||Store.here.older)&&!Store.here.place)){ e.preventDefault(); e.returnValue=''; } });
 {const sb=$('#shareBtn'); if(sb) sb.onclick=shareTreeModal; const st=$('#status'); if(st) st.onclick=()=>{ if(Share.newer) Share.pull(); else if(Share.enabled()) shareTreeModal(); };}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault(); PWA.prompt=e; if(Store.loaded) renderAll();});
 window.addEventListener('appinstalled',()=>{PWA.prompt=null;});

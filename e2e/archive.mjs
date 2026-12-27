@@ -55,9 +55,9 @@ export const look = (page) => page.evaluate(() => { const ps = Object.values(app
 export const inDb = (page) => page.evaluate(async () => { const o = await app.IDB.aget(app.Share.lsKey()), ps = Object.values(o.persons), one = (given) => ps.find((p) => p.given === given); return { people: ps.length, lisa: !!one('Lisa'), harald: !!one('Harald'), sara: (one('Sara') || {}).occupation || '' }; });
 /** Which copies there are beside the database. */
 export const beside = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => /^klansagan-(v1|tree|unsaved)/.test(k)).map((k) => k.replace(/-[0-9a-f]{8}-[0-9a-f-]{27}/, '')).sort());
-export const sharing = (page) => page.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return { version: app.Share.cur().version, listed: l.trees[l.active].version, toPublish: app.Share.recount() }; });
+export const sharing = (page) => page.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return { version: app.Share.cur().version, listed: l.trees[app.Share.st.active].version, toPublish: app.Share.recount() }; });
 /** What a version of the app from before the marks does when it saves: the same record, without one. */
-export const olderSaves = (page, sara) => page.evaluate(async (sara) => { const k = app.Share.lsKey(), { mark, ...o } = await app.IDB.aget(k); void mark; const p = Object.values(o.persons).find((x) => x.given === 'Sara'); if (sara) o.persons[p.id] = { ...p, occupation: sara, updatedAt: new Date().toISOString() }; await app.IDB.aput(k, o); }, sara);
+export const olderSaves = (page, sara) => page.evaluate(async (sara) => { const k = app.Share.lsKey(), { mark, ...o } = await app.IDB.aget(k); void mark; const p = Object.values(o.persons).find((x) => x.given === 'Sara'); if (sara) o.persons[p.id] = { ...p, occupation: sara, updatedAt: new Date().toISOString() }; await app.IDB.tx('readwrite', (st) => st.put(o, k), 'archive'); }, sara);
 /** The answer to one of the server's functions, usually the version that is asked for, waits until what this gives is called. asked: when it has been asked. */
 export const hold = (server, fn = 'kl_get') => {
   let go, ask; const wait = new Promise((r) => { go = r; }), asked = new Promise((r) => { ask = r; });

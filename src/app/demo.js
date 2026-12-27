@@ -293,7 +293,7 @@ function loadDemo(name){
 }
 function exitDemo(quiet){
   const d=Store.demo; if(!d) return;
-  Store.demo=null; Object.assign(ALL,d.saved); Hist.clear();
+  Store.demo=null; Object.assign(ALL,d.saved); Hist.clear(); Store.look();
   ui.viewId=d.viewId&&ALL.views[d.viewId]?d.viewId:null; ui.focus=d.focus; Object.assign(ui,d.tree); ui.sel=null; ui.treeKey=null;
   applyView();
   if(quiet) return;

@@ -27,14 +27,14 @@ function updateMoreBtn(){const mb=$('#moreBtn'); if(!mb) return; const desk=!mat
 function route(){const h=location.hash.slice(1); if(h.startsWith('vy-')){ui.pendingView=h.slice(3); location.replace('#trad'); return;} if(h==='exempel'||h.startsWith('exempel-')){ui.pendingDemo=demoViewName(h.slice(8)); location.replace('#trad'); return;} ui.view=VIEWS[h]?h:'start'; followSelection(); if(matchMedia('(max-width:700px)').matches&&!ui.keepSel) ui.sel=null; ui.keepSel=false; /* on phones the person sheet would cover the new tab */ const nv=NAVMAP[ui.view]||ui.view; document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===nv)); {updateMoreBtn(); $('#morePop').classList.remove('open');} $('#view').scrollTop=0; ui.treeKey=null; mapState.drawn=false; renderAll(true);}
 let lastView=null;
 function renderAll(force){
-  if(!Store.loaded||Store.unread&&!Store.here.missed){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
+  if(!Store.loaded||Store.unread&&!Store.here.missed&&!Store.here.older){ $('#view').innerHTML='<div class="empty"><p class="muted">Laddar släktarkivet…</p></div>'; return; }
   if(ui.pendingDemo){const name=ui.pendingDemo; ui.pendingDemo=null; if(!Store.unread&&!Object.keys(ALL.persons).length) countVisit('/exempel'); loadDemo(name); return;}
   if(ui.pendingView){const pv=Object.values(ALL.views).find(x=>x.slug===ui.pendingView); ui.pendingView=null; if(pv){ui.viewId=pv.id; try{localStorage.setItem('sa-viewid',pv.id);}catch(e){} applyView(); ui.treeKey=null; setTimeout(()=>toast('Visar vyn '+pv.name),300);}}
   if(ui.viewId&&!ALL.views[ui.viewId]){ui.viewId=null; applyView();}
   if(ui.focus&&!P(ui.focus)) ui.focus=null;
   if(!ui.focus){const h=homePerson(); if(h) ui.focus=h.id;}
   if(!ui.focus){const first=Object.values(S.persons).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''))[0]; if(first) ui.focus=first.id;}
-  if(ui.sel&&ui.sel.type==='person'&&!P(ui.sel.id)) ui.sel=null;
+  if(ui.sel&&ui.sel.type==='person'&&!P(ui.sel.id)||Store.unread&&!Store.demo) ui.sel=null;
   if(ui.sel&&ui.sel.type==='place'&&!S.places[ui.sel.id]) ui.sel=null;
   if(ui.sel&&ui.sel.type==='source'&&!S.sources[ui.sel.id]) ui.sel=null;
   renderPanel(); updateDemoBar(); updateSaveBar(); updateViewBtn(); updateUndoBtns();
