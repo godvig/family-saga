@@ -242,7 +242,7 @@ test('the rest of sharing is as calm, and leaves the tree as it was', async ({ b
   await page.context().close();
 });
 
-test('a recording that cannot be fetched says so, and a backup is not saved without its photos', async ({ browser }) => {
+test('a recording that cannot be fetched says so, and a backup is not saved without its photos unless the user wants it', async ({ browser }) => {
   const { server, page: sender } = await sharer(browser), photo = await jpeg(sender);
   const link = await sender.evaluate(async (photo) => {
     const p = Object.values(app.ALL.persons).find((x) => x.given === 'Harald');
@@ -255,7 +255,10 @@ test('a recording that cannot be fetched says so, and a backup is not saved with
   await expect(toast(page)).toHaveText('Inspelningen kunde inte hämtas just nu.'); await expect(page.locator('#panel [data-play]').first()).toHaveText('▶');
   const files = []; page.on('download', (d) => files.push(d.suggestedFilename()));
   await page.evaluate(() => app.doExport('json'));
-  await expect(toast(page)).toHaveText(`Säkerhetskopian är inte sparad, för alla bilder finns inte i den här webbläsaren. ${DOWN_SV}`); expect(files).toEqual([]);
+  await expect(toast(page).locator('span')).toHaveText(`Säkerhetskopian är inte sparad, för alla bilder finns inte i den här webbläsaren. ${DOWN_SV}`); expect(files).toEqual([]);
+  const asked = []; page.on('request', (r) => asked.push(r.url())); await toast(page).getByRole('button', { name: 'Spara ändå' }).click();
+  await expect(toast(page)).toHaveText('Säkerhetskopian är sparad, men 2 bilder eller röstminnen gick inte att få med: Harald Nyström.');
+  expect(files).toEqual([expect.stringMatching(/^slaktsagan-.*\.json$/)]); expect(asked.filter((u) => u.includes('/rpc/'))).toEqual([]);
   await sender.context().close(); await page.context().close();
 });
 
