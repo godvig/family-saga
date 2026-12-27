@@ -420,13 +420,15 @@
 
   /**
    * Put two copies of an archive together when there is no telling what has been removed since they parted: the latest
-   * change of each document counts, and a document that only one of them has is kept. changed: is it more than what a has?
+   * change of each document counts, and a document that only one of them has is kept. changed: is it more than what a has,
+   * or has something come back that b was saved without?
    * @param {Copy} a @param {Copy} b
    * @returns {{ data: Record<string, Record<string, any>>, changed: boolean }}
    */
   function joinCopies(a, b) {
-    const { data } = merge3({}, a, b);
-    return { data, changed: copyId(data) !== copyId({ ...a, mark: undefined }) };
+    const { data } = merge3({}, a, b), at = b.mark ? b.mark.at : '';
+    const back = COLS.some(k => Object.entries(a[k] || {}).some(([id, d]) => !(b[k] || {})[id] && (!at || String(d.updatedAt || '') <= at)));
+    return { data, changed: back || copyId(data) !== copyId({ ...a, mark: undefined }) };
   }
 
   /** @param {Uint8Array} u @returns {string} */

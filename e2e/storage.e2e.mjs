@@ -60,6 +60,8 @@ const beside = (page) => page.evaluate(() => Object.keys(localStorage).filter((k
 const sharing = (page) => page.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return { version: app.Share.cur().version, listed: l.trees[l.active].version, toPublish: app.Share.recount() }; });
 /** What a version of the app from before the marks does when it saves: the same record, without one. */
 const olderSaves = (page, sara) => page.evaluate(async (sara) => { const k = app.Share.lsKey(), { mark, ...o } = await app.IDB.aget(k); void mark; const p = Object.values(o.persons).find((x) => x.given === 'Sara'); if (sara) o.persons[p.id] = { ...p, occupation: sara, updatedAt: new Date().toISOString() }; await app.IDB.aput(k, o); }, sara);
+/** The next version that is asked for arrives when the function this gives is called, and not before. */
+const hold = (server) => { let go; const wait = new Promise((r) => { go = r; }); server.down = (route, answer) => (route.request().url().endsWith('kl_get') ? wait.then(answer) : answer()); return () => { server.down = null; go(); }; };
 
 const view = (page) => page.locator('#view'), toast = (page) => page.locator('.toast'), row = (page) => page.locator('#saveBar');
 const button = (page, name) => view(page).getByRole('button', { name });
@@ -112,6 +114,14 @@ test('another tree opens in full while there is no room, and each has its own ch
   await job(page, 'smed'); await to(null); expect(await look(page)).toMatchObject({ people: 11, sara: '' }); expect(await beside(page)).toEqual(['klansagan-tree-reserve', 'klansagan-v1-reserve']);
   await room(page); await to(id); expect(await look(page)).toMatchObject({ people: 10, sara: 'smed' }); await expect.poll(() => beside(page)).toEqual(['klansagan-v1-reserve']);
   await to(null); expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect.poll(() => beside(page)).toEqual([]);
+  expect(await page.evaluate((lisa) => { app.Store.put(lisa); const settled = app.Store.settled(); app.Store.put({ ...lisa, occupation: 'piga' }); return settled; }, LISA)).toBe(true); // a change while it is being saved is saved too, and no reason to ask before leaving
+  await ctx.close();
+});
+
+test('a tree that is shared while there is no room has no version in the list until the database has it', async ({ browser }) => {
+  const { ctx, page } = await somebody(browser); await fill(page); await page.evaluate(async () => { app.Share.st.name = 'Adam'; await app.Share.create(); });
+  expect(await sharing(page)).toEqual({ version: 1, listed: 0, toPublish: 0 }); await page.reload(); await ready(page); expect(await look(page)).toMatchObject({ people: 10 }); expect(await sharing(page)).toEqual({ version: 1, listed: 0, toPublish: 0 });
+  await room(page); await job(page, 'smed'); expect(await sharing(page)).toEqual({ version: 1, listed: 1, toPublish: 1 });
   await ctx.close();
 });
 
@@ -137,6 +147,25 @@ for (const share of [false, true]) test(`${share ? 'a shared tree' : 'an archive
   await ctx.close();
 });
 
+for (const [trace, leave] of [
+  ['a backup', () => localStorage.setItem('klansagan-backup-klansagan-v1', '{}')],
+  ['a reminder to save one', () => localStorage.setItem('klansagan-backup-nudged', '1')],
+  ['a tree shared from it', () => localStorage.setItem('klansagan-shares', JSON.stringify({ active: null, trees: { t: { created: '2026-11-01T12:00:00.000Z', version: 1, base: null } } }))],
+]) test(`an archive that cannot be read at the first start after an update is known by ${trace}`, async ({ browser }) => {
+  const { ctx, page } = await somebody(browser), heading = view(page).locator('h2');
+  await page.evaluate(() => localStorage.clear()); await page.evaluate(leave); // an older version has not noted what the database has
+  await broken(page, true); await page.reload(); await expect(heading).toHaveText('Arkivet går inte att läsa just nu'); await page.reload(); await expect(heading).toHaveText('Arkivet går inte att läsa just nu');
+  await ctx.close();
+});
+
+test('somebody whose database never worked goes on with the archive that an older version kept outside it', async ({ browser }) => {
+  const { ctx, page } = await visitor(browser); await broken(page, true);
+  await page.evaluate((lisa) => { localStorage.setItem('klansagan-v1', JSON.stringify({ persons: { [lisa.id]: lisa } })); localStorage.setItem('klansagan-backup-nudged', '1'); }, LISA);
+  await page.goto('/'); await ready(page); expect(await look(page)).toMatchObject({ people: 1, lisa: true }); await put(page, { ...LISA, occupation: 'piga' }); await says(page, ROW.reserve);
+  await page.reload(); await ready(page); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga'); await says(page, ROW.reserve);
+  await ctx.close();
+});
+
 test('somebody can go on without an archive that cannot be read, and the two are put together afterwards', async ({ browser }) => {
   const { ctx, page } = await somebody(browser);
   await broken(page, true); await page.reload(); await button(page, 'Börja med ett tomt arkiv').click();
@@ -152,12 +181,38 @@ test('the published tree can be fetched again when the one in the browser cannot
   const { server, ctx, page } = await somebody(browser, { share: true }), heading = view(page).locator('h2'); await job(page, 'smed'); expect(await sharing(page)).toMatchObject({ toPublish: 1 });
   await broken(page, true); await page.reload(); server.down = (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
   await button(page, 'Hämta det publicerade trädet').click(); await expect(toast(page)).toContainText('Delningen svarar inte just nu.'); await expect(heading).toHaveText('Trädet går inte att läsa just nu'); expect(await beside(page)).toEqual([]);
-  let settle; const wait = new Promise((r) => { settle = r; }); server.down = (route, answer) => wait.then(answer);
-  await button(page, 'Hämta det publicerade trädet').click(); await page.click('#nav a[data-v=personer]'); await expect(view(page)).toHaveText('Laddar släktarkivet…'); server.down = null; settle(); // nor is it empty while it is fetched
+  const arrive = hold(server); await button(page, 'Hämta det publicerade trädet').click(); await page.click('#nav a[data-v=personer]'); await expect(view(page)).toHaveText('Laddar släktarkivet…'); arrive(); // nor is it empty while it is fetched
   await expect.poll(() => look(page)).toMatchObject({ people: 10, sara: '' }); expect(await sharing(page)).toMatchObject({ version: 1, toPublish: 0 }); await says(page, ROW.unread);
   await put(page, LISA); await broken(page, false); await again(page);
   expect(await look(page)).toMatchObject({ people: 11, lisa: true, sara: 'smed' }); expect(await sharing(page)).toMatchObject({ version: 1, toPublish: 2 }); await says(page, ROW.joined);
   await ctx.close();
+});
+
+test('the own archive can be opened while the published tree is on its way, and nothing that arrives then is put in it', async ({ browser }) => {
+  const { server, ctx, page } = await somebody(browser, { share: true }), id = await page.evaluate(() => app.Share.st.active), to = (id) => page.evaluate((id) => app.Share.switchTo(id), id), heading = view(page).locator('h2');
+  await to(null); await put(page, LISA); await to(id); await olderSaves(page); await broken(page, true); await page.reload(); await expect(heading).toHaveText('Trädet går inte att läsa just nu');
+  let arrive = hold(server); const on = page.evaluate(() => app.Store.goOn()); await broken(page, false); await to(null);
+  expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect(view(page)).not.toHaveText('Laddar släktarkivet…'); arrive(); await on;
+  expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect(heading.filter({ hasText: 'går inte att läsa' })).toHaveCount(0); expect(await page.evaluate(() => app.Store.canEdit)).toBe(true);
+  // a new version of it, that whoever had the old edit link can only read
+  const other = await visitor(browser, server); await other.page.goto(await page.evaluate((id) => app.Share.link(id), id)); await ready(other.page); await other.page.evaluate(async () => { app.Share.st.name = 'Anna'; await app.Share.rekey('edit'); });
+  await fill(page); await put(page, { ...LISA, occupation: 'piga' }); expect(await beside(page)).toEqual(['klansagan-v1-reserve']);
+  arrive = hold(server); await to(id); const fetched = page.evaluate(() => app.Share.pull(true)); await to(null); arrive(); await fetched;
+  expect(await look(page)).toMatchObject({ people: 11, lisa: true }); expect(await inDb(page)).toMatchObject({ people: 11, lisa: true }); expect(await beside(page)).toEqual(['klansagan-v1-reserve']);
+  await to(id); await expect.poll(() => sharing(page)).toMatchObject({ version: 2 }); expect(await page.evaluate(() => app.Share.readOnly())).toBe(true); await again(page); await to(null); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga');
+  await ctx.close(); await other.ctx.close();
+});
+
+for (const who of ['reader', 'editor']) test(`a new version waits while the example is open: ${who}`, async ({ browser }) => {
+  const { server, ctx, page } = await somebody(browser, { share: true }), other = await visitor(browser, server), b = other.page, edits = who === 'editor', people = () => b.evaluate(() => Object.keys(app.ALL.persons).length);
+  await b.goto(await page.evaluate((edits) => (edits ? app.Share.link() : app.Share.readLink()), edits)); await ready(b); if (edits) await put(b, LISA);
+  const before = { people: edits ? 11 : 10, lisa: edits, harald: true, sara: '' }, after = { ...before, people: before.people - 1, harald: false }, toPublish = edits ? 1 : 0;
+  await remove(page, 'Harald'); await page.evaluate(() => app.Share.publish());
+  const arrive = hold(server), fetched = b.evaluate(() => app.Share.pull(true)); await b.evaluate(() => app.loadDemo()); const kings = await people(); expect(kings).toBeGreaterThan(30); arrive(); await fetched; expect(await people()).toBe(kings); // it was on its way when the example was opened
+  await b.evaluate(() => app.Share.check(true)); expect(await people()).toBe(kings); await b.evaluate(() => { app.Share.newer = true; }); await b.click('#status'); await expect(toast(b).last()).toHaveText('Stäng exemplet först.'); expect(await people()).toBe(kings);
+  await b.evaluate(() => app.exitDemo(true)); expect(await look(b)).toEqual(before); expect(await sharing(b)).toEqual({ version: 1, listed: 1, toPublish });
+  await b.evaluate(() => app.Share.pull(true)); expect(await look(b)).toEqual(after); expect(await sharing(b)).toMatchObject({ version: 2, toPublish }); await b.evaluate(() => app.Store.settled()); await b.reload(); await ready(b); expect(await look(b)).toEqual(after); expect(await sharing(b)).toEqual({ version: 2, listed: 2, toPublish });
+  await ctx.close(); await other.ctx.close();
 });
 
 test('a tree in the list that the database no longer has is fetched again, and not taken for one where everybody is removed', async ({ browser }) => {
@@ -170,7 +225,7 @@ test('a tree in the list that the database no longer has is fetched again, and n
 
 test('a visitor whose browser has no database that works starts as before', async ({ browser }) => {
   const { ctx, page } = await visitor(browser); await broken(page, true); await page.goto('/'); await expect(view(page).locator('h1')).toHaveText('Släktens saga, samlad på ett ställe'); await expect(row(page)).toBeHidden();
-  await put(page, LISA); await says(page, ROW.reserve); await page.reload(); await ready(page); expect(await look(page)).toMatchObject({ people: 1, lisa: true });
+  await put(page, LISA); await says(page, ROW.reserve); await page.evaluate(() => localStorage.setItem('klansagan-backup-nudged', '1')); await page.reload(); await ready(page); expect(await look(page)).toMatchObject({ people: 1, lisa: true }); await says(page, ROW.reserve); // a reminder to save a backup does not make it an archive that cannot be read
   await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { value: undefined }); }); await page.evaluate(() => localStorage.clear()); // and one that has none at all
   await page.reload(); await ready(page); await put(page, LISA); await expect(row(page)).toBeHidden(); expect(await beside(page)).toEqual(['klansagan-v1']); await page.reload(); await ready(page); expect(await look(page)).toMatchObject({ people: 1, lisa: true });
   await page.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); } }); }); // and one that keeps nothing at all
@@ -179,11 +234,18 @@ test('a visitor whose browser has no database that works starts as before', asyn
 });
 
 test('changes that an older version of the app saved in the meantime are put together with the ones beside the database, and a row says so until it is closed', async ({ browser }) => {
-  const { ctx, page } = await somebody(browser);
+  const { ctx, page } = await somebody(browser); expect(await page.evaluate(async () => (await app.IDB.open()).version)).toBe(2); // raised, it could not be opened by that older version, which would show an empty archive
   await fill(page); await put(page, LISA); await remove(page, 'Harald'); await room(page); await olderSaves(page, 'smed'); await again(page);
   expect(await look(page)).toEqual({ people: 11, lisa: true, harald: true, sara: 'smed' }); await says(page, ROW.joined); // Harald came back: nobody can tell who removed what
   await expect.poll(() => beside(page)).toEqual([]); await again(page); await says(page, ROW.joined); await job(page, 'timmerman'); await says(page, ROW.joined);
   await row(page).getByRole('button', { name: 'Stäng' }).click(); await expect(row(page)).toBeHidden(); await page.evaluate(() => app.Store.saveNow()); await again(page); await expect(row(page)).toBeHidden(); expect(await look(page)).toMatchObject({ people: 11, sara: 'timmerman' });
+  await ctx.close();
+});
+
+test('somebody who only removed something is told as well that it may have come back', async ({ browser }) => {
+  const { ctx, page } = await somebody(browser);
+  await fill(page); await remove(page, 'Harald'); await room(page); await olderSaves(page, 'smed'); await again(page);
+  expect(await look(page)).toMatchObject({ people: 10, harald: true, sara: 'smed' }); await says(page, ROW.joined); await expect.poll(() => beside(page)).toEqual([]);
   await ctx.close();
 });
 
@@ -203,6 +265,18 @@ test('a change on its way when the page closes is there at the next start, also 
   await cut({ ...LISA, occupation: 'piga' }); await page.goto('about:blank'); await page.goto('/robots.txt'); expect(await beside(page)).toEqual(['klansagan-v1-reserve']);
   await page.evaluate((id) => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); l.active = id; localStorage.setItem('klansagan-shares', JSON.stringify(l)); }, id);
   await page.goto('/'); await ready(page); await job(page, 'smed'); await page.evaluate(() => app.Share.switchTo(null)); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga'); await expect(row(page)).toBeHidden();
+  await ctx.close();
+});
+
+test('a save that fails late does not take the place of a later one', async ({ browser }) => {
+  const { ctx, page } = await somebody(browser);
+  await page.evaluate(async (lisa) => {
+    const moment = () => new Promise((r) => setTimeout(r, 50)); let refuse;
+    app.IDB.aput = () => new Promise((_, no) => { refuse = no; }); app.Store.put(lisa); app.Store.saveNow(); await moment();
+    app.Store.put({ ...lisa, occupation: 'piga' }); dispatchEvent(new Event('pagehide')); // the page closes with one save on its way and a later one waiting
+    app.IDB.aput = () => new Promise(() => {}); refuse(new DOMException('No room', 'QuotaExceededError')); await moment();
+  }, LISA);
+  await again(page); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga');
   await ctx.close();
 });
 

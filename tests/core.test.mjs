@@ -259,6 +259,13 @@ describe('saved copies of an archive', () => {
     expect(r.changed).toBe(true);
     expect(joinCopies(r.data, b)).toEqual({ data: r.data, changed: false }); // b has nothing that is not there
   });
+  it('says so too when all that happens is that something comes back', () => {
+    const doc = (id, updatedAt) => ({ id, updatedAt }), at = '2026-12-27T12:00', a = { persons: { x: doc('x', '2026-12-27T11:00'), y: doc('y', '2026-12-27T13:00') } };
+    const left = (...ids) => ({ persons: Object.fromEntries(ids.map((id) => [id, a.persons[id]])), mark: { at } });
+    expect(joinCopies(a, left('y'))).toEqual({ data: expect.objectContaining(a), changed: true }); // b was saved without x, that had not been touched since
+    expect(joinCopies(a, left('x'))).toEqual({ data: expect.objectContaining(a), changed: false }); // y is from after that
+    expect(joinCopies(a, { persons: { y: a.persons.y } }).changed).toBe(true); // without a mark nobody knows when
+  });
 });
 
 describe('createHistory', () => {

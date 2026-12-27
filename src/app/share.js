@@ -41,7 +41,9 @@ const Share={
    * version is only fetched again. Ahead of the database it would make what is published look undone here, ready to be undone for everybody.
    */
   stored:{},
-  save(){const trees=Object.fromEntries(Object.entries(this.st.trees).map(([id,t])=>[id,{...t,...this.stored[id]}])); try{localStorage.setItem('klansagan-shares',JSON.stringify({...this.st,trees}));}catch(e){}},
+  /** What the list says of a tree. One that the database has not taken has no version there. */
+  listed(id){return this.stored[id]||{version:0,base:null};},
+  save(){const trees=Object.fromEntries(Object.entries(this.st.trees).map(([id,t])=>[id,{...t,...this.listed(id)}])); try{localStorage.setItem('klansagan-shares',JSON.stringify({...this.st,trees}));}catch(e){}},
   /** The database has taken a copy of a tree with this mark. */
   confirmed(id,{version,base}){const was=this.stored[id]; if(!id||was&&was.version===version&&was.base===base) return; this.stored[id]={version,base}; this.save();},
   enabled(){return !!this.cfg.supabaseUrl&&Store.mode!=='db';},
@@ -230,8 +232,10 @@ const Share={
   /** Fetch the latest version and merge in any unpublished local changes. */
   async pull(quiet){
     const t=this.cur(); if(!t) return {conflicts:[]};
+    if(Store.demo){ if(!quiet) toast('Stäng exemplet först.'); return {conflicts:[]}; }
     let v; try{ v=await this.fetchVersion(this.st.active,t); }catch(e){ if(e.code==='key'){ t.stale=true; this.save(); this.newer=false; this.updateStatus(); if(!quiet) toast(e.message,8000); return {conflicts:[]}; }
       if(quiet) throw e; toast(failed('Kunde inte hämta den nya versionen',e,'Den nya versionen går att hämta senare.'),6000); return {conflicts:[]}; }
+    if(this.cur()!==t||Store.demo) return {conflicts:[]}; // another archive has been opened meanwhile, or the example: it does not belong there
     if(v.lost){ delete t.e; t.lostEdit=true; this.save(); this.applyRole(); Store.lockedOut(this.ownTree()); toast('Redigeringslänken till det här trädet har bytts ut. Du kan fortfarande läsa det, men be om den nya länken för att kunna ändra.',9000); }
     const theirs=v.data;
     const mine=this.archive(), hadLocal=this.recount()>0, oldBase=t.base, oldVer=t.version;

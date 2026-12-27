@@ -65,8 +65,16 @@ const lsText=x=>{try{return localStorage.getItem(x);}catch(e){return null;}};
 const lsGet=x=>{try{return JSON.parse(lsText(x)||'null');}catch(e){return null;}};
 const lsPut=(x,text)=>{try{localStorage.setItem(x,text); return true;}catch(e){return false;}};
 const lsDel=x=>{try{localStorage.removeItem(x);}catch(e){}};
-/** Note which archives the database has, so that one it cannot read is not taken for one that does not exist. */
-function noteInDb(k,c){ const all=lsGet(IN_DB)||[], has=Object.keys(c&&c.persons||{}).length>0; if(all.includes(k)!==has) lsPut(IN_DB,JSON.stringify(has?[...all,k]:all.filter(x=>x!==k))); }
+/**
+ * Which archives the database has, as far as is known, so that one it cannot read is not taken for one that does not exist. The first time there
+ * is no note of it, but a backup of the user's own archive, a reminder to save one or a tree shared from it tells, if there is no copy outside.
+ */
+function inDb(){
+  let all=lsGet(IN_DB); if(all) return all; const own='klansagan-v1';
+  all=!outside(own).some(lsText)&&(['klansagan-backup-'+own,'klansagan-backup-nudged'].some(lsText)||Object.values(Share.st.trees).some(t=>t.created))?[own]:[];
+  lsPut(IN_DB,JSON.stringify(all)); return all;
+}
+function noteInDb(k,c){ const all=inDb(), has=Object.keys(c&&c.persons||{}).length>0; if(all.includes(k)!==has) lsPut(IN_DB,JSON.stringify(has?[...all,k]:all.filter(x=>x!==k))); }
 /**
  * What this page knows about the copies of an archive. k, id: its place, and its id if it is a shared tree. on: the copy the database had.
  * read: could the database be read? missed: it has an archive that could not be. spare: the number of the copy in the reserve, if this
@@ -93,7 +101,7 @@ const Store={
     }else{
       this.mode='local';
       const j=Share.pendingJoin; if(j){Share.pendingJoin=null; await Share.join(j);}
-      await this.loadLocal(); this.loaded=true; purgeLegacyDemo(); applyView();
+      await this.loadLocal(); purgeLegacyDemo(); applyView();
       if(j&&j.person&&!Share.waiting&&Share.st.active===j.id) Share.arrive(j.person);
       // IndexedDB is asynchronous and may not finish while a page closes, so what it has not confirmed is also put in the reserve.
       const flush=()=>{ if(this._want>this._kept) this.saveNow(true); };
@@ -125,10 +133,11 @@ const Store={
   async loadLocal(){
     const id=Share.st.active, t=id?Share.st.trees[id]:null, h=this.open(Share.lsKey(),id);
     this.unread=true; Object.assign(ALL,cols(null)); Hist.clear(); // until it has been read there is nothing here to count, publish or save
-    const listed=t&&{version:t.version,base:t.base}, goes=c=>c.mark&&c.mark.version!==undefined?c.mark:listed; // one without a mark goes with the version in the list
+    const goes=c=>c.mark&&c.mark.version!==undefined?c.mark:Share.listed(id); // one without a mark goes with the version in the list
     let c=null, at=null, save=false;
     try{ c=await IDB.aget(h.k)||null; noteInDb(h.k,c); }catch(e){ console.warn('The archive could not be read',e); h.read=false; }
     if(h!==this.here) return; // another one was opened in the meantime
+    this.loaded=true;
     if(c){ at=goes(c); h.on=KinCore.copyId(c); if(t) Share.stored[id]={version:at.version,base:at.base}; if(c.mark) this.n=Math.max(this.n,c.mark.n); }
     /** Take in a copy from outside the database. False if it has nothing that is not there already. */
     const take=o=>{
@@ -144,7 +153,7 @@ const Store={
       if(u&&u.k===h.k&&u.data){ if(take(u.data)) h.old.push(UNSAVED); else lsDel(UNSAVED); }
       if(r){ if(r.mark){ this.n=Math.max(this.n,r.mark.n); if(!h.read) h.on=r.mark.on; } if(take(r)) h.spare=0; else lsDel(reserve(h.k)); }
     }
-    const known=(lsGet(IN_DB)||[]).includes(h.k);
+    const known=inDb().includes(h.k);
     if(!c&&(h.read||!known)){ const old=outside(h.k).filter(x=>lsGet(x)); if(old.length){ c=lsGet(old[0]); at=goes(c); h.old.push(...old); save=true; } }
     h.missed=!h.read&&(known||!!t&&!c);
     if(h.missed&&!c){ this.canEdit=false; return; }
@@ -154,10 +163,10 @@ const Store={
   },
   /** Go on without an archive that cannot be read: with an empty one, or with the published version of a shared tree. What is done now waits in the reserve. */
   async goOn(){
-    const t=Share.st.trees[Share.st.active]; this.unread=false; Share.applyRole();
+    const h=this.here, t=Share.st.trees[Share.st.active]; this.unread=false; Share.applyRole();
     if(t){ // it is on its way, and not empty: "loading" until it is here
       this.loaded=false; renderAll(); t.version=0; t.base=null; await Share.pull().catch(e=>console.error(e)); this.loaded=true;
-      if(!t.version){ this.unread=true; this.canEdit=false; }
+      if(!t.version&&h===this.here){ this.unread=true; this.canEdit=false; }
     }
     applyView(); Share.updateStatus(); renderAll(true);
   },
@@ -167,7 +176,7 @@ const Store={
     let place='';
     if(h.read) try{ await IDB.aput(h.k,c); place='db'; }catch(e){ console.warn('The database did not take the archive',e); }
     if(place){ if(h.spare!==null&&h.spare<=c.mark.n){ lsDel(reserve(h.k)); h.spare=null; } noteInDb(h.k,c); Share.confirmed(h.id,c.mark); }
-    else if(h.spare===c.mark.n||this.toReserve(h,c)) place='reserve';
+    else if(h.spare>=c.mark.n||this.toReserve(h,c)) place='reserve'; // what is there is this copy, or a later one
     if(place){ h.old.forEach(lsDel); h.old=[]; }
     h.place=place; updateSaveBar(); return place;
   },
@@ -207,8 +216,8 @@ const Store={
     if(!this._persistAsked&&Object.keys(ALL.persons).length&&navigator.storage&&navigator.storage.persist){this._persistAsked=true; navigator.storage.persisted().then(y=>y||navigator.storage.persist()).catch(()=>{});}
     return this._saving;
   },
-  /** Is the open archive saved as it is now? What waits to be saved is saved first. */
-  async settled(){ await (this._want>this._kept?this.saveNow():this._saving); return this._want<=this._kept; },
+  /** Is the open archive saved as it is now? What waits to be saved is saved first, and so is what is changed meanwhile. */
+  async settled(){ await this._saving; while(this._want>this._kept&&await this.saveNow()); return this._want<=this._kept; },
   async write(id,fn){
     const prev=this.chains[id]||Promise.resolve();
     const next=prev.catch(()=>{}).then(fn);
