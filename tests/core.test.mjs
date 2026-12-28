@@ -206,6 +206,17 @@ describe('sharing: merge and encryption', () => {
     expect(r.conflicts).toEqual([]);
     expect(core.merge3(bh, { persons: base.persons }, { persons: base.persons }).data.comments).toEqual({});
   });
+  it('tells whether anything came from the other side, and whether anything here is not there', () => {
+    const { a, b, c } = base.persons, n = { id: 'n', given: 'Ny' }, came = (mine, theirs) => { const { took, left } = core.merge3(bh, { persons: mine }, { persons: theirs }); return { took, left }; };
+    expect(came({ a, b, c }, { a, b, c })).toEqual({ took: false, left: false });
+    expect(came({ a, b, c }, { a, b, c, n })).toEqual({ took: true, left: false });
+    expect(came({ a, b, c }, { a, b })).toEqual({ took: true, left: false }); // removed there
+    expect(came({ a, b }, { a, b, c })).toEqual({ took: false, left: true }); // removed here
+    expect(came({ a, b, c, n }, { a, b, c, n: { ...n } })).toEqual({ took: false, left: false }); // the same change in both
+    expect(came({ a: { ...a, updatedAt: '3' }, b, c }, { a: { ...a, updatedAt: '2' }, b })).toEqual({ took: true, left: true });
+    // nothing to tell what they were made from: then everything that any of them has stays
+    const none = core.hashArchive(null); expect(Object.keys(none)).toEqual(core.COLS); expect(Object.keys(core.merge3(none, { persons: { a } }, { persons: { b } }).data.persons).sort()).toEqual(['a', 'b']);
+  });
   it('round-trips encrypted data and rejects the wrong key', async () => {
     const key = core.newKey();
     const payload = await core.encryptJSON(base, key);
@@ -265,6 +276,56 @@ describe('saved copies of an archive', () => {
     expect(joinCopies(a, left('y'))).toEqual({ data: expect.objectContaining(a), changed: true }); // b was saved without x, that had not been touched since
     expect(joinCopies(a, left('x'))).toEqual({ data: expect.objectContaining(a), changed: false }); // y is from after that
     expect(joinCopies(a, { persons: { y: a.persons.y } }).changed).toBe(true); // without a mark nobody knows when
+  });
+});
+
+describe('two tabs', () => {
+  const { follows, joinLists } = core;
+  it('knows whether a copy that another tab has saved is made from the one this tab has', () => {
+    const mark = (page, n, on) => ({ page, n, on });
+    expect(follows(mark('b', 6, 'a:5'), 'a:5')).toBe(true);
+    expect(follows(mark('b', 9, 'c:7'), 'a:5')).toBe(true); // from one that was made from it
+    expect(follows(mark('a', 6, 'x:1'), 'a:5')).toBe(true); // the page that saved it has saved again
+    expect(follows(mark('b', 1, ''), '')).toBe(true); // the first copy there is
+    const plain = core.copyId({ persons: {} }); expect(follows(mark('b', 1, plain), plain)).toBe(true); expect(follows(mark('b', 2, 'b:1'), plain)).toBe(true);
+  });
+  it('does not follow one that was made without looking', () => {
+    const mark = (page, n, on) => ({ page, n, on });
+    expect(follows(undefined, 'a:5')).toBe(false); expect(follows(undefined, core.copyId({ persons: {} }))).toBe(false); // no mark: an older version of the app
+    expect(follows(mark('b', 9, 'x:1'), 'a:5')).toBe(false); // the first version with marks wrote what it had opened, however much it had saved since
+    expect(follows(mark('b', 1, ''), 'a:5')).toBe(false); // a tab that could not read the archive
+  });
+
+  const tree = (o) => ({ v: 2, r: 'r1', e: 'e1', keys: [], created: '2026-01-01', version: 1, base: { persons: { a: '1' } }, uploaded: {}, ...o });
+  const list = (trees, o = {}) => ({ active: null, trees, name: 'Adam', ...o });
+  const join = (was, mine, now) => joinLists(list({ t: was }), list({ t: mine }), list({ t: now })).trees.t;
+  it('keeps every tree that any of them has, and which one this tab has open', () => {
+    const was = list({ t: tree() }), mine = list({ t: tree(), a: tree({ r: 'ra' }) }, { active: 'a' }), now = list({ t: tree(), b: tree({ r: 'rb' }) }, { active: 'b', name: 'Adam E' });
+    expect(joinLists(was, mine, now)).toEqual({ active: 'a', name: 'Adam E', trees: { t: tree(), a: tree({ r: 'ra' }), b: tree({ r: 'rb' }) } });
+    expect(joinLists(was, was, list({}))).toEqual(was); // an older version of the app that had not heard of it
+  });
+  it('takes each thing from the tab that changed it', () => {
+    expect(join(tree(), tree({ me: 'p1' }), tree({ news: { since: '1' }, version: 2, base: { persons: { a: '2' } } }))).toEqual(tree({ me: 'p1', news: { since: '1' }, version: 2, base: { persons: { a: '2' } } }));
+    expect(join(tree({ news: { since: '1' } }), tree({ news: { since: '1' } }), tree())).toEqual(tree()); // read there
+    expect(join(tree({ news: { since: '1' } }), tree(), tree({ news: { since: '1' }, me: 'p1' }))).toEqual(tree({ me: 'p1' })); // read here
+    expect(join(tree(), tree({ version: 3, base: { persons: { a: '3' } } }), tree({ version: 2, base: { persons: { a: '2' } } }))).toMatchObject({ version: 3, base: { persons: { a: '3' } } });
+    expect(join(tree(), tree({ version: 3 }), tree({ version: 2, base: { persons: { a: '2' } } }))).toMatchObject({ version: 3, base: { persons: { a: '1' } } }); // never a version with the hashes of another
+    expect(join(tree(), tree({ uploaded: { a: 1 } }), tree({ uploaded: { b: 1 } })).uploaded).toEqual({ a: 1, b: 1 });
+  });
+  it('never gives up a later key for an earlier one', () => {
+    const rekeyed = tree({ e: 'e2', keys: ['r1', 'e1'] }), out = tree({ e: undefined, lostEdit: true }), again = { v: 2, r: 'r1', e: 'e3', keys: ['r1', 'e1'], joined: '2026-02-01', version: 3, base: {}, uploaded: {} };
+    for (const [mine, now] of [[tree(), rekeyed], [rekeyed, tree()]]) for (const was of [tree(), mine, now]) expect(join(was, mine, now)).toMatchObject({ r: 'r1', e: 'e2', keys: ['r1', 'e1'] });
+    expect(join(tree(), tree(), out)).toEqual(tree({ e: undefined, lostEdit: true })); expect(join(tree(), out, tree({ me: 'p1' }))).toEqual(tree({ e: undefined, lostEdit: true, me: 'p1' })); // locked out in one of them
+    expect(join(tree(), out, rekeyed).e).toBe('e2'); // it was this browser that changed the link
+    for (const [mine, now] of [[again, out], [out, again]]) { const t = join(out, mine, now); expect(t).toMatchObject({ e: 'e3', joined: '2026-02-01' }); expect(t).not.toHaveProperty('lostEdit'); } // a new link has been opened in one of them
+    expect(join({ key: 'k', version: 1 }, { v: 2, r: 'r2', e: 'e2', keys: ['k'], version: 2 }, { key: 'k', version: 1 })).toEqual({ v: 2, r: 'r2', e: 'e2', keys: ['k'], version: 2 }); // a tree from before there were read-only links
+    // what a key has replaced says more than when a link was opened, or how many older keys there are
+    const late = tree({ joined: '2026-02-02' }), knows = tree({ keys: ['k0', 'k1', 'k2'] }), read = tree({ r: 'r2', keys: ['r1', 'e1'] }), after = tree({ r: 'r2', e: 'e2', keys: ['r1', 'e1', 'r2'] });
+    for (const [old, next] of [[late, rekeyed], [knows, rekeyed], [late, read], [knows, read], [read, after], [rekeyed, tree({ e: 'e3', keys: ['r1', 'e1', 'e2'] })]]) for (const [mine, now] of [[old, next], [next, old]]) for (const was of [tree(), mine, now]) { const { r, e } = join(was, mine, now); expect({ r, e }).toEqual({ r: next.r, e: next.e }); }
+  });
+  it('is the same as what is there, down to the letter, when nothing here is newer', () => {
+    const now = list({ t: { version: 2, base: null, ...tree({ version: 2, base: null }), me: 'p1' } }), was = list({ t: tree() });
+    expect(JSON.stringify(joinLists(was, was, now))).toBe(JSON.stringify(now));
   });
 });
 

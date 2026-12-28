@@ -1,9 +1,9 @@
 /* Släktsagan · demo.js — The Swedish royal houses example, from Gustav Vasa to today (in memory only). */
-import { mapState } from './map.js?v=77';
-import { VIEWS, renderAll } from './router.js?v=77';
-import { ALL, applyView, archiveData, ui } from './state.js?v=77';
-import { Hist, Store } from './store.js?v=77';
-import { $, clone, toast, uid } from './util.js?v=77';
+import { mapState } from './map.js?v=78';
+import { VIEWS, renderAll } from './router.js?v=78';
+import { ALL, applyView, archiveData, ui } from './state.js?v=78';
+import { Hist, Store } from './store.js?v=78';
+import { $, clone, toast, uid } from './util.js?v=78';
 
 /* ============ Demo ============ */
 /* Portraits in the example: person id → caption. The files are examples/portraits/<id>.jpg, and portraits.json beside
@@ -293,7 +293,7 @@ function loadDemo(name){
 }
 function exitDemo(quiet){
   const d=Store.demo; if(!d) return;
-  Store.demo=null; Object.assign(ALL,d.saved); Hist.clear();
+  Store.demo=null; Object.assign(ALL,d.saved); Hist.clear(); Store.look();
   ui.viewId=d.viewId&&ALL.views[d.viewId]?d.viewId:null; ui.focus=d.focus; Object.assign(ui,d.tree); ui.sel=null; ui.treeKey=null;
   applyView();
   if(quiet) return;

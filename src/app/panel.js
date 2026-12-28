@@ -1,17 +1,17 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=77';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=77';
-import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=77';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=77';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=77';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=77';
-import { logSection } from './research.js?v=77';
-import { linkModal } from './start.js?v=77';
-import { ALL, S, ui } from './state.js?v=77';
-import { Hist, Store } from './store.js?v=77';
-import { openCard } from './theme.js?v=77';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=77';
-import { fillNames, hideModal } from './views.js?v=77';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=78';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=78';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=78';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=78';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=78';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=78';
+import { logSection } from './research.js?v=78';
+import { linkModal } from './start.js?v=78';
+import { ALL, KIND, S, ui } from './state.js?v=78';
+import { Hist, Store } from './store.js?v=78';
+import { openCard } from './theme.js?v=78';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=78';
+import { fillNames, hideModal } from './views.js?v=78';
 
 /* ============ PANEL ============ */
 function renderPanel(){
@@ -157,6 +157,14 @@ function bindVoices(root,o){
     a.onplay=()=>b.textContent='❚❚'; a.onpause=a.onended=()=>b.textContent='▶'; b.textContent='❚❚'; a.play().catch(()=>{});});
   root.querySelectorAll('[data-vedit]').forEach(b=>b.onclick=e=>{e.stopPropagation(); voiceEdit(o,+b.dataset.vedit);});
 }
+/**
+ * A photo, document or voice memory (m, number i of o) that is open here, in its person, place or source as that is now: since it was opened, another tab
+ * may have changed that. Gives [a copy to change and save, the file in it, its number], or nothing, and says so, if the file is gone.
+ */
+function fileNow(o,m,i){
+  const c=clone(ALL[KIND[o.kind]][o.id]||{}), files=c.media||[], at=files[i]&&files[i].url===m.url?i:files.findIndex(x=>x.url===m.url);
+  if(at<0){ toast('Filen är redan borttagen.'); return []; } return [c,files[at],at];
+}
 function voiceEdit(o,i){
   const m=o.media[i], imgs=(o.media||[]).filter(isImg);
   modal(`<h3>Röstminne</h3>
@@ -164,8 +172,8 @@ function voiceEdit(o,i){
     ${imgs.length?`<div class="f"><span class="lab">Hör till bild</span><div class="vimgs"><label class="vimg"><input type="radio" name="veI" value="" ${!m.forImg?'checked':''}><span>Ingen</span></label>${imgs.map(x=>`<label class="vimg"><input type="radio" name="veI" value="${esc(x.url)}" ${m.forImg===x.url?'checked':''}><img src="${esc(thumbUrl(x))}" alt=""></label>`).join('')}</div></div>`:''}
     <div class="foot"><button class="btn ghost danger" id="veDel" style="margin-right:auto">Ta bort</button><button class="btn" data-x>Avbryt</button><button class="btn primary" data-ok>Spara</button></div>`,
   (ov,close)=>{const q=x=>ov.querySelector(x); q('[data-x]').onclick=close;
-    q('[data-ok]').onclick=()=>{const c=clone(o); const mm=c.media[i]; mm.caption=q('#veT').value.trim(); const r=ov.querySelector('[name=veI]:checked'); if(r){ if(r.value) mm.forImg=r.value; else delete mm.forImg; } Store.put(c); close();};
-    q('#veDel').onclick=()=>{close(); confirmBox('Ta bort röstminnet?','Inspelningen tas bort ur arkivet.','Ta bort',()=>{const c=clone(o); c.media.splice(i,1); Store.put(c);});};});
+    q('[data-ok]').onclick=()=>{const [c,mm]=fileNow(o,m,i); if(c){ mm.caption=q('#veT').value.trim(); const r=ov.querySelector('[name=veI]:checked'); if(r){ if(r.value) mm.forImg=r.value; else delete mm.forImg; } Store.put(c); } close();};
+    q('#veDel').onclick=()=>{close(); confirmBox('Ta bort röstminnet?','Inspelningen tas bort ur arkivet.','Ta bort',()=>{const [c,,at]=fileNow(o,m,i); if(c){ c.media.splice(at,1); Store.put(c); }});};});
 }
 async function saveVoice(o,blob,{duration,caption,forImg}){
   if(blob.size>2600000) throw new Error('inspelningen är för stor (max cirka 10 minuter)');
@@ -243,6 +251,7 @@ function bindPanel(){
 }
 function bindPersonPanel(p){
   const pn=$('#panel'); const a=s=>pn.querySelector(s);
+  const now=()=>clone(P(p.id)); // p is as when the panel was drawn: since then, somebody may have written in the notes, or done something in another tab
   pn.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
     const act=b.dataset.act;
     if(act==='focus'){setFocus(p.id);ui.treeKey=null; if(ui.view!=='trad') location.hash='trad'; else renderAll();}
@@ -263,11 +272,11 @@ function bindPersonPanel(p){
   pn.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
     if(b.dataset.add==='sibling'&&!p.fatherId&&!p.motherId){toast(`Syskon kopplas via föräldrarna. Lägg först till far eller mor till ${fullName(p)}.`,5000);return;}
     openPersonModal(null,{rel:b.dataset.add,of:p.id});});
-  pn.querySelectorAll('[data-unlink]').forEach(b=>b.onclick=()=>{const q=clone(p); q[b.dataset.unlink]=''; Store.put(q);});
-  pn.querySelectorAll('[data-unspouse]').forEach(b=>b.onclick=()=>{const o=P(b.dataset.unspouse); const q=clone(p); q.spouseIds=(q.spouseIds||[]).filter(x=>x!==o.id); Store.put(q,{silent:true}); if(o){const r=clone(o); r.spouseIds=(r.spouseIds||[]).filter(x=>x!==p.id); Store.put(r,{silent:true});} renderAll();});
+  pn.querySelectorAll('[data-unlink]').forEach(b=>b.onclick=()=>{const q=now(); q[b.dataset.unlink]=''; Store.put(q);});
+  pn.querySelectorAll('[data-unspouse]').forEach(b=>b.onclick=()=>{const o=P(b.dataset.unspouse); const q=now(); q.spouseIds=(q.spouseIds||[]).filter(x=>x!==o.id); Store.put(q,{silent:true}); if(o){const r=clone(o); r.spouseIds=(r.spouseIds||[]).filter(x=>x!==p.id); Store.put(r,{silent:true});} renderAll();});
   pn.querySelectorAll('[data-editev]').forEach(b=>b.onclick=()=>{const o=b.dataset.evowner?P(b.dataset.evowner):p; eventForm(o,(o.events||[]).find(e=>e.id===b.dataset.editev),p);});
-  pn.querySelectorAll('[data-delcite]').forEach(b=>b.onclick=()=>{const q=clone(p); q.citations=(q.citations||[]).filter(c=>c.id!==b.dataset.delcite); Store.put(q);});
-  const nt=a('#notes'); if(nt) nt.onblur=()=>{if((p.notes||'')!==nt.value){const q=clone(P(p.id)); q.notes=nt.value; Store.put(q,{silent:true}); $('#notesHint').textContent='Sparat ✓';}};
+  pn.querySelectorAll('[data-delcite]').forEach(b=>b.onclick=()=>{const q=now(); q.citations=(q.citations||[]).filter(c=>c.id!==b.dataset.delcite); Store.put(q);});
+  const nt=a('#notes'); if(nt) nt.onblur=()=>{const now=P(p.id); if(now&&(p.notes||'')!==nt.value){const q=clone(now); q.notes=nt.value; Store.put(q,{silent:true}); nt.defaultValue=nt.value; $('#notesHint').textContent='Sparat ✓';}};
 }
 function placeOptions(){return `<datalist id="dlPlaces">${Object.values(S.places).sort((a,b)=>a.name.localeCompare(b.name,'sv')).map(pl=>`<option value="${esc(pl.name)}">`).join('')}</datalist>`;}
 function personOptions(exclude){return `<datalist id="dlPersons">${Object.values(S.persons).filter(x=>x.id!==exclude).map(x=>{const l=personLabel(x);return `<option value="${esc(l)}">`;}).join('')}</datalist>`;}
@@ -375,4 +384,4 @@ async function shrinkImage(file,max=2400,q=.88){
     const d=await enc(cv,qq); if(d.length<2.6e6||m===1600) return d; }
 }
 
-export { isHeic, isPhotoFile, photoAccept, renderPanel, closeBtn, E, relRow, personPanel, fmtDur, commentsFor, openQuestions, openCount, ago, myName, commentSection, nameColor, addComment, bindComments, voiceRows, voiceSection, bindVoices, voiceEdit, saveVoice, audioDuration, recordModal, mediaSection, bindPanel, bindPersonPanel, placeOptions, personOptions, personByLabel, eventForm, citeLinks, citeForm, shrinkImage };
+export { isHeic, isPhotoFile, photoAccept, renderPanel, closeBtn, E, relRow, personPanel, fmtDur, commentsFor, openQuestions, openCount, ago, myName, commentSection, nameColor, addComment, bindComments, voiceRows, voiceSection, bindVoices, fileNow, voiceEdit, saveVoice, audioDuration, recordModal, mediaSection, bindPanel, bindPersonPanel, placeOptions, personOptions, personByLabel, eventForm, citeLinks, citeForm, shrinkImage };

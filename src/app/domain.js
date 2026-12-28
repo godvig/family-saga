@@ -1,10 +1,10 @@
 /* Släktsagan · domain.js — Family logic on top of the store: names, places, relatives, ancestors, blobs and thumbnails. */
-import { loadImg } from './media.js?v=77';
-import { renderAll, select, setFocus } from './router.js?v=77';
-import { Share } from './share.js?v=77';
-import { ALL, S, applyView, bumpRev, ui } from './state.js?v=77';
-import { Store } from './store.js?v=77';
-import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=77';
+import { loadImg } from './media.js?v=78';
+import { renderAll, select, setFocus } from './router.js?v=78';
+import { Share } from './share.js?v=78';
+import { ALL, S, applyView, bumpRev, ui } from './state.js?v=78';
+import { Store } from './store.js?v=78';
+import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=78';
 
 /* ============ Domain helpers ============ */
 const P=id=>S.persons[id];
@@ -102,7 +102,14 @@ const IDB={_db:null,
   put(id,v){return this.tx('readwrite',st=>st.put(v,id));},
   /* the archive itself: a browser that has no IndexedDB at all keeps it in localStorage */
   async aget(k){return typeof indexedDB==='undefined'?JSON.parse(localStorage.getItem(k)||'null'):this.tx('readonly',st=>st.get(k),'archive');},
-  async aput(k,v){return typeof indexedDB==='undefined'?localStorage.setItem(k,JSON.stringify(v)):this.tx('readwrite',st=>st.put(v,k),'archive');},
+  /** Put v there, unless what is there is another copy than one that this page knows (same): then nothing is written, and that copy is the answer. */
+  async aswap(k,v,same){
+    let other=null; const swap=(d,put)=>{ other=d&&!same(d)?d:null; if(!other) put(); };
+    if(typeof indexedDB==='undefined') swap(JSON.parse(localStorage.getItem(k)||'null'),()=>localStorage.setItem(k,JSON.stringify(v)));
+    // reading and writing a large archive takes a moment each on a phone: with a question in between, whoever is using the page does not have to wait for both
+    else await this.tx('readwrite',st=>{const q=st.get(k); q.onsuccess=()=>swap(q.result,()=>{ st.getKey(k).onsuccess=()=>st.put(v,k); });},'archive');
+    return other;
+  },
 };
 const PIXEL='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const blobId=m=>m&&typeof m.url==='string'&&m.url.startsWith('kl:')?m.url.slice(3):null;
@@ -150,12 +157,13 @@ async function storeBlob(dataUrl){const id=KinCore.b64u(crypto.getRandomValues(n
 /** Move photos embedded in the data (older versions, imports) into the image store. */
 async function migrateInline(){
   if(Store.mode==='db'||typeof indexedDB==='undefined') return false; let n=0;
-  for(const col of ['persons','places','sources']) for(const o of Object.values(ALL[col])){
-    if(!(o.media||[]).some(m=>typeof m.url==='string'&&m.url.startsWith('data:'))) continue;
-    const map={};
+  for(const col of ['persons','places','sources']) for(const was of Object.values(ALL[col])){
+    if(!(was.media||[]).some(m=>typeof m.url==='string'&&m.url.startsWith('data:'))) continue;
+    const o=clone(was), map={}; // never the document itself: what is saved is compared with what it was (Store.takeIn)
     for(const m of o.media) if(typeof m.url==='string'&&m.url.startsWith('data:')){ try{const full=m.url; m.url='kl:'+await storeBlob(full); map[full]=m.url; if(isImg(m)){ m.thumb='kl:'+await storeBlob(await makeThumb(full)); m.tv=2; } delete m.local; n++;}catch(e){return false;} }
-    for(const m of o.media) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg]; }
-  if(n){ Store.saveNow(); }
+    for(const m of o.media) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg];
+    if(ALL[col][o.id]===was) ALL[col][o.id]=o; }
+  if(n){ applyView(); Store.saveNow(); }
   return n>0;
 }
 /** Give older photos a thumbnail, using full images already on this device. */

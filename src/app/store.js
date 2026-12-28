@@ -1,11 +1,11 @@
 /* Släktsagan · store.js — Saving and loading: undo/redo history, IndexedDB and the reserve beside it, the artifact database, photos and voice memories as blobs. */
-import { Backup, Unpub } from './backup.js?v=77';
-import { purgeLegacyDemo } from './demo.js?v=77';
-import { IDB, P, backfillThumbs, fullName, migrateInline } from './domain.js?v=77';
-import { renderAll } from './router.js?v=77';
-import { Share } from './share.js?v=77';
-import { ALL, COLS, KIND, applyView, cols, ui } from './state.js?v=77';
-import { $, clone, toast } from './util.js?v=77';
+import { Backup, Unpub } from './backup.js?v=78';
+import { purgeLegacyDemo } from './demo.js?v=78';
+import { IDB, P, backfillThumbs, fullName, migrateInline } from './domain.js?v=78';
+import { renderAll } from './router.js?v=78';
+import { Share } from './share.js?v=78';
+import { ALL, COLS, KIND, applyView, cols, ui } from './state.js?v=78';
+import { $, clone, toast } from './util.js?v=78';
 
 /* ============ Store ============ */
 /* ============ Undo / redo ============
@@ -57,7 +57,12 @@ function updateUndoBtns(){
    IndexedDB has one record per archive, the local one and every shared tree: its collections, and a mark that says which
    copy it is and, in a shared tree, what version it goes with (Mark in core.js). They are one record so that they never part.
    A copy that the database does not take is kept beside it, in localStorage: the reserve, one per archive. Every save tries
-   the database first, and the next start puts the two together. What could not be read is never written over. */
+   the database first, and the next start puts the two together. What could not be read is never written over.
+
+   The app can be open in several tabs, and each has the archive in memory. So a tab never writes over a copy that it does not
+   know: what another one has saved is taken in first (keep), and also when somebody goes back to the tab (look). The two are put
+   together as when a new version of a shared tree is fetched (merge3). An older version of the app writes without looking. What
+   it writes over is still here: this tab then stops, keeps it in the reserve, and says so (stop). */
 const UNSAVED='klansagan-unsaved', IN_DB='klansagan-in-db', reserve=k=>k+'-reserve';
 /** Where older versions of the app kept an archive outside the database: before it was moved there, or when it did not take it. */
 const outside=k=>k==='klansagan-v1'?[k,'kinsaga-v1','slaktarkivet-v1']:[k];
@@ -65,6 +70,8 @@ const lsText=x=>{try{return localStorage.getItem(x);}catch(e){return null;}};
 const lsGet=x=>{try{return JSON.parse(lsText(x)||'null');}catch(e){return null;}};
 const lsPut=(x,text)=>{try{localStorage.setItem(x,text); return true;}catch(e){return false;}};
 const lsDel=x=>{try{localStorage.removeItem(x);}catch(e){}};
+/** The collections of an archive in objects of their own, so that what is changed in one of the two is not changed in the other. */
+const apart=a=>Object.fromEntries(COLS.map(x=>[x,{...a[x]}]));
 /**
  * Which archives the database has, as far as is known, so that one it cannot read is not taken for one that does not exist. The first time there
  * is no note of it, but a backup of the user's own archive, a reminder to save one or a tree shared from it tells, if there is no copy outside.
@@ -76,12 +83,13 @@ function inDb(){
 }
 function noteInDb(k,c){ const all=inDb(), has=Object.keys(c&&c.persons||{}).length>0; if(all.includes(k)!==has) lsPut(IN_DB,JSON.stringify(has?[...all,k]:all.filter(x=>x!==k))); }
 /**
- * What this page knows about the copies of an archive. k, id: its place, and its id if it is a shared tree. on: the copy the database had.
- * read: could the database be read? missed: it has an archive that could not be. spare: the number of the copy in the reserve, if this
- * page may remove it. aside: what is in the reserve must stay as it is. old: what older versions left outside the database, now taken in.
- * place: where the latest copy is: 'db', 'reserve' or '' (nowhere). joined: as in the mark.
+ * What this page knows about the copies of an archive. k, id, t: its place, and its id and its entry in the list if it is a shared tree. ro: what is
+ * here is what readers see. on: the copy that the database had when it was last read or written, by copyId, and had: that copy, unless it is a reader's.
+ * read: could the database be read? missed: it has an archive that could not be. older: another tab has an older version of the app, so this one has stopped.
+ * took: the copy in the reserve that is taken in here and can be removed, by copyId. aside: what is in the reserve must stay as it is. old: what older versions
+ * left outside the database, now taken in. place: where the latest copy is: 'db', 'reserve' or '' (nowhere). joined: as in the mark.
  */
-const copiesOf=(k,id=null)=>({k,id,on:'',read:true,missed:false,spare:null,aside:false,old:[],place:'db',joined:false});
+const copiesOf=(k,id=null,t=null,ro=false)=>({k,id,t,ro,on:'',had:null,read:true,missed:false,older:false,took:'',aside:false,old:[],place:'db',joined:false});
 const Store={
   mode:'loading',col:null,demo:null,canEdit:true,isAdmin:true,myId:null,user:null,assets:null,downloads:null,chains:{},loaded:false,
   async init(){
@@ -105,7 +113,8 @@ const Store={
       if(j&&j.person&&!Share.waiting&&Share.st.active===j.id) Share.arrive(j.person);
       // IndexedDB is asynchronous and may not finish while a page closes, so what it has not confirmed is also put in the reserve.
       const flush=()=>{ if(this._want>this._kept) this.saveNow(true); };
-      addEventListener('pagehide',flush); document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); });
+      addEventListener('pagehide',flush); document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush(); else this.look(); }); addEventListener('focus',()=>{ this.look(); });
+      document.addEventListener('focusout',()=>setTimeout(()=>{ if(this._stale) this.show(); },300)); // a button that was pressed has had its click by then
       Share.updateStatus(); Share.startPolling();
       setTimeout(()=>Backup.remind(),5000);
       setTimeout(()=>Unpub.nudge((n,pl)=>`Välkommen tillbaka! Du har ${n} från förra gången som inte är publicerad${pl} än.`),1500);
@@ -125,79 +134,173 @@ const Store={
       this.loaded=true; if(!this._purged){this._purged=true; purgeLegacyDemo();} applyView(); renderAll();
     },err=>{clearTimeout(timer); setStatus('err','Kunde inte läsa data ('+err.code+')'); this.loaded=true; renderAll();});
   },
-  /** page, n: what the marks call this page load, and the number of its latest copy. _want, _kept: the changes, counted, and how many of them are saved somewhere. */
-  page:KinCore.newKey().slice(0,8), n:0, _want:0, _kept:0, _saving:Promise.resolve(''),
-  /** here: the copies of the open archive. unread: it is not here yet, or the browser does not give it out (renderUnread). */
+  /**
+   * page, n: what the marks call this page load, and the number of its latest copy. _want, _kept: the changes, counted, and how many of them are saved
+   * somewhere. _saving: what the database is asked for, one thing at a time, so that a save that has to try again never lands after a later one.
+   */
+  page:KinCore.newKey().slice(0,8), n:0, _want:0, _kept:0, _saving:Promise.resolve(''), _look:null, _stale:false,
+  /** here: the copies of the open archive. unread: it is not here yet, the browser does not give it out, or this tab has stopped (renderUnread). */
   here:copiesOf('klansagan-v1'), unread:false,
-  open(k,id){ this._kept=this._want; return this.here=copiesOf(k,id); },
+  open(k,id){ const t=id&&Share.st.trees[id]||null; this._kept=this._want; return this.here=copiesOf(k,id,t,Share.readOnly(t)); },
+  /** What version of a shared tree a copy goes with. One without a mark goes with the version in the list. */
+  goes(c,id){ return c.mark&&c.mark.version!==undefined?c.mark:Share.listed(id); },
   async loadLocal(){
-    const id=Share.st.active, t=id?Share.st.trees[id]:null, h=this.open(Share.lsKey(),id);
+    const h=this.open(Share.lsKey(),Share.st.active), {id,t}=h;
     this.unread=true; Object.assign(ALL,cols(null)); Hist.clear(); // until it has been read there is nothing here to count, publish or save
-    const goes=c=>c.mark&&c.mark.version!==undefined?c.mark:Share.listed(id); // one without a mark goes with the version in the list
     let c=null, at=null, save=false;
     try{ c=await IDB.aget(h.k)||null; noteInDb(h.k,c); }catch(e){ console.warn('The archive could not be read',e); h.read=false; }
     if(h!==this.here) return; // another one was opened in the meantime
-    this.loaded=true;
-    if(c){ at=goes(c); h.on=KinCore.copyId(c); if(t) Share.stored[id]={version:at.version,base:at.base}; if(c.mark) this.n=Math.max(this.n,c.mark.n); }
+    this.loaded=true; if(c){ at=this.goes(c,id); this.knows(h,c); }
     /** Take in a copy from outside the database. False if it has nothing that is not there already. */
     const take=o=>{
       const which=KinCore.pickCopy(c,o);
-      if(which==='other'){ c=o; at=goes(o); save=true; return true; }
-      const j=which==='both'&&!Share.readOnly(t)&&KinCore.joinCopies(c,o); if(!j||!j.changed) return false; // a reader has made no changes
-      if(t&&goes(o).version<at.version) at=goes(o); // counted from the older version, the next one that is fetched is merged as it should
+      if(which==='other'){ c=o; at=this.goes(o,id); save=true; return true; }
+      const j=which==='both'&&!h.ro&&KinCore.joinCopies(c,o); if(!j||!j.changed) return false; // a reader has made no changes
+      if(t&&this.goes(o,id).version<at.version) at=this.goes(o,id); // counted from the older version, the next one that is fetched is merged as it should
       c={...j.data,mark:{page:'',n:0,on:'',joined:true}}; save=true; return true;
     };
     h.aside=!!t&&!!t.lostEdit&&Share.ownTree(t);
     if(!h.aside){
       const u=lsGet(UNSAVED), r=lsGet(reserve(h.k));
       if(u&&u.k===h.k&&u.data){ if(take(u.data)) h.old.push(UNSAVED); else lsDel(UNSAVED); }
-      if(r){ if(r.mark){ this.n=Math.max(this.n,r.mark.n); if(!h.read) h.on=r.mark.on; } if(take(r)) h.spare=0; else lsDel(reserve(h.k)); }
+      if(r){ if(r.mark){ this.n=Math.max(this.n,r.mark.n); if(!h.read) h.on=r.mark.on; } if(take(r)) h.took=KinCore.copyId(r); else lsDel(reserve(h.k)); }
     }
     const known=inDb().includes(h.k);
-    if(!c&&(h.read||!known)){ const old=outside(h.k).filter(x=>lsGet(x)); if(old.length){ c=lsGet(old[0]); at=goes(c); h.old.push(...old); save=true; } }
+    if(!c&&(h.read||!known)){ const old=outside(h.k).filter(x=>lsGet(x)); if(old.length){ c=lsGet(old[0]); at=this.goes(c,id); h.old.push(...old); save=true; } }
     h.missed=!h.read&&(known||!!t&&!c);
     if(h.missed&&!c){ this.canEdit=false; return; }
     if(t){ t.version=c?at.version:0; t.base=c?at.base:null; } // a tree that the database has lost is fetched again: it is not one where everybody has been removed
-    Object.assign(ALL,cols(c)); h.joined=!!(c&&c.mark&&c.mark.joined); this.unread=false; Share.applyRole();
+    Object.assign(ALL,apart(c||{})); h.joined=!!(c&&c.mark&&c.mark.joined); this.unread=false; Share.applyRole();
     if(save) this.saveNow();
   },
   /** Go on without an archive that cannot be read: with an empty one, or with the published version of a shared tree. What is done now waits in the reserve. */
   async goOn(){
-    const h=this.here, t=Share.st.trees[Share.st.active]; this.unread=false; Share.applyRole();
+    const h=this.here, {t}=h; this.unread=false; Share.applyRole();
     if(t){ // it is on its way, and not empty: "loading" until it is here
       this.loaded=false; renderAll(); t.version=0; t.base=null; await Share.pull().catch(e=>console.error(e)); this.loaded=true;
       if(!t.version&&h===this.here){ this.unread=true; this.canEdit=false; }
     }
     applyView(); Share.updateStatus(); renderAll(true);
   },
-  mark(h,t){ return {at:new Date().toISOString(),page:this.page,n:++this.n,on:h.on,...(t?{version:t.version,base:t.base}:{}),...(h.joined?{joined:true}:{})}; },
-  /** Put a copy in the database, or beside it if it does not take it. Resolves to where the copy is. */
+  /** The open archive as it is now, also while the example is shown instead of it. */
+  archive(){ return apart(this.demo?this.demo.saved:ALL); },
+  mark(h,at=h.t){ return {at:new Date().toISOString(),page:this.page,n:++this.n,on:h.on,...(h.t?{version:at.version,base:at.base}:{}),...(h.joined?{joined:true}:{})}; },
+  copy(h){ return {...this.archive(),mark:this.mark(h)}; },
+  /** Has this page saved it? */
+  mine(c){ return !!c.mark&&c.mark.page===this.page; },
+  /** The database has the copy c, and what is here builds on it. */
+  knows(h,c){
+    const {version,base}=this.goes(c,h.id); if(h.id) Share.stored[h.id]={version,base}; if(c.mark) this.n=Math.max(this.n,c.mark.n);
+    h.on=KinCore.copyId(c); h.had=h.ro?null:c;
+  },
+  /** Can this browser no longer do the same with the tree as when it was opened here? Then a new link has been opened in another tab, or that tab has found the old one replaced. */
+  turned(h){ Share.look(); return h.ro!==Share.readOnly(h.t); },
+  /** … and what this browser has now is read from the start. */
+  async again(){
+    const {t}=this.here; if(Share.readOnly(t)&&t.lostEdit) Share.locked(t);
+    await this.loadLocal(); applyView(); ui.sel=null; ui.treeKey=null; Share.updateStatus(); renderAll(true);
+  },
+  queue(fn){ return this._saving=this._saving.then(fn).catch(e=>{console.error(e); return '';}); },
+  /**
+   * Put the copy c in the database, or beside it if it does not take it. What another tab has saved there is taken in first, and the open archive
+   * is copied again, as it is then. Resolves to where it is.
+   */
   async keep(h,c){
-    let place='';
-    if(h.read) try{ await IDB.aput(h.k,c); place='db'; }catch(e){ console.warn('The database did not take the archive',e); }
-    if(place){ if(h.spare!==null&&h.spare<=c.mark.n){ lsDel(reserve(h.k)); h.spare=null; } noteInDb(h.k,c); Share.confirmed(h.id,c.mark); }
-    else if(h.spare>=c.mark.n||this.toReserve(h,c)) place='reserve'; // what is there is this copy, or a later one
+    let place='', d=null;
+    for(let tries=9;tries--;){
+      if(this.turned(h)){ if(h===this.here&&!this.demo) await this.again(); return h.place; }
+      if(d&&!this.other(h,c,d)){ place='db'; break; } // it has everything that is here
+      if(h.older||!h.read) break;
+      if(h===this.here){ this.fromReserve(h); c=this.copy(h); } else c={...c,mark:this.mark(h,c.mark)};
+      try{ d=await IDB.aswap(h.k,c,x=>this.mine(x)||KinCore.copyId(x)===h.on); }catch(e){ console.warn('The database did not take the archive',e); break; }
+      if(!d){ noteInDb(h.k,c); Share.confirmed(h.id,c.mark); this.knows(h,c); this.tidy(h,c); place='db'; break; }
+    }
+    if(!place&&this.toReserve(h,c)) place='reserve';
     if(place){ h.old.forEach(lsDel); h.old=[]; }
     h.place=place; updateSaveBar(); return place;
+  },
+  /** Another tab has saved the copy d. Take it in. True if there is something here that it lacks. */
+  other(h,c,d){
+    const behind=h.ro?this.goes(d,h.id).version<h.t.version:Share.readOnly(Share.st.trees[h.id]||null); // a reader has nothing but a version, and an editor has more than was saved for a reader
+    if(!behind&&!h.ro&&!KinCore.follows(d.mark,h.on)){ this.stop(h); return true; }
+    const left=behind||this.takeIn(h,c,d,h.had); this.knows(h,d); this.tidy(h,d,!left); return left;
+  },
+  /**
+   * Put a copy that another tab has saved (o) together with what is here: the open archive, or the copy c of one that is not open. was: the copy
+   * that both were made from. Changed in both, the latest change counts. True if there is something here that o lacks.
+   */
+  takeIn(h,c,o,was){
+    const open=h===this.here, mine=!open?c:this.demo?this.demo.saved:ALL, at=open?h.t:c.mark, v=this.goes(o,h.id), said=x=>!!(x&&x.mark&&x.mark.joined);
+    const {data,took,left}=KinCore.merge3(KinCore.hashArchive(h.ro?mine:was),mine,o); Object.assign(mine,data);
+    if(h.t&&v.version>at.version){ at.version=v.version; at.base=v.base; if(open) Share.newer=false; }
+    if(h.joined===said(h.had)) h.joined=said(o);
+    if(open&&!this.demo){ applyView(); if(took){ Hist.clear(); this.show(); } Share.updateStatus(); updateSaveBar(); }
+    return left;
+  },
+  /** Show what has been taken in: when somebody looks at this tab, and when they have finished writing there, as a redraw would take that away. */
+  show(){
+    const gone=ui.sel&&ui.sel.type==='person'&&!P(ui.sel.id), fields=/** @type {any[]} */([...document.querySelectorAll('#view input.t,#view textarea,#panel input.t,#panel textarea')]);
+    this._stale=document.hidden||!gone&&fields.some(x=>x===document.activeElement||x.value!==x.defaultValue); if(!this._stale) renderAll();
+  },
+  /**
+   * An older version of the app, open in another tab, has saved over what is here, and would do it again. So this tab stops. What is done here goes into
+   * the reserve until somebody chooses to go on here (renderUnread). That is shown when the reserve has it.
+   */
+  stop(h){
+    h.older=true; if(h!==this.here) return;
+    this.unread=true; this.canEdit=false; Hist.clear(); Share.updateStatus(); setTimeout(()=>renderAll(true));
+  },
+  /** Somebody comes back to this tab, or it is about to ask the server: take in what other tabs have saved. */
+  look(){
+    if(this.mode!=='local') return Promise.resolve('');
+    return this._look=this._look||this.queue(async()=>{
+      const h=this.here; let d=null;
+      if(h.read&&!this.unread) try{ d=await IDB.aget(h.k)||null; }catch(e){ console.warn('The archive could not be read',e); }
+      if(h!==this.here) return '';
+      if(this.turned(h)){ if(!this.unread&&!this.demo) await this.again(); return ''; }
+      if(this.unread) return '';
+      if(d&&!this.mine(d)&&KinCore.copyId(d)!==h.on){
+        const own=this._want>this._kept||/^[^#]/.test(h.on), left=this.other(h,null,d); // a copy that the older version has made itself has nothing that it lacks
+        if(h.older?own:left) this.saveNow(); else if(!h.older){ this._kept=this._want; h.place='db'; updateSaveBar(); }
+      }
+      if(!h.older) this.fromReserve(h); if(this._stale) this.show(); return '';
+    }).finally(()=>{ this._look=null; });
+  },
+  /** The database has the copy c now. One in the reserve that is older than that is no longer needed, nor one that has been taken in here if c has all that is here. */
+  tidy(h,c,all=true){ const r=h.aside?null:lsGet(reserve(h.k)); if(r&&(KinCore.pickCopy(c,r)==='db'||all&&KinCore.copyId(r)===h.took)) lsDel(reserve(h.k)); },
+  /** Take in what another tab keeps in the reserve, if it was made from what this page knows. must: also if it was not, as it has to give way. */
+  fromReserve(h,c,must){
+    const r=h.aside||h.ro?null:lsGet(reserve(h.k)), id=KinCore.copyId(r); if(!r||this.mine(r)||id===h.took) return false;
+    const safe=KinCore.follows(r.mark,h.on); if(!safe&&!must) return false;
+    this.takeIn(h,c,r,safe?h.had:null); if(!safe) h.joined=true;
+    h.took=id; if(r.mark) this.n=Math.max(this.n,r.mark.n); return true;
   },
   /** Put a copy in the reserve. If there is no room, what older versions have left of the same archive gives way. */
   toReserve(h,c){
     if(h.aside) return false;
+    const r=lsGet(reserve(h.k)); if(r&&this.mine(r)&&r.mark.n>=c.mark.n) return true; // what is there is this copy, or a later one
+    if(this.fromReserve(h,c,true)) c=h===this.here?this.copy(h):{...c,mark:this.mark(h,c.mark)};
     const text=JSON.stringify(c), put=()=>lsPut(reserve(h.k),text); let ok=put();
     if(!ok){ const old=outside(h.k).map(x=>[x,lsText(x)]).filter(o=>o[1]!==null); old.forEach(([x])=>lsDel(x)); ok=old.length>0&&put(); if(!ok) old.forEach(([x,v])=>lsPut(x,v)); }
-    if(ok) h.spare=c.mark.n; return ok;
+    return ok;
   },
-  /** Save a shared tree that is not open: one just fetched by its link. mine: a reserve it already has can hold changes made here. */
+  /**
+   * Save a shared tree that is not open: one just fetched by its link. mine: this browser could change it until now, or has shared it. Then what waits
+   * to be published comes along, and a reserve is left as it is until the tree is opened.
+   */
   async saveTree(id,t,data,mine){
-    const h=copiesOf('klansagan-tree-'+id,id); try{ h.on=KinCore.copyId(await IDB.aget(h.k)); }catch(e){ h.read=false; }
-    h.aside=mine&&!!lsGet(reserve(h.k)); return this.keep(h,{...data,mark:this.mark(h,t)});
+    const h=copiesOf('klansagan-tree-'+id,id,t,Share.readOnly(t)), r=lsGet(reserve(h.k)); let d=null;
+    try{ d=await IDB.aget(h.k)||null; }catch(e){ h.read=false; }
+    if(d){ const at=this.goes(d,id); this.knows(h,d); if(mine&&!h.ro) data=KinCore.merge3(at.base,d,data).data; }
+    if(mine) h.aside=!!r; else h.took=KinCore.copyId(r);
+    return this.keep(h,{...data,mark:this.mark(h)});
   },
   /**
    * The edit link has been replaced: this browser can only read the tree from now on. What was kept beside the database has living people's
    * details, so it goes. In the browser that shared the tree (own) it stays, until the new link is opened there.
    */
   lockedOut(own){
-    const h=this.here, u=lsGet(UNSAVED); h.spare=null; h.aside=own; if(own) return;
+    const h=this.here, u=lsGet(UNSAVED); Object.assign(h,{ro:true,had:null,took:'',aside:own}); if(own) return;
     [reserve(h.k),...outside(h.k)].forEach(lsDel); if(u&&u.k===h.k) lsDel(UNSAVED);
   },
   saveLocal(){
@@ -206,12 +309,10 @@ const Store={
   },
   /** Save the open archive. Resolves to where it is: 'db', 'reserve' or '' (nowhere). closing: the page may be gone before the database is done. */
   saveNow(closing){
-    clearTimeout(this._lt); if(this.unread) return Promise.resolve('');
-    const h=this.here, a=this.demo?this.demo.saved:ALL, c={...Object.fromEntries(COLS.map(x=>[x,{...a[x]}])),mark:this.mark(h,Share.cur())};
-    const want=++this._want, kept=place=>{ if(place&&h===this.here) this._kept=Math.max(this._kept,want); return place; };
-    if(closing&&this.toReserve(h,c)) kept('reserve');
-    // one at a time, so that a save that has to try again never lands after a later one
-    this._saving=this._saving.then(()=>this.keep(h,c)).catch(e=>{console.error(e); return '';}).then(kept);
+    clearTimeout(this._lt); const h=this.here; if(this.unread&&!h.older) return Promise.resolve('');
+    const c=this.copy(h), want=++this._want, kept=place=>{ if(place&&h===this.here) this._kept=Math.max(this._kept,want); return place; };
+    if(closing&&!this.turned(h)&&this.toReserve(h,c)) kept('reserve');
+    this.queue(async()=>kept(await this.keep(h,c)));
     Share.changed();
     if(!this._persistAsked&&Object.keys(ALL.persons).length&&navigator.storage&&navigator.storage.persist){this._persistAsked=true; navigator.storage.persisted().then(y=>y||navigator.storage.persist()).catch(()=>{});}
     return this._saving;
@@ -276,15 +377,21 @@ const SAVE_SAYS={
 };
 function updateSaveBar(){
   const b=$('#saveBar'), h=Store.here; if(!b) return;
-  const say=Store.mode!=='local'||Store.demo||!Store.canEdit?'':!h.place?'lost':h.missed?'unread':h.place==='reserve'?'reserve':h.joined?'joined':'';
+  const say=Store.mode!=='local'||Store.demo||!Store.canEdit&&!h.older?'':!h.place?'lost':h.older?'':h.missed?'unread':h.place==='reserve'?'reserve':h.joined?'joined':'';
   if((b.dataset.say||'')===say) return; b.dataset.say=say; b.classList.toggle('on',!!say); if(!say){ b.innerHTML=''; return; }
   const [act,fn]={unread:['Försök igen',()=>Share.reload()],joined:['',()=>{Store.here.joined=false; updateSaveBar(); Store.saveNow();}]}[say]||['Spara säkerhetskopia',()=>Backup.save()];
   b.innerHTML=`<span>${SAVE_SAYS[say]}</span>`+(act?`<button class="btn">${act}</button>`:`<button class="iconbtn" title="Stäng" aria-label="Stäng"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>`);
   b.querySelector('button').onclick=fn;
 }
-/** Instead of every page when the browser does not give out an archive that it has: it must not look empty. */
+/** Instead of every page when the browser does not give out an archive that it has: it must not look empty. Or when this tab has stopped (Store.stop). */
 function renderUnread(v){
-  const t=Share.st.trees[Share.st.active];
+  const {t,older,place}=Store.here;
+  if(older){
+    v.innerHTML=`<div class="empty" role="alert"><h2>Släktsagan är öppen i en annan flik</h2>
+      <p>Den fliken har en äldre version av Släktsagan, som skriver över det du gör här. Stäng den och tryck sedan på ”Fortsätt här”.${place==='reserve'?' Det du har gjort här ligger kvar och läggs ihop med det som finns där.':''}</p>
+      <div class="acts"><button class="btn primary">Fortsätt här</button></div></div>`;
+    v.querySelector('button').onclick=()=>place?Share.reload():location.reload(); return; // the browser asks first if it is not saved anywhere
+  }
   v.innerHTML=`<div class="empty" role="alert"><h2>${t?'Trädet':'Arkivet'} går inte att läsa just nu</h2>
     <p>Webbläsaren lämnar inte ut det. Släktsagan har inte ändrat något i det. Försök igen, eller starta om webbläsaren.</p>
     <div class="acts"><button class="btn primary" data-retry>Försök igen</button><button class="btn" data-on>${t?'Hämta det publicerade trädet':'Börja med ett tomt arkiv så länge'}</button></div></div>`;

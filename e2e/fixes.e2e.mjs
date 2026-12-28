@@ -80,6 +80,22 @@ test('notes typed in the panel survive opening Redigera', async ({ page }) => {
   expect(await page.evaluate(() => app.P('maria').notes)).toBe('Bodde på Lidingö');
 });
 
+test('notes typed in the panel survive the other buttons there', async ({ page }) => {
+  await family(page);
+  await page.evaluate(async () => {
+    await app.Store.put({ kind: 'source', id: 's1', title: 'Påhittad bok', type: 'Övrigt' });
+    await app.Store.put({ kind: 'person', id: 'per', given: 'Per', surname: 'Påhittad', sex: 'M', spouseIds: ['maria'] });
+    await app.Store.put({ ...app.P('maria'), spouseIds: ['per'], citations: [{ id: 'c1', sourceId: 's1' }], media: [{ url: 'data:audio/webm;base64,AAAA', contentType: 'audio/webm', name: 'röst', caption: 'Röst' }] });
+    location.hash = 'trad'; app.select('person', 'maria');
+  });
+  const maria = () => page.evaluate(() => { const p = app.P('maria'); return [p.notes, p.citations.length, p.spouseIds.length, p.fatherId, p.media.map((m) => m.caption)]; });
+  await page.fill('#notes', 'Ett'); await page.click('#panel [data-delcite]'); expect(await maria()).toEqual(['Ett', 0, 1, 'an', ['Röst']]);
+  await page.fill('#notes', 'Två'); await page.click('#panel [data-unspouse]'); expect(await maria()).toEqual(['Två', 0, 0, 'an', ['Röst']]);
+  await page.fill('#notes', 'Tre'); await page.click('#panel [data-unlink=fatherId]'); expect(await maria()).toEqual(['Tre', 0, 0, '', ['Röst']]);
+  await page.fill('#notes', 'Fyra'); await page.click('#panel [data-vedit]'); await page.fill('#veT', 'Maria berättar'); await page.click('.modal [data-ok]'); expect(await maria()).toEqual(['Fyra', 0, 0, '', ['Maria berättar']]);
+  await page.fill('#notes', 'Fem'); await page.click('#panel [data-vedit]'); await page.click('#veDel'); await page.click('.modal [data-ok]'); expect(await maria()).toEqual(['Fem', 0, 0, '', []]);
+});
+
 test('brothers and sisters spread to both sides of the focus', async ({ page }) => {
   await family(page);
   const x = await page.evaluate(() => { const L = app.treeLayout(app.P('maria'), false); const at = (id) => L.nodes.find((n) => n.data.p && n.data.p.id === id).x; return [at('lena'), at('tommy')]; });

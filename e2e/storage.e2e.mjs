@@ -1,71 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, fakeServer, wire, importExample, jpeg } from './fixtures.mjs';
+import { test, expect, importExample, jpeg } from './fixtures.mjs';
+import { ROW, LISA, visitor, somebody, ready, again, broken, lose, fill, room, fillBeside, roomBeside, put, job, remove, look, inDb, beside, sharing, olderSaves, hold, view, toast, row, button, says } from './archive.mjs';
 
 /* When the browser's database refuses: nothing is lost, nothing looks undone, and the user is told.
    The browser itself does the refusing where it can be made to: a connection that is closed, a quota that is used up.
    Fictional people only. */
-
-const ROW = {
-  reserve: 'Webbläsaren kan inte spara i arkivet just nu. Dina ändringar ligger för sig i webbläsaren och läggs in när det går igen.',
-  unread: 'Arkivet går inte att läsa just nu. Det du gör sparas för sig i webbläsaren och läggs ihop med arkivet när det går igen.',
-  lost: 'Dina ändringar kunde inte sparas. Webbläsarens lagring kan vara full. De försvinner när du stänger sidan, så spara en säkerhetskopia.',
-  joined: 'Ändringar som inte hade kunnat sparas har lagts ihop med arkivet. Något du tagit bort kan ha kommit tillbaka.',
-};
-const LISA = { kind: 'person', id: 'p_lisa', given: 'Lisa', surname: 'Påhittad', sex: 'K', birthDate: '1850' };
-const ORIGIN = 'http://localhost:8123';
-
-/** Somebody with a browser of their own, that has room for 6 MB and whose database can be made not to open (broken). */
-async function visitor(browser, server = fakeServer()) {
-  const ctx = await browser.newContext(), page = await ctx.newPage(); await wire(page, server);
-  await ctx.addInitScript(() => {
-    const open = IDBFactory.prototype.open;
-    IDBFactory.prototype.open = function (...a) {
-      if (!sessionStorage.getItem('broken')) return open.apply(this, a);
-      const q = { error: new DOMException('Internal error opening backing store for indexedDB.open.', 'UnknownError') }; setTimeout(() => q.onerror(), 5); return q;
-    };
-  });
-  await page.goto('/robots.txt'); // the quota counts at once if it is set before anything has been saved
-  await (await ctx.newCDPSession(page)).send('Storage.overrideQuotaForOrigin', { origin: ORIGIN, quotaSize: 6_000_000 });
-  return { server, ctx, page };
-}
-/** … and the ten people of the example, shared or not. */
-async function somebody(browser, { share = false } = {}) {
-  const v = await visitor(browser); await importExample(v.page);
-  if (share) await v.page.evaluate(async () => { app.Share.st.name = 'Adam'; app.Share.save(); await app.Share.create(); });
-  await v.page.evaluate(() => app.Store.saveNow()); return v;
-}
-const ready = (page) => page.waitForFunction(() => typeof app !== 'undefined' && app.Store.loaded);
-const again = async (page) => { await page.goto('about:blank'); await page.goto('/'); await ready(page); };
-const broken = (page, yes) => page.evaluate((yes) => (yes ? sessionStorage.setItem('broken', '1') : sessionStorage.removeItem('broken')), yes);
-/** The connection to the database is closed under the app, as when the browser's storage process has been restarted. */
-const lose = (page) => page.evaluate(async () => { (await app.IDB.open()).close(); });
-/** What is left of the quota is filled with noise, down to the last bytes. */
-const fill = (page) => page.evaluate(async () => {
-  const noise = (n) => { const u = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(u.subarray(i, i + 65536)); return u; };
-  for (const size of [1_000_000, 100_000, 10_000, 1_000]) for (let i = 0; ; i++) { try { await app.IDB.put(`noise-${size}-${i}`, noise(size)); } catch { break; } }
-});
-const room = (page) => page.evaluate(() => app.IDB.tx('readwrite', (st) => st.delete(IDBKeyRange.bound('noise', 'noise~'))));
-const fillBeside = (page) => page.evaluate(() => { let s = 'x'.repeat(1 << 20), i = 0; while (s) { try { localStorage.setItem('noise' + i++, s); } catch { s = s.slice(0, s.length >> 1); } } });
-const roomBeside = (page) => page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('noise')) localStorage.removeItem(k); });
-
-const put = (page, doc) => page.evaluate(async (d) => { await app.Store.put(d); await app.Store.saveNow(); }, doc);
-const job = (page, occupation) => page.evaluate(async (occupation) => { await app.Store.put({ ...Object.values(app.ALL.persons).find((p) => p.given === 'Sara'), occupation }); await app.Store.saveNow(); }, occupation);
-const remove = (page, given) => page.evaluate(async (given) => { await app.Store.del('person', Object.values(app.ALL.persons).find((p) => p.given === given).id); await app.Store.saveNow(); }, given);
-/** The open archive in a few words: how many people, whether Lisa and Harald are there, and what Sara does. */
-const look = (page) => page.evaluate(() => { const ps = Object.values(app.ALL.persons), one = (given) => ps.find((p) => p.given === given); return { people: ps.length, lisa: !!one('Lisa'), harald: !!one('Harald'), sara: (one('Sara') || {}).occupation || '' }; });
-/** The same about what the database has. */
-const inDb = (page) => page.evaluate(async () => { const o = await app.IDB.aget(app.Share.lsKey()), ps = Object.values(o.persons), one = (given) => ps.find((p) => p.given === given); return { people: ps.length, lisa: !!one('Lisa'), harald: !!one('Harald'), sara: (one('Sara') || {}).occupation || '' }; });
-/** Which copies there are beside the database. */
-const beside = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => /^klansagan-(v1|tree|unsaved)/.test(k)).map((k) => k.replace(/-[0-9a-f]{8}-[0-9a-f-]{27}/, '')).sort());
-const sharing = (page) => page.evaluate(() => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); return { version: app.Share.cur().version, listed: l.trees[l.active].version, toPublish: app.Share.recount() }; });
-/** What a version of the app from before the marks does when it saves: the same record, without one. */
-const olderSaves = (page, sara) => page.evaluate(async (sara) => { const k = app.Share.lsKey(), { mark, ...o } = await app.IDB.aget(k); void mark; const p = Object.values(o.persons).find((x) => x.given === 'Sara'); if (sara) o.persons[p.id] = { ...p, occupation: sara, updatedAt: new Date().toISOString() }; await app.IDB.aput(k, o); }, sara);
-/** The next version that is asked for arrives when the function this gives is called, and not before. */
-const hold = (server) => { let go; const wait = new Promise((r) => { go = r; }); server.down = (route, answer) => (route.request().url().endsWith('kl_get') ? wait.then(answer) : answer()); return () => { server.down = null; go(); }; };
-
-const view = (page) => page.locator('#view'), toast = (page) => page.locator('.toast'), row = (page) => page.locator('#saveBar');
-const button = (page, name) => view(page).getByRole('button', { name });
-const says = (page, text) => expect(row(page).locator('span').first()).toHaveText(text);
 
 test('a connection to the database that is lost is opened again, for the archive and for photos', async ({ browser }) => {
   const { ctx, page } = await somebody(browser), photo = await jpeg(page);
@@ -263,7 +202,7 @@ test('a change on its way when the page closes is there at the next start, also 
   const cut = (doc) => page.evaluate((doc) => { app.IDB.open = () => new Promise(() => {}); app.Store.put(doc); }, doc);
   await cut(LISA); await again(page); expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect.poll(() => beside(page)).toEqual([]); await expect(row(page)).toBeHidden();
   await cut({ ...LISA, occupation: 'piga' }); await page.goto('about:blank'); await page.goto('/robots.txt'); expect(await beside(page)).toEqual(['klansagan-v1-reserve']);
-  await page.evaluate((id) => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); l.active = id; localStorage.setItem('klansagan-shares', JSON.stringify(l)); }, id);
+  await page.evaluate((id) => { const l = JSON.parse(localStorage.getItem('klansagan-shares')); l.active = id; localStorage.setItem('klansagan-shares', JSON.stringify(l)); sessionStorage.setItem('klansagan-open', id); }, id);
   await page.goto('/'); await ready(page); await job(page, 'smed'); await page.evaluate(() => app.Share.switchTo(null)); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga'); await expect(row(page)).toBeHidden();
   await ctx.close();
 });
@@ -272,9 +211,9 @@ test('a save that fails late does not take the place of a later one', async ({ b
   const { ctx, page } = await somebody(browser);
   await page.evaluate(async (lisa) => {
     const moment = () => new Promise((r) => setTimeout(r, 50)); let refuse;
-    app.IDB.aput = () => new Promise((_, no) => { refuse = no; }); app.Store.put(lisa); app.Store.saveNow(); await moment();
+    app.IDB.aswap = () => new Promise((_, no) => { refuse = no; }); app.Store.put(lisa); app.Store.saveNow(); await moment();
     app.Store.put({ ...lisa, occupation: 'piga' }); dispatchEvent(new Event('pagehide')); // the page closes with one save on its way and a later one waiting
-    app.IDB.aput = () => new Promise(() => {}); refuse(new DOMException('No room', 'QuotaExceededError')); await moment();
+    app.IDB.aswap = () => new Promise(() => {}); refuse(new DOMException('No room', 'QuotaExceededError')); await moment();
   }, LISA);
   await again(page); expect(await page.evaluate(() => app.ALL.persons.p_lisa.occupation)).toBe('piga');
   await ctx.close();
@@ -290,7 +229,7 @@ test('a copy beside the database that has nothing new is gone at the next start'
 test('what an older version left behind is read as that version read it', async ({ browser }) => {
   const { ctx, page } = await somebody(browser);
   const leave = (key, { mark = false, people = null } = {}) => page.evaluate(async ([key, mark, people, lisa]) => {
-    const { mark: m, ...o } = await app.IDB.aget('klansagan-v1'); if (!mark && m) await app.IDB.aput('klansagan-v1', o);
+    const { mark: m, ...o } = await app.IDB.aget('klansagan-v1'); if (!mark && m) await app.IDB.tx('readwrite', (st) => st.put(o, 'klansagan-v1'), 'archive');
     const data = JSON.parse(JSON.stringify(people ? { ...o, persons: {} } : o)); data.persons[lisa.id] = lisa; localStorage.setItem(key, JSON.stringify(key === 'klansagan-unsaved' ? { k: 'klansagan-v1', data } : data));
   }, [key, mark, people, { ...LISA, updatedAt: new Date().toISOString() }]);
   await leave('klansagan-unsaved'); await again(page); expect(await look(page)).toMatchObject({ people: 11, lisa: true }); await expect.poll(() => beside(page)).toEqual([]); await expect(row(page)).toBeHidden(); // edits made just before it closed
@@ -312,7 +251,7 @@ test('the mark stays in the browser: not in what is shared, not in any file, and
   const { server, ctx, page } = await somebody(browser, { share: true }), COLS = ['persons', 'places', 'sources', 'views', 'comments', 'logs'];
   await job(page, 'smed'); await page.evaluate(() => app.Share.publish()); await page.evaluate(() => app.Share.rekey('edit')); await page.evaluate(() => app.Share.rekey('read')); await again(page);
   const { mark } = await page.evaluate(() => app.IDB.aget(app.Share.lsKey())), secret = new RegExp(`"mark"|${mark.page}`);
-  expect(mark).toEqual({ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), page: expect.stringMatching(/^[\w-]{8}$/), n: expect.any(Number), on: '', version: 4, base: expect.any(Object) });
+  expect(mark).toEqual({ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), page: expect.stringMatching(/^[\w-]{8}$/), n: expect.any(Number), on: expect.stringMatching(/^[\w-]{8}:\d+$/), version: 4, base: expect.any(Object) });
   /** Everything in a version that was sent, opened with the keys: what readers get, and what only editors can open. */
   const sent = (ver) => page.evaluate(async (payload) => { const t = app.Share.cur(), d = await app.Share.tryKeys(payload, [t.r, ...t.keys]); return { fields: Object.keys(d), text: JSON.stringify(d) + JSON.stringify(await app.Share.tryKeys(d.priv, [t.e, ...t.keys])) }; }, Object.values(server.ver)[0][ver]);
   for (const [i, what] of ['the first share', 'a version that is published', 'a new edit link', 'a new read link'].entries()) await test.step(what, async () => {

@@ -344,7 +344,7 @@
 
   /**
    * Hashes of every document in an archive: { persons: { id: hash }, … }.
-   * @param {Record<string, Record<string, unknown>>} data
+   * @param {Record<string, Record<string, unknown>> | null} data
    * @returns {Record<string, Record<string, string>>}
    */
   function hashArchive(data) {
@@ -358,16 +358,18 @@
    * Three-way merge of two archives that both started from `base` (given as hashes).
    * A document changed on only one side keeps that change; changed on both sides,
    * the one with the later `updatedAt` wins and counts as a conflict. Deletions merge too.
+   * took: does the result have anything from theirs that mine did not have? left: does it have anything that theirs lacks?
    * @param {Record<string, Record<string, string>>} baseHashes
    * @param {Record<string, Record<string, any>>} mine
    * @param {Record<string, Record<string, any>>} theirs
-   * @returns {{ data: Record<string, Record<string, any>>, conflicts: string[] }}
+   * @returns {{ data: Record<string, Record<string, any>>, conflicts: string[], took: boolean, left: boolean }}
    */
   function merge3(baseHashes, mine, theirs) {
     /** @type {Record<string, Record<string, any>>} */
     const data = {};
     /** @type {string[]} */
     const conflicts = [];
+    let took = false, left = false;
     for (const c of COLS) {
       const B = (baseHashes && baseHashes[c]) || {}, M = (mine && mine[c]) || {}, T = (theirs && theirs[c]) || {};
       data[c] = {};
@@ -383,9 +385,10 @@
           else pick = String(m.updatedAt || '') >= String(t.updatedAt || '') ? m : t;
         }
         if (pick !== undefined) data[c][id] = pick;
+        if (hm !== ht) { if (pick === t) took = true; else left = true; }
       }
     }
-    return { data, conflicts };
+    return { data, conflicts, took, left };
   }
 
   /* ---------- The copies of an archive that a browser saves ---------- */
@@ -393,7 +396,7 @@
   /**
    * An archive as it is saved in the browser: its collections, and a mark that says which copy it is. The mark is the
    * browser's own bookkeeping and never leaves it: what is shared or exported takes the collections and nothing else.
-   * page: the page load that saved it. n: a running number. on: the copy in the database that page had opened, by copyId.
+   * page: the page load that saved it. n: a running number, higher than any that page had seen. on: the copy in the database that it was made from, by copyId.
    * version, base: in a shared tree, the version it goes with and the hashes that unpublished changes are counted against.
    * joined: two copies have been put together, and the user has not yet closed the line that says so.
    * @typedef {{ at: string, page: string, n: number, on: string, version?: number, base?: Record<string, Record<string, string>>, joined?: boolean }} Mark
@@ -429,6 +432,47 @@
     const { data } = merge3({}, a, b), at = b.mark ? b.mark.at : '';
     const back = COLS.some(k => Object.entries(a[k] || {}).some(([id, d]) => !(b[k] || {})[id] && (!at || String(d.updatedAt || '') <= at)));
     return { data, changed: back || copyId(data) !== copyId({ ...a, mark: undefined }) };
+  }
+
+  /* ---------- Two tabs with the app open ---------- */
+
+  /**
+   * Is a copy that another tab has saved made from the one this tab knows (on)? Then what it lacks has been removed there. An older version of the
+   * app saves without looking at what is in the database: its copy has no mark, or one that still says what it had opened.
+   * @param {Mark | undefined} mark @param {string} on @returns {boolean}
+   */
+  function follows(mark, on) {
+    const at = (/** @type {string} */ id) => +id.split(':')[1] || 0;
+    return !!mark && (mark.on === on || mark.page === on.split(':')[0] && mark.n > at(on) || at(mark.on) > at(on));
+  }
+
+  /** What belongs to the keys of a shared tree, and goes with them. */
+  const KEYED = ['v', 'r', 'e', 'key', 'keys', 'created', 'joined', 'lostEdit', 'stale'];
+
+  /**
+   * The list of shared trees when another tab has written it (now) since this one last read or wrote it (was). mine: as this tab has it in memory.
+   * Every tree stays. What has been changed here counts, and otherwise what is there. The keys go together, and the latest ones count wherever
+   * they are, as a key that is lost is lost for good.
+   * @param {any} was @param {any} mine @param {any} now @returns {any}
+   */
+  function joinLists(was, mine, now) {
+    const same = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
+    /** Does a have later keys than b: ones that have replaced those of b, that came with a link opened later, or that have more older ones behind them? */
+    const later = (/** @type {any} */ a, /** @type {any} */ b) => {
+      const of = (/** @type {any} */ t) => [t.r, t.e, t.key], replaced = (/** @type {any} */ x, /** @type {any} */ y) => of(y).some((k) => k && !of(x).includes(k) && (x.keys || []).includes(k)), opened = (/** @type {any} */ t) => t.joined || '';
+      return replaced(a, b) || !replaced(b, a) && (opened(a) === opened(b) ? (a.keys || []).length > (b.keys || []).length : opened(a) > opened(b));
+    };
+    /** Every field that any of them has, those of now first. */
+    const fields = (/** @type {any} */ n, /** @type {any} */ m, /** @type {(f: string) => any} */ value) =>
+      Object.fromEntries([...new Set([...Object.keys(n), ...Object.keys(m)])].map((f) => [f, value(f)]).filter(([, v]) => v !== undefined));
+    const tree = (/** @type {any} */ w, /** @type {any} */ m, /** @type {any} */ n) => {
+      if (!m || !n) return m || n;
+      const unchanged = (/** @type {string[]} */ fs) => same(fs.map((f) => m[f]), fs.map((f) => w[f]));
+      const keys = later(m, n) ? m : later(n, m) || unchanged(KEYED) ? n : m, version = unchanged(['version', 'base']) ? n : m;
+      return fields(n, m, (f) => KEYED.includes(f) ? keys[f] : f === 'version' || f === 'base' ? version[f] : f === 'uploaded' ? { ...n[f], ...m[f] } : unchanged([f]) ? n[f] : m[f]);
+    };
+    const trees = fields(now.trees, mine.trees, (id) => tree(was.trees[id] || {}, mine.trees[id], now.trees[id]));
+    return fields(now, mine, (f) => f === 'active' ? mine.active : f === 'trees' ? trees : same(mine[f], was[f]) ? now[f] : mine[f]);
   }
 
   /** @param {Uint8Array} u @returns {string} */
@@ -1674,7 +1718,7 @@
     return { queries, skipped };
   }
 
-  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;
