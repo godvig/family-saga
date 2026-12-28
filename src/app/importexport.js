@@ -59,8 +59,8 @@ function renderImport(){
       <p class="small muted" style="margin-top:10px">${Store.mode==='db'?'Ditt arkiv sparas i molnet och syns bara för dig tills du väljer att dela sidan. Delar du den kan andra läsa, men bara du och de du gör till redigerare kan ändra.':'Sidan körs utanför claude.ai, så allt sparas bara i den här webbläsaren. Exportera regelbundet!'}</p></div>`:''}
   </div>`;
   {const tp=$('#treePrint'); if(tp) tp.onclick=()=>{ui.printTree=true; location.hash='trad';};}
-  v.querySelectorAll('[data-exp]').forEach(b=>b.onclick=()=>doExport(b.dataset.exp).then(()=>{ if(b.dataset.exp==='json') renderImport(true); }));
-  {const bb=$('#bkSave'); if(bb) bb.onclick=async()=>{bb.disabled=true; bb.textContent='Sparar…'; try{await Backup.save();}finally{renderImport(true);}};}
+  v.querySelectorAll('[data-exp]').forEach(b=>b.onclick=()=>doExport(b.dataset.exp));
+  bindBackup();
   if(!E.canEdit) return;
   const drop=$('#drop'),fi=$('#impFile');
   drop.onclick=()=>fi.click();
@@ -70,7 +70,7 @@ function renderImport(){
   fi.onchange=()=>fi.files[0]&&readImportFile(fi.files[0]);
   $('#impPasteBtn').onclick=()=>{const t=$('#impPaste').value; if(!t.trim()) return; setImportRows(parseDelimited(t));};
   $('#tplDl').onclick=e=>{e.preventDefault(); saveFile('slaktsagan-import-template.csv','\ufeff'+['Id;Förnamn;Efternamn;Kön;Född;Födelseort;Död;Dödsort;Yrke;Far;Mor;Make/maka;Källa;Anteckningar;Säkerhet','1;Erik;Larsson;M;1798-03-02;Rättvik;1861-11-20;Rättvik;Bonde;;;2;Rättvik C:9;;Belagd','2;Kerstin;Olsdotter;K;1801;Leksand;1870;Rättvik;;;;1;;Från ett annat träd;Overifierad','3;Lars;Ersson;M;1826-05-14;Rättvik;1889;Rättvik;Bonde;1;2;;Rättvik AI:15 sid 45;;Trolig'].join('\r\n'));};
-  if($('#restore')) $('#restore').onchange=e=>{const f=e.target.files[0]; if(!f) return; f.text().then(t=>{let o; try{o=JSON.parse(t);}catch(x){toast('Filen är inte giltig JSON');return;} const objs=COLS.flatMap(c=>Object.values(o[c]||{})).filter(x=>x&&x.id&&KIND[x.kind]); if(!objs.length){toast('Hittade inga poster i filen');return;} confirmBox('Återställ '+objs.length+' poster?','Poster med samma id ersätts av versionen i filen.','Återställ',()=>(Hist.label('Återställning från säkerhetskopia',3000), Store.putMany(objs).then(()=>toast('Återställt ✓'))));});};
+  if($('#restore')) $('#restore').onchange=e=>{const f=e.target.files[0]; if(!f) return; f.text().then(t=>{let o; try{o=JSON.parse(t);}catch(x){toast('Filen är inte giltig JSON');return;} const objs=COLS.flatMap(c=>Object.values(o[c]||{})).filter(x=>x&&x.id&&KIND[x.kind]); if(!objs.length){toast('Hittade inga poster i filen');return;} confirmBox('Återställ '+objs.length+' poster?','Poster med samma id ersätts av versionen i filen.','Återställ',()=>(Hist.label('Återställning från säkerhetskopia',3000), Store.putMany(objs).then(()=>restored(objs))));});};
   if($('#wipe')) $('#wipe').onclick=()=>modal(`<h3>Töm hela arkivet?</h3><p>Alla ${Object.keys(ALL.persons).length} personer, ${Object.keys(S.sources).length} källor och ${Object.keys(S.places).length} platser tas bort. Exportera en säkerhetskopia först! Skriv <b>TÖM</b> för att bekräfta.</p><input class="t" id="wipeIn"><div class="foot" style="margin-top:12px"><button class="btn" data-x>Avbryt</button><button class="btn primary" style="background:var(--err);border-color:var(--err)" data-ok>Töm arkivet</button></div>`,(ov,close)=>{ov.querySelector('[data-x]').onclick=close; ov.querySelector('[data-ok]').onclick=async()=>{if(ov.querySelector('#wipeIn').value.trim().toUpperCase()!=='TÖM')return; close(); ui.sel=null; ui.focus=null; const all=[...Object.values(ALL.persons),...Object.values(ALL.places),...Object.values(ALL.sources),...Object.values(ALL.views)]; for(const o of all) Store.del(o.kind,o.id,{silent:true}); renderAll(); toast('Arkivet är tömt');};});
   if(imp.rows.length) renderImportStep2();
   // "Säkerhetskopia" in simple mode's "Mer": straight to the backup box, or to the export box with the backup file when there is none
@@ -240,18 +240,41 @@ async function runImport(){
     <div class="foot"><a class="btn" href="#karta" data-x>Till kartan</a><a class="btn primary" href="#trad" data-x>Visa släktträdet</a></div>`,(ov,close)=>ov.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',close)));
 }
 async function saveFile(name,data){
-  if(E.downloads){ try{await E.downloads.save({filename:name,data}); return;}catch(e){ if(e&&e.code==='declined') return; if(e&&e.code!=='unavailable'&&e.code!=='not_granted'){toast('Kunde inte spara: '+(e.message||e.code)); } } }
-  try{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);}
-  catch(e){toast('Kunde inte spara filen: '+(e.message||e));}
+  if(E.downloads){ try{await E.downloads.save({filename:name,data}); return true;}catch(e){ if(e&&e.code==='declined') return false; if(e&&e.code!=='unavailable'&&e.code!=='not_granted'){toast('Kunde inte spara: '+(e.message||e.code)); } } }
+  try{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000); return true;}
+  catch(e){toast('Kunde inte spara filen: '+(e.message||e)); return false;}
 }
-function doExport(kind){ return withAll(()=>doExport0(kind)); }
+function bindBackup(){ const b=$('#bkSave'); if(b) b.onclick=()=>{b.disabled=true; b.textContent='Sparar…'; Backup.save();}; }
+/** Whose photos and recordings these are: the first three by name. */
+const whose=docs=>{const w=[...new Set(docs.map(d=>d.kind==='person'?fullName(d):d.name||d.title))]; return w.slice(0,3).join(', ')+(w.length>3?` och ${w.length-3} till`:'');};
+/**
+ * Save the open archive as one file, with its photos and recordings in it. get: gives one of them, or '' if it is not to be had. Of that one the file has
+ * what the archive has, its id, and the user is told. An empty picture instead would replace the real one when the file is read in.
+ */
+async function saveBackup(get=m=>blobUrl(m,'')){
+  const own=Store.demo?null:Store.here, at=new Date().toISOString(), lacks=[]; let large=false;
+  try{
+    const a=clone(Object.fromEntries(COLS.map(c=>[c,ALL[c]])));
+    for(const c of ['persons','places','sources']) for(const d of Object.values(a[c])){ const to={};
+      for(const m of d.media||[]){ if(blobId(m)){ const url=await get(m); if(!url){ lacks.push(d); continue; } to[m.url]=url; m.url=url; } delete m.thumb; }
+      for(const m of d.media||[]) if(to[m.forImg]) m.forImg=to[m.forImg]; }
+    large=true; const text=JSON.stringify({app:'Släktsagan',version:1,exported:at,...a},null,1); large=false; // no browser has room for a text of any length: in Chrome the limit is about 500 MB
+    if(!await saveFile(`slaktsagan-${localDay()}.json`,text)) return;
+    if(own&&own===Store.here) Backup.mark(at,lacks.length);
+    if(lacks.length) toast(`Säkerhetskopian är sparad, men ${Backup.files(lacks.length)} gick inte att få med: ${whose(lacks)}.`,9000);
+  }catch(e){
+    toast('Säkerhetskopian är inte sparad, för '+(large?'med alla bilder blir filen för stor.':'alla bilder finns inte i den här webbläsaren. '+(e.code==='down'?e.message:'Försök igen om en stund.')),9000,
+      {label:'Spara ändå',fn:()=>saveBackup(large?()=>'':m=>blobUrl(m,'',false))});
+  }finally{ const box=$('.box.backup'); if(box){ box.outerHTML=Backup.box(); bindBackup(); } }
+}
+/** A backup has been read in. Say so, and what it lacks that is not to be had here either. */
+async function restored(docs){
+  let ask=true; const lacks=[]; for(const d of docs) for(const m of d.media||[]) if(!await blobUrl(m,'',ask).catch(()=>{ask=false; return '';})) lacks.push(d);
+  if(lacks.length) toast(`Återställt, men ${Backup.files(lacks.length)} fattas i filen: ${whose(lacks)}.`,9000); else toast('Återställt ✓');
+}
+function doExport(kind){ return kind==='json'?saveBackup():withAll(()=>doExport0(kind)); }
 async function doExport0(kind){
   const stamp=localDay();
-  if(kind==='json'){ const inl=async col=>{const o=clone(ALL[col]); for(const d of Object.values(o)) {const map={}; for(const m of d.media||[]){ if(blobId(m)){const old=m.url; m.url=await blobUrl(m); map[old]=m.url;} delete m.thumb; } for(const m of d.media||[]) if(m.forImg&&map[m.forImg]) m.forImg=map[m.forImg];} return o;};
-    let all; try{ all=await Promise.all([inl('persons'),inl('places'),inl('sources')]); }
-    catch(e){ toast('Säkerhetskopian är inte sparad, för alla bilder finns inte i den här webbläsaren. '+(e.code==='down'?e.message:'Försök igen om en stund.'),8000); return; }
-    const [persons,places,sources]=all;
-    saveFile(`slaktsagan-${stamp}.json`,JSON.stringify({app:'Släktsagan',version:1,exported:new Date().toISOString(),persons,places,sources,views:ALL.views,comments:ALL.comments,logs:ALL.logs},null,1)); Backup.mark(); }
   if(kind==='csv'){
     const ids={}; Object.values(S.persons).forEach((p,i)=>ids[p.id]=i+1);
     const c=v=>{v=String(v??''); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};

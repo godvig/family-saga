@@ -11,17 +11,19 @@ import { fmtDate, toast } from './util.js?v=77';
 const Backup={
   key:()=>'klansagan-backup-'+Share.lsKey(),
   last(){ try{return JSON.parse(localStorage.getItem(this.key())||'null');}catch(e){return null;} },
-  mark(){ try{localStorage.setItem(this.key(),JSON.stringify({at:new Date().toISOString(),n:Object.keys(ALL.persons).length}));}catch(e){} },
+  /** A file has been saved. at: when the archive was as it is in the file. lacks: how many photos and recordings are missing in it. */
+  mark(at,lacks){ try{localStorage.setItem(this.key(),JSON.stringify({at,n:Object.keys(ALL.persons).length,lacks}));}catch(e){} },
+  files:n=>`${n} ${n===1?'bild eller röstminne':'bilder eller röstminnen'}`,
   changedSince(at){ let n=0; for(const col of ['persons','places','sources']) for(const d of Object.values(ALL[col])) if((d.updatedAt||d.createdAt||'')>at) n++; return n; },
   status(){ const l=this.last(), n=Object.keys(ALL.persons).length;
     if(!l) return {n,last:null,changed:n,days:Infinity};
-    return {n,last:l.at,changed:this.changedSince(l.at),days:(Date.now()-Date.parse(l.at))/864e5}; },
+    return {n,last:l.at,lacks:l.lacks,changed:this.changedSince(l.at),days:(Date.now()-Date.parse(l.at))/864e5}; },
   /** Only local archives: a shared tree is kept, encrypted, on the server in 30 versions. */
   overdue(){ if(Store.demo||Store.mode==='db'||!Store.canEdit||Share.cur()) return false;
     const st=this.status(); if(st.n<5) return false; return !st.last||(st.changed>0&&st.days>=14); },
   async save(){ await doExport('json'); },
-  box(){ const st=this.status(), d=st.last?fmtDate(st.last.slice(0,10)):'';
-    const line=!st.last?'Du har inte sparat någon säkerhetskopia än.':st.changed?`Senaste kopian sparades ${d}. ${st.changed} ${st.changed===1?'sak har':'saker har'} ändrats sedan dess.`:`Senaste kopian sparades ${d}. Inget har ändrats sedan dess.`;
+  box(){ const st=this.status(), d=st.last?fmtDate(new Date(st.last).toLocaleDateString('sv-SE')):''; // the day it was here, as in the name of the file
+    const line=!st.last?'Du har inte sparat någon säkerhetskopia än.':`Senaste kopian sparades ${d}. ${st.lacks?this.files(st.lacks)+' gick inte att få med. ':''}${st.changed?`${st.changed} ${st.changed===1?'sak har':'saker har'}`:'Inget har'} ändrats sedan dess.`;
     return `<div class="box backup ${this.overdue()?'due':''}"><h3>Säkerhetskopia</h3>
       <p>${Share.cur()?'Det här trädet är delat, så de publicerade versionerna finns krypterade på servern. En egen kopia skadar ändå aldrig.':'Arkivet finns bara i den här webbläsaren. Rensas webbläsaren, eller byter du dator, försvinner det – om du inte har en kopia.'} Kopian är en fil med allt, bilder och röstminnen inräknade, som du kan läsa in igen här.</p>
       <p class="bk-line"><b>${line}</b></p>

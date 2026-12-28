@@ -29,7 +29,7 @@ for (const FROM of OLD) {
 
     // 1. Someone used the app on the old address: an archive, a photo and a shared tree.
     await page.goto(`${FROM}/`);
-    await expect.poll(() => page.evaluate(() => typeof app !== 'undefined')).toBe(true);
+    await expect.poll(() => page.evaluate(() => typeof app !== 'undefined' && app.Store.loaded)).toBe(true);
     await page.evaluate(async () => {
       await app.Store.put({ kind: 'person', id: 'p_ana', given: 'Anna', surname: 'Flytt', sex: 'K', birthDate: '1900' });
       const id = await app.storeBlob('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==');
@@ -85,7 +85,7 @@ test('someone who moved klansagan → saga is sent to saga to move on, not to an
   await page.goto(`${OLD[0]}/blank`);
   await page.evaluate((to) => localStorage.setItem('klansagan-moved-to', to), OLD[1]);
   await page.goto(`${OLD[1]}/`);
-  await expect.poll(() => page.evaluate(() => typeof app !== 'undefined')).toBe(true);
+  await expect.poll(() => page.evaluate(() => typeof app !== 'undefined' && app.Store.loaded)).toBe(true);
   await page.evaluate(async () => { await app.Store.put({ kind: 'person', id: 'p_bo', given: 'Bo', surname: 'Flytt', sex: 'M', birthDate: '1901' }); await app.Store.saveNow(); });
   sagaServes = 'move/old-address';
   await page.goto(`${OLD[0]}/#dela-abc`);
@@ -119,7 +119,7 @@ const tree = (version) => ({ v: 2, r: 'R' + version, e: 'E' + version, version }
 
 async function seed(page, origin, { person, photo, shares }) {
   await page.goto(`${origin}/`);
-  await expect.poll(() => page.evaluate(() => typeof app !== 'undefined')).toBe(true);
+  await expect.poll(() => page.evaluate(() => typeof app !== 'undefined' && app.Store.loaded)).toBe(true);
   await page.evaluate(async ({ person, photo, shares }) => {
     if (person) {
       await app.Store.put({ kind: 'person', id: person.id, given: person.given, surname: 'Krock', sex: 'K', birthDate: '1900' });
@@ -206,7 +206,7 @@ test.describe('a move to an address that already has an archive', () => {
     const page = await ctx.newPage();
     // Open the app on the new address and look around without adding anything: it saves settings of its own.
     await page.goto(`${NEW}/`);
-    await expect.poll(() => page.evaluate(() => typeof app !== 'undefined')).toBe(true);
+    await expect.poll(() => page.evaluate(() => typeof app !== 'undefined' && app.Store.loaded)).toBe(true);
     await page.goto(`${NEW}/#tidslinje`); await page.goto(`${NEW}/#import`); await page.waitForTimeout(500);
     // Every setting the app keeps, an empty list of shared trees, and an empty archive saved to IndexedDB.
     await page.evaluate(async () => {

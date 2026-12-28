@@ -140,9 +140,12 @@ async function loadBlobs(){
   missing.forEach(id=>{ if(!BLOB[id]) setTimeout(()=>BLOB_WAIT.delete(id),30000); else BLOB_WAIT.delete(id); });
   if(got){ bumpRev(); renderAll(); if(ui.sel) select(ui.sel.type,ui.sel.id); }
 }
-/** Make sure a media item's image is loaded, and return a usable URL. */
-async function blobUrl(m){const id=blobId(m); if(!id) return m.url; if(BLOB[id]) return BLOB[id];
-  let v=await IDB.get(id).catch(()=>null); if(!v&&Share.cur()){await Share.fetchBlobs([id]); v=BLOB[id];} if(v) BLOB[id]=v; return v||PIXEL;}
+/**
+ * Make sure a media item's image is loaded, and return a usable URL. none: what to return if it is not to be had, or is the empty picture, which earlier
+ * versions have put in backups. ask: may the server be asked for it?
+ */
+async function blobUrl(m,none=PIXEL,ask=true){const id=blobId(m); let v=id?BLOB[id]:m.url;
+  if(id&&!v){ v=await IDB.get(id).catch(()=>null); if(!v&&ask&&Share.cur()){await Share.fetchBlobs([id]); v=BLOB[id];} if(v) BLOB[id]=v; } return v&&v!==PIXEL?v:none;}
 async function storeBlob(dataUrl){const id=KinCore.b64u(crypto.getRandomValues(new Uint8Array(16))); await IDB.put(id,dataUrl); BLOB[id]=dataUrl; return id;}
 /** Move photos embedded in the data (older versions, imports) into the image store. */
 async function migrateInline(){
