@@ -79,6 +79,7 @@ To import your own family, start from [`examples/slaktsagan-import-example.xlsx`
 - **Kinship as a chain on phones:** on a narrow screen "Hur är vi släkt?" shows the way between two people as one readable chain (*Gustav II Adolf · son till · Karl IX · son till · Gustav Vasa*), also over the tree.
 - **Research log:** per person, note what you looked for, where (a source from the archive plus page or image), when and what came of it – *found*, *partly*, *not found*, or *to look for* later. Empty searches are kept so nobody searches the same book twice, planned ones gather under *Att leta efter* on the start page, and a find can become a citation in one tick. In a shared tree the log is for editors only.
 - **Where to look next (*Leta*):** the person panel asks one question at a time – *"Who were Anna's parents?"*, the first that has no answer – and lists where the answer may be: the census (*folkräkning*), scanned church books, grave registers (*gravregister*), indexes to household examination rolls (*husförhörslängd*) and more. The three that best fit the question, the years and the place come first, free ones before those that need a subscription. A source opens in a new tab, and *found something* or *found nothing* goes into the research log, so a source already searched moves down the list. Somebody who counts as living gets no links at all. The sources and the texts are data in `src/app/leads-data.js`.
+- **Hits from Riksarkivet's birth register:** for the questions about parents and birth, *Leta* also searches the register itself and puts the person's own birth record first in the list, with how well it fits and why, and a link to the page in the church book. *Lägg till* shows what would change before anything does, fills in only what is missing (parents, date, place, and the volume as a source) and can be undone in one step. *Inte rätt person* hides a record for that person, by way of the research log. The registers are transcriptions of some parishes only, about 8% of all births, so most often the list says that they do not have the parish or the years. See [Privacy](#privacy) for what is fetched.
 - **Former names:** record a birth surname, a name from an earlier marriage or any earlier name (Lisbeth before she became Elisabeth). It shows as *Lena Rosengren, f. Sjöberg*, is found by search, goes into the life story and round-trips through GEDCOM as an extra `NAME` with `TYPE`.
 - **How sure is this person?** Mark someone as *Belagd* (attested: you have seen the source, the default), *Trolig* (probable) or *Overifierad* (unverified, for example taken from someone else's published tree); probable people get a dotted card frame and unverified ones a dashed frame with a small question mark, in the tree, the family book and printouts, and the person list filters on it.
 - **Shared events:** an event that names a second person (*Vigsel med Anette*) is stored once and shown for both, so it can't drift apart or appear twice.
@@ -113,7 +114,7 @@ index.html          markup shell, loads D3 + topojson from vendor/, start-up gua
 slakttrad/          three pages in Swedish that show the example as finished trees (see The pages under /slakttrad/)
 src/core.js         pure logic: dates, GEDCOM parsing and dates, kinship terms, views, duplicate scoring, undo history,
                     which saved copy of an archive is the latest, and matching records in Riksarkivet's registers
-                    to people (nothing in the app calls that yet)
+                    to people
 src/app/            the UI as ES modules, one per area:
   main.js           everything that runs on load: header wiring, routing, start-up
   state.js          the archive in memory, the filtered view of it, UI state
@@ -121,6 +122,8 @@ src/app/            the UI as ES modules, one per area:
   tree.js fan.js    the family tree and the fan chart
   panel.js media.js the person panel, photos, voice memories, questions
   leads.js leads-data.js  "Leta": the question in the person panel, and its texts and sources as data
+  registers.js      Riksarkivet's birth register: which files a question needs, fetching, reading and searching them
+  names.js          how a name becomes a file there; a copy from family-saga-register-files, not changed here
   share.js          end-to-end encrypted sharing, publish and merge
   importexport.js   GEDCOM and Excel/CSV import, GEDCOM/CSV/JSON export
   …                 timeline, map, start page, relationship, duplicates, print, views
@@ -177,7 +180,7 @@ npm run check     # eslint + tsc (JSDoc types on core.js) + vitest + Playwright
 
 CI runs all of it on every push and pull request, in two jobs:
 
-- **Unit tests (Vitest)** for the pure logic in `src/core.js`: Swedish kinship terms (including half and removed relationships), date parsing, GEDCOM import (character sets, dates, families, sources) and export dates, Swedish source citations, the undo history, three-way merge and encryption, CSV/Excel paste parsing, duplicate scoring, branch hiding, and the matching of records in Riksarkivet's registers.
+- **Unit tests (Vitest)** for the pure logic in `src/core.js`: Swedish kinship terms (including half and removed relationships), date parsing, GEDCOM import (character sets, dates, families, sources) and export dates, Swedish source citations, the undo history, three-way merge and encryption, CSV/Excel paste parsing, duplicate scoring, branch hiding, the matching of records in Riksarkivet's registers, and which of its files are fetched, for whom, and what adding a record changes. The register files in the tests are made up (`tests/register-files.mjs`).
 - **Browser tests (Playwright)** that drive the real app in Chromium, on a desktop and a phone viewport: the animated tree, the kinship path, undo/redo, GEDCOM and CSV import, backup and restore, pasted church-record citations, dropping a photo on a card, recording and playing a voice memory (with a fake microphone), a browser whose storage is full or cannot be read, an archive open in two tabs, and two relatives commenting on a shared tree at the same time against an in-memory stand-in for the Supabase functions, which also checks that nothing readable reaches the server.
 
 All test data is synthetic. Offline, point `E2E_LIB_DIR` at local copies of the CDN libraries and `PW_CHROME` at an installed Chrome.
@@ -204,9 +207,17 @@ Four times a day a workflow, *Sharing*, makes one small read from the database, 
 
 Everything you enter stays in your browser (IndexedDB) until you share it, and then it is encrypted first (see above). Fonts, D3 and the other libraries are served from this site.
 
-*Leta* in the person panel sends nothing by itself. It shows links, and a source is contacted only when you open it. That site then sees the name you search for: in the census search the app has already filled in the person's name, sex and years of birth, and the link carries them; elsewhere you type them yourself. The link does not tell the site which page you came from. There are never links for somebody who counts as living.
+*Leta* in the person panel shows links, and a source is contacted only when you open it. That site then sees the name you search for: in the census search the app has already filled in the person's name, sex and years of birth, and the link carries them; elsewhere you type them yourself. The link does not tell the site which page you came from. There are never links for somebody who counts as living.
 
-The one request to a third party is an anonymous visit count on the presentation page, sent to [GoatCounter](https://www.goatcounter.com) (`src/app/stats.js`):
+For the questions about parents and birth the app also fetches files from `register.släktsagan.se`, made from Riksarkivet's registers by [family-saga-register-files](https://github.com/godvig/family-saga-register-files):
+
+- No name is sent. The app fetches a whole file with many people, for a parish and 25 years or for a group of names, and searches in it in the browser. GitHub, which serves the files, sees the IP address and which files are fetched. Several files together can narrow down which family it is about, so the app takes one at a time and stops when a record fits well.
+- Never for somebody who counts as living, and never by the name of a parent who does. `planBirth` in `src/app/registers.js` decides what is fetched and refuses both. Never in the example, and never for somebody with a read link.
+- By itself, when a person is opened, only if the registers cover the place and the years, and at most 200 kB for each person and search. Anything more waits for a button that says how much. The list of parishes and files is fetched the first time it is needed, not at start.
+- *Sök själv när jag öppnar en person* in the settings turns that off. Then nothing is fetched until the button is pressed.
+- What has been fetched is kept in memory until the page is closed. The service worker leaves that host alone. The app never asks Riksarkivet's own servers; a link to a page in a church book opens there when you click it.
+
+The only other request to a third party is an anonymous visit count on the presentation page, sent to [GoatCounter](https://www.goatcounter.com) (`src/app/stats.js`):
 
 - It counts only that someone opened the presentation page (path `/`) or the example from a link (path `/exempel`), on släktsagan.se, without an archive in that browser.
 - It never counts inside the app, share links (`#visa-…`, `#dela-…`, `?p=`) or anyone who already has an archive.

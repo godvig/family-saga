@@ -899,6 +899,19 @@ body.dragging-files #view::after{content:'Släpp bilden på en person';position:
 .ld-s{margin-top:3px;font-weight:600}
 .ld-ask{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .ld-ask[hidden]{display:none}
+#rgList{margin-top:12px;padding-bottom:2px;border-bottom:1px solid var(--line)}
+.leads .rg-t{font-weight:600}
+.leads .rg p{line-height:1.45}
+.rg{padding:10px 0;border-bottom:1px dashed var(--line);line-height:1.45}
+.rg:last-child{border-bottom:0}
+.rg-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.rg-l{font-size:12.5px;font-weight:600;color:var(--ink2)}
+.rg-strong .rg-l{color:var(--accent)}
+.rg-a{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.rg-note .btn{margin-top:4px;white-space:normal;text-align:left}
+.leads .rg-hint{margin-top:8px;text-align:left}
+.rg-adds{margin:6px 0 14px;padding-left:20px;line-height:1.55;overflow-wrap:anywhere}
+.rg-warn{color:var(--warn);font-size:13.5px}
 @media (max-width:700px){.leads .btn{min-height:44px}}
 .research h4{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .lg{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:9px 0;border-bottom:1px dashed var(--line)}

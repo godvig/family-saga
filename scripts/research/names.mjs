@@ -1,4 +1,7 @@
-/* The part of the lookup that runs both when the files are made and in the browser: the key a name has, the file that
+/* An older variant, kept because the figures in docs/research/archive-registers-prestudy.md were measured with it. The files
+   at register.släktsagan.se and the app use src/app/names.js, which gives other keys and other files.
+
+   The part of the lookup that runs both when the files are made and in the browser: the key a name has, the file that
    key is in, and the years a record is about. Nothing from Node here, so browser-time.mjs can load it in a page. */
 
 /** How many files the names are spread over, for each person a record can be looked up by. */

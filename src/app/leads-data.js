@@ -52,6 +52,61 @@ const LEAD_TEXT = {
   savedNotFound: 'Sparat i forskningsloggen. Nu vet du att du har letat där.',
 };
 
+/** What the app says about Riksarkivet's birth register, in the list, in the settings and under "Om Släktsagan". */
+const REGISTER_TEXT = {
+  heading: 'Ur Riksarkivets födelseregister',
+  source: 'Födelseregistret, Riksarkivet',
+  searching: 'Söker i Riksarkivets register…',
+  search: (kB) => (kB ? `Sök i Riksarkivets register (hämtar cirka ${kB} kB)` : 'Sök i Riksarkivets register'),
+  searchOn: (kB) => (kB ? `Sök vidare i Riksarkivets register (hämtar cirka ${kB} kB)` : 'Sök vidare i Riksarkivets register'),
+  notYet: 'Inget som passar än.',
+  outside: (place, when) => `Registren har inte ${place} för ${when}.`,
+  has: (years) => `Därifrån finns ${years}.`,
+  outsideHint: 'De täcker bara vissa församlingar, så det är vanligt. Prova källorna här under.',
+  nothing: (n) => `Ingen födelse i registren passar ${n}. Namnet eller datumet kan vara fel avskrivet, så prova gärna kyrkboken också.`,
+  little: 'Skriv in födelseorten eller en förälder, så kan Släktsagan söka i Riksarkivets födelseregister.',
+  livingParent: 'Föräldern räknas som levande, så Släktsagan söker inte på det namnet.',
+  unreachable: (n) => `Registren gick inte att hämta just nu, så ingen har letat efter ${n} där.`,
+  unreadable: 'Registren går inte att läsa just nu. Ladda om sidan om en stund, så kanske det finns en ny version av Släktsagan.',
+  retry: 'Försök igen',
+  hint: (ns) => `Släktsagan hittade en födelsenotis som kan vara ${ns}`,
+  strong: 'Stämmer bra',
+  maybe: 'Kan stämma',
+  baptised: 'döpt',
+  noName: 'Barn utan namn',
+  father: 'Far', mother: 'Mor',
+  why: 'Varför:',
+  image: 'Visa i kyrkboken',
+  add: 'Lägg till…',
+  wrong: 'Inte rätt person',
+  added: 'Finns i trädet',
+  more: (count) => `Fler träffar (${count})`,
+  fewer: 'Färre träffar',
+  mistakes: 'Registret är en avskrift och kan ha fel. Jämför med bilden av kyrkboken.',
+  // the step before anything is added
+  addTitle: (n) => `Lägg till hos ${n}`,
+  adds: 'Det här läggs till',
+  addOk: 'Lägg till',
+  what: { father: 'Far', mother: 'Mor', birth: 'Född', maybeBirth: 'Född (registret säger inte om det är födelsen eller dopet)', baptism: 'Döpt', birthPlace: 'Födelseort', source: 'Ny källa', oldSource: 'Källa som redan finns' },
+  certainty: { strong: 'märks Trolig', maybe: 'märks Overifierad' },
+  alike: (names) => `Finns redan i trädet: ${names}. Är det samma person? Avbryt och koppla ihop dem under Familj i stället.`,
+  differs: 'Skiljer sig, men ändras inte',
+  versus: (have, got) => `${have} i trädet, ${got} i registret`,
+  undo: (n) => `Födelsenotis för ${n}`,
+  saved: 'Tillagt från födelseregistret.',
+  undoIt: 'Ångra',
+  wrongGoal: (n) => `Inte rätt person: födelsenotis för ${n}`,
+  wrongSaved: 'Gömd, och sparad i forskningsloggen. Ta bort den ur loggen om du ångrar dig.',
+  setting: 'Riksarkivets register',
+  settingAuto: 'Sök själv när jag öppnar en person',
+  settingHint: 'Släktsagan hämtar då en liten del av registret, högst 200 kB per person och fråga. Namnet skickas aldrig. Avstängt finns en knapp i stället.',
+  aboutTitle: 'Register från Riksarkivet',
+  about: 'När du öppnar en person kan Släktsagan leta efter födelsen i Riksarkivets register. Det täcker delar av Blekinge, Halland, Jämtland, Skåne och Västernorrland, mest 1700- och 1800-talen, så de flesta finns inte där. Uppgifterna är avskrifter och kan vara fel.',
+  aboutPrivacyTitle: 'Namnen stannar hos dig',
+  aboutPrivacy: 'Ingen server får veta vilket namn du söker. Appen hämtar en hel fil med många personer från register.släktsagan.se och letar i den på din egen enhet. GitHub, som levererar filerna, ser din IP-adress och vilka filer som hämtas. Ett namn syns inte där, men flera filer tillsammans kan ibland visa vilken familj det gäller. Därför hämtar appen en i taget och slutar när den har hittat rätt. Den som räknas som levande söker appen aldrig på. Du stänger av det automatiska under Inställningar.',
+  aboutSource: 'Källa: Riksarkivet, register över födda (CC0), i versionen från juni 2024.',
+};
+
 const LIBRARY = 'Finns ibland att använda gratis på bibliotek och arkiv. Fråga där du bor.';
 
 const LEAD_SOURCES = [
@@ -191,4 +246,4 @@ const LEAD_SOURCES = [
   },
 ];
 
-export { LEAD_TEXT, LEAD_SOURCES };
+export { LEAD_TEXT, REGISTER_TEXT, LEAD_SOURCES };

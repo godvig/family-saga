@@ -1,10 +1,10 @@
 /* Släktsagan · map.js — The map. */
-import { P, lifeEvents, scopeSet } from './domain.js?v=80';
-import { E } from './panel.js?v=80';
-import { select } from './router.js?v=80';
-import { S, ui } from './state.js?v=80';
-import { Store } from './store.js?v=80';
-import { $, clone, esc, genitive, toast } from './util.js?v=80';
+import { P, lifeEvents, scopeSet } from './domain.js?v=81';
+import { E } from './panel.js?v=81';
+import { select } from './router.js?v=81';
+import { S, ui } from './state.js?v=81';
+import { Store } from './store.js?v=81';
+import { $, clone, esc, genitive, toast } from './util.js?v=81';
 
 /* ============ MAP ============ */
 const mapState={world:null,loading:false,drawn:false,proj:null,zoom:null,k:1,focusPlace:null};

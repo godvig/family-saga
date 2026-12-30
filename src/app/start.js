@@ -1,19 +1,20 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { demoActive } from './demo.js?v=80';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=80';
-import { findDups, mergePersons } from './dups.js?v=80';
-import { confirmBox, modal } from './modal.js?v=80';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=80';
-import { PWA } from './pwa.js?v=80';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=80';
-import { Share, renderWaiting } from './share.js?v=80';
-import { countVisit } from './stats.js?v=80';
-import { renderAll, setFocus } from './router.js?v=80';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=80';
-import { Store } from './store.js?v=80';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=80';
-import { $, clone, esc, toast, yearOf } from './util.js?v=80';
-import { fillNames } from './views.js?v=80';
+import { REGISTER_TEXT as R } from './leads-data.js?v=81';
+import { demoActive } from './demo.js?v=81';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=81';
+import { findDups, mergePersons } from './dups.js?v=81';
+import { confirmBox, modal } from './modal.js?v=81';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=81';
+import { PWA } from './pwa.js?v=81';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=81';
+import { Share, renderWaiting } from './share.js?v=81';
+import { countVisit } from './stats.js?v=81';
+import { renderAll, setFocus } from './router.js?v=81';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=81';
+import { Store } from './store.js?v=81';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=81';
+import { $, clone, esc, toast, yearOf } from './util.js?v=81';
+import { fillNames } from './views.js?v=81';
 
 /* ============ START ============ */
 function heroArt(){
@@ -39,8 +40,10 @@ function landingMore(){
       <video class="lv-video" poster="docs/media/demo-poster.jpg" muted loop playsinline preload="none" aria-label="Kort film: trädet glider mellan personer och släktvägen lyser upp"><source src="docs/media/demo.webm" type="video/webm"><source src="docs/media/demo.mp4" type="video/mp4"></video></section>
     <section class="land-sec"><h2>Det här kan Släktsagan</h2><div class="feat-grid">${F.map(([i,t,d])=>`<div class="feat"><span class="ic">${i}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div></section>
     <section class="land-sec trust"><h2>Din släkt, dina uppgifter</h2><div class="trust-grid">
-      <div><b>Sparas hos dig</b><p>Allt ligger i din webbläsare. Inget konto, ingen reklam och inga kakor – och appen fungerar utan internet. Vi räknar bara anonymt hur många som öppnar den här sidan, aldrig vad du gör i ditt träd.</p></div>
+      <div><b>Sparas hos dig</b><p>Allt ligger i din webbläsare. Inget konto, ingen reklam och inga kakor – och appen fungerar utan internet, utom delning och sökning i Riksarkivets register. Vi räknar bara anonymt hur många som öppnar den här sidan, aldrig vad du gör i ditt träd.</p></div>
       <div><b>Krypterat när du delar</b><p>Delar du trädet krypteras det på din dator. Servern ser bara oläsbar data – nyckeln finns bara i länken du skickar.</p></div>
+      <div id="omRegister"><b>${R.aboutTitle}</b><p>${R.about}</p><p class="muted small">${R.aboutSource}</p></div>
+      <div><b>${R.aboutPrivacyTitle}</b><p>${R.aboutPrivacy}</p></div>
       <div><b>Ta med dig allt</b><p>Exportera till GEDCOM, som alla släktprogram läser, eller spara en säkerhetskopia med bilder och röstminnen.</p></div>
     </div></section>
     <footer class="land-foot">Släktsagan byggs av <a href="https://adamenglund.eu" target="_blank" rel="noopener">Adam Englund</a> · <a href="${REPO_URL}" target="_blank" rel="noopener">Öppen källkod på GitHub</a> (AGPL-3.0) · <a href="${REPO_URL}/issues" target="_blank" rel="noopener">Tipsa om en idé</a></footer>`;
