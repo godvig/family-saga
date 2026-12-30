@@ -1,19 +1,19 @@
 /* Släktsagan · leads.js — "Leta": one question at a time about the person in the panel, and the places where the answer
-   may be. A source opens in a new tab when somebody clicks it. For the parents and the birth the app also searches
-   Riksarkivet's birth register itself (registers.js), and what it finds stands first in the list.
+   may be. A source opens in a new tab when somebody clicks it. For the parents, the birth and the
+   children the app also searches Riksarkivet's birth register itself (registers.js), and what it finds stands first.
 
    The texts and the sources are in leads-data.js, and which sources come first is decided in core.js (leadsFor). The list is
    made of rows with a kind, and ROW draws each kind, so a new kind of row needs a line there and a place in rowsOf. */
-import { personLabel } from './domain.js?v=81';
-import { LEAD_SOURCES, LEAD_TEXT as T, REGISTER_TEXT as R } from './leads-data.js?v=81';
-import { modal } from './modal.js?v=81';
-import { myName } from './panel.js?v=81';
-import { makeClient, makeSearch } from './registers.js?v=81';
-import { logsFor } from './research.js?v=81';
-import { Share, callName } from './share.js?v=81';
-import { ALL, DATA_REV, ui } from './state.js?v=81';
-import { Hist, Store } from './store.js?v=81';
-import { NOW_Y, esc, fmtDate, genitive, localDay, toast, uid } from './util.js?v=81';
+import { personLabel } from './domain.js?v=82';
+import { LEAD_SOURCES, LEAD_TEXT as T, REGISTER_TEXT as R } from './leads-data.js?v=82';
+import { modal, patronym } from './modal.js?v=82';
+import { myName } from './panel.js?v=82';
+import { makeClient, makeSearch } from './registers.js?v=82';
+import { logsFor } from './research.js?v=82';
+import { Share, callName } from './share.js?v=82';
+import { ALL, DATA_REV, ui } from './state.js?v=82';
+import { Hist, Store } from './store.js?v=82';
+import { NOW_Y, esc, fmtDate, genitive, localDay, toast, uid } from './util.js?v=82';
 
 /** The open list: whose, which question, if all sources show, and which have been opened. It outlives a redraw of the panel. */
 let open = null;
@@ -45,7 +45,9 @@ function sourceRow({ source: s, href, searched }) {
 
 /* ------------------------------------------------------------------ the birth register */
 
-const register = makeSearch(makeClient());
+const client = makeClient(), register = { birth: makeSearch(client), child: makeSearch(client, Date.now, 'child') };
+/** What to search the register for when this is the question: the person's own birth, or their children's. '' for nothing. */
+const roleOf = (q) => (q === 'parents' || q === 'birth' ? 'birth' : q === 'children' ? 'child' : '');
 const AUTO = 'sa-register';
 /** Does the app search by itself when a person is opened? On until somebody turns it off in the settings, in this browser. */
 const autoSearch = () => { try { return localStorage.getItem(AUTO) !== '0'; } catch (e) { return true; } };
@@ -59,18 +61,23 @@ const notThis = (pid) => { const ids = new Set(logsFor(pid).filter((l) => l.reco
 const about = (pid) => ({ p: (maySearch() && ALL.persons[pid]) || {}, ctx: treeNow(), hidden: notThis(pid) });
 
 let tick = 0, seen = null, timer = 0;
-/** How the search for somebody's birth stands, or null when the question is another. */
-function birthSearch(p, q) {
-  if (!maySearch() || (q !== 'parents' && q !== 'birth')) return null;
-  const at = `${p.id} ${DATA_REV} ${tick}`;
-  if (!seen || seen.at !== at) { const a = about(p.id); seen = { at, v: register.look(a.p, a.ctx, a.hidden) }; }
+/** How the search in the register stands, or null when the question is one that it does not answer. */
+function registerSearch(p, q) {
+  const role = roleOf(q); if (!maySearch() || !role) return null;
+  const at = `${p.id} ${role} ${DATA_REV} ${tick}`;
+  if (!seen || seen.at !== at) { const a = about(p.id); seen = { at, v: { ...register[role].look(a.p, a.ctx, a.hidden), role } }; }
   return seen.v.status === 'living' ? null : seen.v;
 }
-const inTree = (p, h) => (p.citations || []).some((c) => c.record === h.id);
-const bestHit = (p, v) => v && v.hits.find((h) => h.level === 'strong' && !inTree(p, h));
+/** Has the record been added already, to the person or to the child that it is about? */
+const isAdded = (p, h, role) => ((role === 'child' ? h.inTree : p) || {}).citations?.some((c) => c.record === h.id);
+/** The line under the question while the list is closed: what was found that fits well and is not in the tree. */
+function hintText(p, v) {
+  const n = v ? v.hits.filter((h) => h.level === 'strong' && !h.inTree && !isAdded(p, h, v.role)).length : 0, ns = genitive(nameOf(p) || T.noName);
+  return !n ? '' : v.role === 'child' ? R.hintChildren(n, ns) : R.hint(ns);
+}
 
-async function searchBirth(pid, opts) {
-  const going = register.run(() => about(pid), opts); refresh(pid);
+async function searchRegister(pid, role, opts) {
+  const going = register[role].run(() => about(pid), opts); refresh(pid);
   await going; refresh(pid);
 }
 /** Draw the section again if this person is still the one shown, with the focus where it was. */
@@ -85,14 +92,15 @@ function refresh(pid) {
 }
 
 const person = (x) => [x.given, x.surname].filter(Boolean).join(' ');
-function hitRow({ p, hit: h }) {
+function hitRow({ p, hit: h, role }) {
   const date = fmtDate(h.date.replace(/-(\?\?|00).*$/, '')) || h.date, parents = [['father', R.father], ['mother', R.mother]].filter(([side]) => person(h.parents[side])).map(([side, label]) => `${label}: ${person(h.parents[side])}`);
   return `<li class="rg rg-${h.level}" data-rg="${esc(h.id)}">
     <div class="rg-h"><b>${esc(h.child || R.noName)}</b><span class="rg-l">${h.level === 'strong' ? R.strong : R.maybe}</span></div>
     <div>${esc([(h.dateOf === 'd' ? `${R.baptised} ` : '') + date, h.parish].filter(Boolean).join(' · '))}</div>
     ${parents.length ? `<div>${esc(parents.join(' · '))}</div>` : ''}
+    ${h.inTree && !isAdded(p, h, role) ? `<div>${esc(R.sameChild(personLabel(h.inTree)))}</div>` : ''}
     <div class="ld-k">${R.why} ${esc(h.reasons.map((r) => r.text).join('; '))}.</div>
-    <div class="rg-a">${inTree(p, h) ? `<span class="ld-c">✓ ${R.added}</span>` : `<button class="btn sm primary" data-rgact="add">${R.add}</button><button class="btn sm" data-rgact="wrong">${R.wrong}</button>`}
+    <div class="rg-a">${isAdded(p, h, role) ? `<span class="ld-c">✓ ${R.added}</span>` : `<button class="btn sm primary" data-rgact="add">${R.add}</button><button class="btn sm" data-rgact="wrong">${esc(role === 'child' ? R.wrongChild(genitive(nameOf(p) || T.noName)) : R.wrong)}</button>`}
       ${h.url ? `<a class="btn sm" data-rgact="image" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(`${R.image}, ${T.newTab}`)}">${R.image} <span aria-hidden="true">↗</span></a>` : ''}</div>
   </li>`;
 }
@@ -111,15 +119,15 @@ function registerNote(p, v) {
   const n = nameOf(p) || T.noName, kB = v.left && Math.max(10, Math.round(v.left / 10) * 10);
   if (v.busy || (v.auto && autoSearch())) return { text: R.searching };
   if (v.failed) return v.failed === 'unreadable' ? { text: R.unreadable } : { text: R.unreachable(n), button: R.retry };
-  if (v.status === 'little') return { text: /levande/.test(v.reason) ? R.livingParent : R.little };
-  if (v.status === 'outside') { const years = [...new Set(v.known.flatMap((x) => x.years.births.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`))))].sort(); return { text: `${R.outside(placeText(v.place), whenText(v))} ${years.length && years.length < 5 ? R.has(years.join(', ')) + ' ' : ''}${R.outsideHint}` }; }
+  if (v.status === 'little') return { text: v.role === 'child' ? (/dog före/.test(v.reason) ? R.tooYoung(n) : R.littleChild) : /levande/.test(v.reason) ? R.livingParent : R.little };
+  if (v.status === 'outside') { const years = [...new Set(v.known.flatMap((x) => x.years.births.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`))))].sort(); return { text: `${(v.places.length > 1 ? R.outsideMany : R.outside)(placeText(v.place), whenText(v))} ${years.length && years.length < 5 ? R.has(years.join(', ')) + ' ' : ''}${R.outsideHint}` }; }
   if (v.status === 'unread') return { button: R.search(0) };
   if (v.rest.length) return v.searched ? { text: v.hits.length ? '' : R.notYet, button: R.searchOn(kB) } : { button: R.search(kB) };
-  return v.hits.length ? null : { text: R.nothing(n) };
+  return v.hits.length ? null : { text: v.role === 'child' ? R.nothingChild(n) : R.nothing(n) };
 }
 function registerHTML(p, v) {
   if (!v) return '';
-  const rows = v.hits.map((hit) => ({ kind: 'hit', p, hit })), note = registerNote(p, v), rest = rows.length - 3;
+  const rows = v.hits.map((hit) => ({ kind: 'hit', p, hit, role: v.role })), note = registerNote(p, v), rest = rows.length - 3;
   return `<div id="rgList"><p class="rg-t">${R.heading}</p>
     ${rows.length ? rowsHTML(open.moreHits ? rows : rows.slice(0, 3)) : ''}
     ${rest > 0 ? `<button class="btn sm" id="rgMore" aria-expanded="${!!open.moreHits}">${open.moreHits ? R.fewer : R.more(rest)}</button>` : ''}
@@ -127,28 +135,34 @@ function registerHTML(p, v) {
 }
 
 /** Shows what would be added, and adds it as one step that can be undone. */
-function addBirth(pid, h) {
-  const make = () => KinCore.birthAddition(ALL.persons[pid], h, { persons: ALL.persons, places: ALL.places, sources: ALL.sources, newId: uid, now: new Date().toISOString() });
-  const { adds, differs } = make(), n = nameOf(ALL.persons[pid]) || T.noName, isParent = (a) => a.what === 'father' || a.what === 'mother';
+function addRecord(pid, h, role) {
+  const make = (surname) => KinCore[role === 'child' ? 'childAddition' : 'birthAddition'](ALL.persons[pid], h, { surname, persons: ALL.persons, places: ALL.places, sources: ALL.sources, newId: uid, now: new Date().toISOString() });
+  const { adds, differs, child, isNew } = make(), n = nameOf(ALL.persons[pid]) || T.noName, isMade = (a) => ['father', 'mother', 'child'].includes(a.what);
+  // A child gets the father's family name as a suggestion, as when it is added by hand.
+  const father = isNew && (ALL.persons[child.fatherId] || h.parents.father), title = !child ? R.addTitle(n) : isNew ? R.addChildTitle(n) : R.addTitle(nameOf(child) || T.noName);
   const said = (x, what) => (['birth', 'maybeBirth', 'baptism'].includes(what) && fmtDate(x)) || x;
-  const line = (a) => `<li><b>${esc(R.what[a.what])}:</b> ${esc(said(a.text, a.what))}${isParent(a) ? ` <span class="muted">(${R.certainty[h.level]})</span>` : ''}
+  const line = (a) => `<li><b>${esc(R.what[a.what])}:</b> ${esc(said(a.text, a.what))}${isMade(a) ? ` <span class="muted">(${a.known ? R.known : R.certainty[h.level]})</span>` : ''}
     ${a.alike && a.alike.length ? `<div class="rg-warn">${esc(R.alike(a.alike.slice(0, 3).map(personLabel).join(', ')))}</div>` : ''}</li>`;
-  modal(`<h3>${esc(R.addTitle(n))}</h3><p><b>${R.adds}</b></p><ul class="rg-adds">${adds.map(line).join('')}</ul>
+  modal(`<h3>${esc(title)}</h3><p><b>${R.adds}</b></p><ul class="rg-adds">${adds.map(line).join('')}</ul>
     ${differs.length ? `<p><b>${R.differs}</b></p><ul class="rg-adds rg-differs">${differs.map((d) => `<li><b>${esc(R.what[d.what])}:</b> ${esc(R.versus(said(d.have, d.what), said(d.got, d.what)))}</li>`).join('')}</ul>` : ''}
+    ${isNew ? `<label class="f"><span>${R.surname}</span><input class="t" id="rgSur" value="${esc(patronym(father))}" autocomplete="off"></label><p class="hint">${R.surnameHint}</p>` : ''}
     <p class="hint">${R.mistakes}</p><div class="foot"><button class="btn" data-x>Avbryt</button><button class="btn primary" data-ok>${R.addOk}</button></div>`, (ov, close) => {
     ov.querySelector('[data-x]').onclick = close; ov.querySelector('[data-ok]').focus();
+    if (isNew) ov.querySelector('#rgSur').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ov.querySelector('[data-ok]').click(); } }; // or the same press goes on to the button that gets the focus
     ov.querySelector('[data-ok]').onclick = async () => {
+      const surname = isNew ? ov.querySelector('#rgSur').value.trim() : '';
       close(); if (!ALL.persons[pid] || !maySearch()) return;
-      const { docs } = make(); if (!docs.length) return;
-      open = null; ui.treeKey = null; clearTimeout(Hist._t); Hist.h.close(); Hist.label(R.undo(n));
+      const { docs } = make(surname); if (!docs.length) return;
+      if (!child) open = null; // a person can have more children: the list stays for the next one
+      ui.treeKey = null; clearTimeout(Hist._t); Hist.h.close(); Hist.label(child ? R.undoChild(n) : R.undo(n));
       await Store.putMany(docs);
       toast(R.saved, 8000, { label: R.undoIt, fn: () => Hist.run(-1) });
-      const next = /** @type {HTMLElement} */ (document.querySelector('#panel .leads #ldGo')); if (next) next.focus({ preventScroll: true });
+      const next = /** @type {HTMLElement} */ (child && document.querySelector('#panel .leads [data-rgact=add]') || document.querySelector('#panel .leads #ldGo')); if (next) next.focus({ preventScroll: true });
     };
   });
 }
 async function notThisPerson(p, h, q) {
-  const doc = { kind: 'log', id: uid('lg'), personId: p.id, result: 'notfound', goal: R.wrongGoal(nameOf(p) || T.noName), where: R.source, record: h.id, question: q, text: [h.child, h.date, h.parish, person(h.parents.father), person(h.parents.mother)].filter(Boolean).join(', '), date: localDay(), at: new Date().toISOString(), ...(h.url ? { url: h.url } : {}), ...(myName() ? { by: myName() } : {}) };
+  const doc = { kind: 'log', id: uid('lg'), personId: p.id, result: 'notfound', goal: roleOf(q) === 'child' ? R.wrongChildGoal(genitive(nameOf(p) || T.noName)) : R.wrongGoal(nameOf(p) || T.noName), where: R.source, record: h.id, question: q, text: [h.child, h.date, h.parish, person(h.parents.father), person(h.parents.mother)].filter(Boolean).join(', '), date: localDay(), at: new Date().toISOString(), ...(h.url ? { url: h.url } : {}), ...(myName() ? { by: myName() } : {}) };
   clearTimeout(Hist._t); Hist.h.close(); Hist.label(doc.goal);
   await Store.put(doc); toast(R.wrongSaved, 5000);
   const next = /** @type {HTMLElement} */ (document.querySelector('#panel .leads [data-rgact], #panel .leads #rgGo') || document.querySelector('#panel .leads #ldQ')); if (next) next.focus();
@@ -163,7 +177,7 @@ const questionPicker = (p, now) => `<select class="t" id="ldQ" aria-label="${T.p
 
 function listHTML(p, l) {
   return `<div id="ldList">
-    ${registerHTML(p, birthSearch(p, l.question))}
+    ${registerHTML(p, registerSearch(p, l.question))}
     ${l.none ? `<p class="ld-none">${esc(T.noFit(nameOf(p) || T.noName))}${l.top.length ? ` ${T.noFitAsk}` : ''}</p>` : ''}
     ${rowsHTML(l.top)}
     ${l.more.length ? `<button class="btn sm" id="ldMore" aria-expanded="${open.more}">${open.more ? T.fewer : T.more(l.more.length)}</button>${open.more ? rowsHTML(l.more) : ''}` : ''}
@@ -176,9 +190,10 @@ function leadSection(p) {
   if (open && open.pid !== p.id) open = null;
   const l = leads(p, open ? open.q : ''), n = nameOf(p) || T.noName, cap = n[0].toUpperCase() + n.slice(1);
   if (l.status !== 'ok') { open = null; return `<div class="sec leads"><h4>${T.section}</h4><p class="ld-q">${esc(l.status === 'living' ? T.living(cap) : T.noYear(n))}</p></div>`; }
+  const hint = open ? '' : hintText(p, registerSearch(p, l.question));
   return `<div class="sec leads" data-pid="${esc(p.id)}"><h4>${T.section}</h4>
     <div class="ld-top">${open ? questionPicker(p, l.question) : `<p class="ld-q">${esc(questionText(p, l.question))}</p>`}<button class="btn ${open ? '' : 'primary'}" id="ldGo" aria-expanded="${!!open}">${open ? T.stop : T.start}</button></div>
-    ${open ? listHTML(p, l) : bestHit(p, birthSearch(p, l.question)) ? `<button class="linkbtn rg-hint" id="rgHint">${esc(R.hint(genitive(n)))}</button>` : ''}</div>`;
+    ${open ? listHTML(p, l) : hint ? `<button class="linkbtn rg-hint" id="rgHint">${esc(hint)}</button>` : ''}</div>`;
 }
 
 function bindLeads(pn, p) {
@@ -192,14 +207,14 @@ function bindLeads(pn, p) {
     if (open) roomFor(pn);
   };
   on('#ldGo', 'onclick', toggle); on('#rgHint', 'onclick', toggle);
-  const v = birthSearch(p, open ? open.q : leads(p, '').question), hitOf = (e) => v.hits.find((h) => h.id === e.currentTarget.closest('[data-rg]').dataset.rg);
-  on('#rgGo', 'onclick', () => searchBirth(p.id, { asked: true, limit: v.left && !v.failed ? Infinity : undefined }));
+  const v = registerSearch(p, open ? open.q : leads(p, '').question), hitOf = (e) => v.hits.find((h) => h.id === e.currentTarget.closest('[data-rg]').dataset.rg);
+  on('#rgGo', 'onclick', () => searchRegister(p.id, v.role, { asked: true, limit: v.left && !v.failed ? Infinity : undefined }));
   on('#rgMore', 'onclick', () => { open.moreHits = !open.moreHits; redraw('#rgMore'); });
-  on('[data-rgact=add]', 'onclick', (e) => addBirth(p.id, hitOf(e)));
+  on('[data-rgact=add]', 'onclick', (e) => addRecord(p.id, hitOf(e), v.role));
   on('[data-rgact=wrong]', 'onclick', (e) => notThisPerson(p, hitOf(e), open.q));
   // By itself, once the person has been on show for a moment: not for everybody that somebody clicks past.
   clearTimeout(timer);
-  if (v && v.auto && autoSearch()) timer = setTimeout(() => { const now = document.querySelector('#panel .leads'); if (now && now.dataset.pid === p.id) searchBirth(p.id); }, 250);
+  if (v && v.auto && autoSearch()) timer = setTimeout(() => { const now = document.querySelector('#panel .leads'); if (now && now.dataset.pid === p.id) searchRegister(p.id, v.role); }, 250);
   on('#ldQ', 'onchange', (e) => { open.q = e.target.value; open.more = open.moreHits = false; redraw('#ldQ'); });
   on('#ldMore', 'onclick', () => { open.more = !open.more; redraw('#ldMore'); });
   // The link is left alone and the two answers are shown beside it, so that the click still opens the source.
