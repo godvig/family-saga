@@ -60,6 +60,7 @@ test('a picture can still be added from the person panel in the example', async 
 
 for (const size of ['compact', 'big']) {
   test(`a tree of one's own, ${size} cards: the empty picture asks for a picture, also after a look at the example`, async ({ page, isMobile }) => {
+    page.on('filechooser', () => {}); // from the start: turned on only just before the press, it can come too late, and the browser calls the picker off
     await fresh(page);
     await importExample(page);
     await page.evaluate(() => { location.hash = 'trad'; });
