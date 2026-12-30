@@ -1,0 +1,186 @@
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi } from 'vitest';
+import core from '../src/core.js';
+import { FORMAT, fileOf, personKey } from '../src/app/names.js';
+import { COLUMNS, birth, others, registerFiles } from './register-files.mjs';
+
+vi.stubGlobal('KinCore', core);
+const { AUTO_KB, HOST, birthRecord, makeClient, makeSearch, planBirth, readInfo, rowsIn } = await import('../src/app/registers.js');
+const { gunzipSync } = await import('node:zlib');
+
+const nowYear = 2026;
+const places = { by: { id: 'by', name: 'Exempelby sn' }, rode: { id: 'rode', name: 'Röke' }, skane: { id: 'skane', name: 'Skåne' } };
+const anna = (x = {}) => ({ kind: 'person', id: 'anna', given: 'Anna', surname: 'Nilsdotter', sex: 'K', birthDate: '1870', birthPlace: 'by', deathDate: '1940', spouseIds: [], events: [], citations: [], ...x });
+const nils = (x = {}) => ({ kind: 'person', id: 'nils', given: 'Nils', surname: 'Olsson', sex: 'M', birthDate: '1840', deathDate: '1900', ...x });
+const kerstin = (x = {}) => ({ kind: 'person', id: 'kerstin', given: 'Kerstin', surname: 'Persdotter', sex: 'K', birthDate: '1842', deathDate: '1910', ...x });
+const ctxOf = (...people) => ({ persons: Object.fromEntries(people.map((p) => [p.id, p])), places, nowYear });
+const infoOf = (files) => readInfo(JSON.parse(String(gunzipSync(Object.entries(files).find(([k]) => k.endsWith('register.json.gz'))[1]))));
+
+/** A host with these files. `asked` is what it was asked for, and `files` can be changed. */
+function host(files) {
+  const h = { files, asked: [], opts: [] };
+  h.fetch = async (url, opts) => { expect(url.startsWith(HOST)).toBe(true); const path = url.slice(HOST.length); h.asked.push(path); h.opts.push(opts); return h.files[path] ? new Response(h.files[path]) : new Response('', { status: 404 }); };
+  return h;
+}
+const searching = (files, clock) => { const h = host(files), client = makeClient({ fetch: h.fetch }); return { h, client, ...makeSearch(client, clock) }; };
+const short = (h) => h.asked.map((p) => p.replace(/^1\/\w+\//, ''));
+
+describe('registers: from a name to a file', () => {
+  it('agrees with the repository that makes the files', () => {
+    const list = JSON.parse(readFileSync(new URL('names.json', import.meta.url), 'utf8')); expect(list.length).toBeGreaterThanOrEqual(20); expect(FORMAT).toBe(1);
+    for (const { given, surname, key, of1024, of512 } of list) expect([personKey(given, surname), fileOf(key, 1024), fileOf(key, 512)], `${given} ${surname}`).toEqual([key, of1024, of512]);
+  });
+});
+
+describe('registers: reading', () => {
+  const info = infoOf(registerFiles([birth()]));
+  it('takes the rows of one key and of the years asked for', () => {
+    const row = (x) => COLUMNS.map((c) => birth(x)[c] || '').join('\t');
+    const text = ['#nils|ol+', row({ id: 'a' }), row({ id: 'b', date: '1890-01-01' }), row({ id: 'c', date: '1870-??-??' }), '#per|ol+', row({ id: 'd' })].join('\n');
+    expect(rowsIn(text, COLUMNS, { key: 'nils|ol+', from: 1869, to: 1871 }).map((r) => r.id)).toEqual(['a', 'c']);
+    expect(rowsIn(text, COLUMNS, { from: 1800, to: 1900 }).map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(rowsIn('', COLUMNS, { from: 1800, to: 1900 })).toEqual([]);
+  });
+  it('makes a record that the matching reads, with the reference and the image', () => {
+    expect(birthRecord(birth({ id: '7', kind: 'd', fatherGivenMod: 'Nicolaus' }), info)).toMatchObject({ id: 'births/7', dateOf: 'd', parish: 'Exempelby', county: 'Exempels län', father: 'Olsson, Nils', mother: 'Persdotter, Kerstin', normalised: { child: undefined, father: 'Olsson, Nicolaus', mother: '' },
+      citation: 'Exempelby kyrkoarkiv, Födelse- och dopböcker, SE/XX/12345/C:3, bildid: 00012345_00017, sid 12', url: 'https://sok.riksarkivet.se/bildvisning/00012345_00017' });
+    expect(birthRecord(birth({ volume: '1' }), info).url).toBe('');
+    expect(birthRecord(birth({ image: '' }), info).url).toBe('');
+    expect(birthRecord(birth({ volume: '2', page: '' }), info).citation).toBe('Exempelby kyrkoarkiv, Födelse- och dopböcker, SE/XX/67890');
+  });
+  it('refuses another format', () => { expect(() => infoOf(registerFiles([], { format: 2 }))).toThrow('unreadable'); });
+});
+
+describe('registers: what may be fetched', () => {
+  const files = registerFiles([birth(), ...others()]), info = infoOf(files);
+  const plan = (p, ...more) => planBirth(p, ctxOf(p, ...more), info);
+  it('the parish first, then the father and the mother', () => {
+    const p = plan(anna({ fatherId: 'nils', motherId: 'kerstin' }), nils(), kerstin());
+    expect(p.status).toBe('covered');
+    expect(p.steps.map((s) => s.map((f) => f.path))).toEqual([['parish/births/990101-1850.gz'], [`name/births-father/${fileOf(personKey('Nils', 'Olsson'), 1024)}.gz`], [`name/births-mother/${fileOf(personKey('Kerstin', 'Persdotter'), 1024)}.gz`]]);
+    expect(plan(anna({ birthDate: '1875' })).steps[0].map((f) => f.path)).toEqual(['parish/births/990101-1850.gz', 'parish/births/990101-1875.gz']);
+  });
+  it('nothing at all for somebody who counts as living, with or without the register file', () => {
+    for (const p of [anna({ birthDate: '1990', deathDate: '' }), anna({ birthDate: '', deathDate: '' }), anna({ living: true })]) for (const i of [info, null]) expect(planBirth(p, ctxOf(p, nils()), i)).toEqual({ status: 'living', steps: [] });
+  });
+  it('never the name of a living parent', () => {
+    for (const x of [{ living: true }, { birthDate: '1930', deathDate: '' }]) {
+      const p = plan(anna({ fatherId: 'nils', motherId: 'kerstin' }), nils(x), kerstin());
+      expect(p.steps.flat().some((f) => f.path.includes('births-father'))).toBe(false); expect(p.steps.flat().some((f) => f.path.includes('births-mother'))).toBe(true);
+    }
+    const alone = plan(anna({ fatherId: 'nils', birthPlace: '' }), nils({ living: true })); expect(alone).toMatchObject({ status: 'little', reason: expect.stringContaining('levande'), steps: [] });
+  });
+  it('says when the registers do not have the place or the years', () => {
+    expect(plan(anna({ birthPlace: 'rode' }))).toMatchObject({ status: 'outside', place: 'Röke', known: [], steps: [] });
+    expect(plan(anna({ birthDate: '1910' }))).toMatchObject({ status: 'outside', known: [{ name: 'Exempelby' }], steps: [] });
+    expect(plan(anna({ birthPlace: 'skane' }))).toMatchObject({ status: 'little', steps: [] });
+    expect(plan(anna({ birthPlace: '', fatherId: 'nils' }), nils())).toMatchObject({ status: 'anywhere' });
+  });
+});
+
+describe('registers: the service worker', () => {
+  it('leaves the register host alone, so nothing from there is saved', () => {
+    const on = {}, self = { addEventListener: (type, fn) => { on[type] = fn; } }, taken = (url) => { let n = 0; on.fetch({ request: { method: 'GET', mode: 'cors', url }, respondWith: () => { n++; }, waitUntil: () => {} }); return n; };
+    new Function('self', 'location', 'caches', 'fetch', readFileSync(new URL('../sw.js', import.meta.url), 'utf8'))(self, new URL('https://slaktsagan.example/sw.js'), { open: async () => ({ match: async () => null, put: () => {} }) }, async () => new Response(''));
+    expect(taken(`${HOST}1/current.json`)).toBe(0); expect(taken('https://slaktsagan.example/src/core.js')).toBe(1);
+  });
+});
+
+describe('registers: searching', () => {
+  const at = (p, ...more) => () => ({ p, ctx: ctxOf(p, ...more) });
+  const look = (s, about, hidden) => s.look(about().p, about().ctx, hidden);
+
+  it('finds the record, and fetches no more than it takes', async () => {
+    const s = searching(registerFiles([birth({ id: 'x' }), ...others()])), me = at(anna({ fatherId: 'nils', motherId: 'kerstin' }), nils(), kerstin());
+    expect(look(s, me)).toMatchObject({ status: 'unread', auto: true, hits: [] });
+    await s.run(me);
+    expect(short(s.h)).toEqual(['1/current.json', 'register.json.gz', 'parish/births/990101-1850.gz']);
+    expect(look(s, me)).toMatchObject({ auto: false, busy: false, left: 0, hits: [{ id: 'births/x', level: 'strong' }] });
+    expect(s.h.opts.every((o) => o.credentials === 'omit' && o.referrerPolicy === 'no-referrer')).toBe(true);
+    await s.run(at(anna({ id: 'other', given: 'Karna' }))); expect(s.h.asked.length).toBe(3); // the same file, from memory
+    // Somebody has said that it is the wrong one: what remains can be searched.
+    expect(look(s, me, () => true)).toMatchObject({ hits: [], auto: true, rest: { length: 2 } });
+  });
+
+  it(`takes at most ${AUTO_KB} kB by itself, and the rest when asked`, async () => {
+    const files = registerFiles([birth({ child: 'Brita' }), ...others()], { kB: { 'parish/': 150, 'name/births-father': 90, 'name/births-mother': 50 } });
+    const s = searching(files), me = at(anna({ fatherId: 'nils', motherId: 'kerstin' }), nils(), kerstin());
+    await s.run(me);
+    expect(short(s.h).slice(2).map((p) => p.replace(/\d+\.gz/, ''))).toEqual(['parish/births/990101-', 'name/births-mother/']); // 150 + 50; the father's would make it 290
+    expect(look(s, me)).toMatchObject({ auto: false, left: 90, searched: true });
+    await s.run(me, { asked: true, limit: Infinity }); expect(s.h.asked.length).toBe(5); expect(look(s, me)).toMatchObject({ left: 0, rest: [] });
+
+    const big = searching(registerFiles([birth()], { kB: { 'parish/': 201 } })); await big.run(at(anna()));
+    expect(short(big.h)).toEqual(['1/current.json', 'register.json.gz']); expect(look(big, at(anna()))).toMatchObject({ auto: false, left: 201, searched: false });
+    const just = searching(registerFiles([birth()], { kB: { 'parish/': 200 } })); await just.run(at(anna())); expect(just.h.asked.length).toBe(3);
+  });
+
+  it('asks nobody about somebody living, nor by itself where the registers do not reach', async () => {
+    const s = searching(registerFiles([birth()]));
+    for (const p of [anna({ birthDate: '1990', deathDate: '' }), anna({ living: true }), {}]) await s.run(at(p), { asked: true, limit: Infinity });
+    expect(s.h.asked).toEqual([]);
+    await s.run(at(anna({ birthPlace: 'rode', fatherId: 'nils' }), nils()), { asked: true, limit: Infinity }); expect(short(s.h)).toEqual(['1/current.json', 'register.json.gz']);
+    const no = at(anna({ birthPlace: '', fatherId: 'nils' }), nils()); expect(look(s, no)).toMatchObject({ status: 'anywhere', auto: false });
+    await s.run(no); expect(s.h.asked.length).toBe(2);
+    await s.run(no, { asked: true }); expect(look(s, no).hits).toHaveLength(1);
+    expect(look(searching({}), no)).toMatchObject({ status: 'unread', auto: false }); // not even the register file
+  });
+
+  it('reads current.json again when a file is gone, and finds it in the new folder', async () => {
+    const old = registerFiles([birth({ id: 'x' })]), s = searching(old), me = at(anna()); await s.client.open();
+    s.h.files = registerFiles([birth({ id: 'x' })], { folder: 'new456' }); await s.run(me);
+    expect(s.h.asked.slice(2)).toEqual(['1/abc123/parish/births/990101-1850.gz', '1/current.json', '1/new456/register.json.gz', '1/new456/parish/births/990101-1850.gz']);
+    expect(look(s, me).hits).toHaveLength(1);
+  });
+
+  it('says that it could not search, and leaves it for a while', async () => {
+    let now = 0; const files = registerFiles([birth()]), s = searching({}, () => now), me = at(anna()); await s.run(me);
+    expect(s.h.asked).toEqual(['1/current.json', '1/current.json']); expect(look(s, me)).toMatchObject({ failed: 'unreachable', searched: false, auto: false });
+    expect(look(s, at(anna({ id: 'two' })))).toMatchObject({ failed: '', auto: false }); now = 61_000; expect(look(s, at(anna({ id: 'two' }))).auto).toBe(true);
+    s.h.files = files; await s.run(me, { asked: true }); expect(look(s, me)).toMatchObject({ failed: '', hits: { length: 1 } });
+    const other = searching(registerFiles([birth()], { format: 2 })); await other.run(me); expect(other.h.asked).toEqual(['1/current.json']); expect(look(other, me).failed).toBe('unreadable');
+  });
+});
+
+describe('registers: adding a record', () => {
+  const info = infoOf(registerFiles([birth()]));
+  const add = (p, x = {}, { people = [], level = 'strong', sources = {} } = {}) => { let n = 0; const before = JSON.stringify([p, people, sources, places]);
+    const r = core.birthAddition(p, { ...birthRecord(birth({ id: 'x', ...x }), info), level }, { persons: ctxOf(p, ...people).persons, places, sources, newId: (k) => `${k}${++n}`, now: 'now' });
+    expect(JSON.stringify([p, people, sources, places])).toBe(before); return { ...r, by: (kind) => r.docs.filter((d) => d.kind === kind), me: r.docs.find((d) => d.id === p.id), what: r.adds.map((a) => a.what) }; };
+
+  it('makes the parents that are missing and fills in the date, the place and the source', () => {
+    const r = add(anna({ birthDate: '', birthPlace: '' })); expect(r.what).toEqual(['father', 'mother', 'birth', 'birthPlace', 'source']); expect(r.differs).toEqual([]);
+    const [f, m] = r.by('person'); expect(f).toMatchObject({ given: 'Nils', surname: 'Olsson', sex: 'M', certainty: 'probable', citations: [{ about: 'Namn' }] }); expect(m).toMatchObject({ given: 'Kerstin', sex: 'K', certainty: 'probable' });
+    expect(r.me).toMatchObject({ fatherId: f.id, motherId: m.id, birthDate: '1870-03-04', birthPlace: 'by', citations: [{ about: 'Födelse', record: 'births/x', bildid: '00012345_00017', detail: 'sid 12, bildid: 00012345_00017' }] });
+    expect(r.by('place')).toEqual([]); // Exempelby sn is there already
+    expect(r.by('source')).toMatchObject([{ title: 'Exempelby kyrkoarkiv, Födelse- och dopböcker, SE/XX/12345/C:3', volKey: 'SE/XX/12345|C:3', type: 'Födelse- och dopbok', archive: 'Riksarkivet', ref: 'SE/XX/12345/C:3' }]);
+    expect(r.me.certainty).toBeUndefined(); expect(add(anna(), {}, { level: 'maybe' }).by('person')[0].certainty).toBe('unverified');
+    expect(add(anna({ birthPlace: '' }), { parish: '1' }).by('place')).toMatchObject([{ name: 'Påhittade', county: 'Exempels län' }]);
+  });
+  it('writes nothing over, and shows what differs', () => {
+    const me = anna({ birthDate: 'ca 1871', birthPlace: 'rode', fatherId: 'nils', motherId: 'kerstin' }), r = add(me, {}, { people: [nils({ given: 'Måns' }), kerstin()] });
+    expect(r.what).toEqual(['source']); expect(r.differs).toEqual([{ what: 'father', have: 'Måns Olsson', got: 'Nils Olsson' }, { what: 'birth', have: 'ca 1871', got: '1870-03-04' }, { what: 'birthPlace', have: 'Röke', got: 'Exempelby' }]);
+    const { citations, ...rest } = r.me; expect(citations).toHaveLength(1); expect({ ...rest, citations: [] }).toEqual(me); expect(r.docs).toHaveLength(2);
+    expect(add(me, { fatherGiven: 'N.N.', fatherSurname: '' }, { people: [nils(), kerstin()] }).differs.map((d) => d.what)).toEqual(['birth', 'birthPlace']);
+  });
+  it('puts one volume under one source, also one that was pasted in from ArkivDigital', () => {
+    const sources = { s: { id: 's', title: 'Exempelby (L) C:3', volKey: 'SE/XX/12345|C:3' } }, r = add(anna(), {}, { sources });
+    expect(r.what).toContain('oldSource'); expect(r.by('source')).toEqual([]); expect(r.me.citations[0].sourceId).toBe('s');
+    const bare = add(anna(), { volume: '2' }); expect(bare.by('source')).toMatchObject([{ title: 'Exempelby kyrkoarkiv, Födelse- och dopböcker, SE/XX/67890' }]); expect(bare.me.citations[0].detail).toBe('sid 12');
+  });
+  it('has nothing to add a second time', () => { const once = add(anna()), [f, m] = once.by('person'); expect(add(once.me, {}, { people: [f, m] })).toMatchObject({ adds: [], docs: [] }); });
+  it('keeps a baptism apart from the birth, and a date as far as it is known', () => {
+    const r = add(anna({ birthDate: '' }), { kind: 'd' }); expect(r.me.birthDate).toBe(''); expect(r.me.events).toMatchObject([{ type: 'Dop', date: '1870-03-04', placeId: 'by' }]);
+    expect(add(anna({ birthDate: '' }), { kind: '?', date: '1870-03-??' })).toMatchObject({ me: { birthDate: '1870-03' }, what: expect.arrayContaining(['maybeBirth']) });
+    expect(add(anna({ birthDate: '' }), { kind: 'b' }).me.birthDate).toBe('');
+  });
+  it('points out somebody in the tree who may be the parent, but not one who is too young', () => {
+    expect(add(anna(), {}, { people: [nils()] }).adds[0].alike.map((p) => p.id)).toEqual(['nils']);
+    expect(add(anna(), {}, { people: [nils({ birthDate: '1865' })] }).adds[0].alike).toEqual([]);
+  });
+  it('can be undone in one step', () => {
+    const h = core.createHistory({ limit: 5 }), r = add(anna({ birthDate: '' }));
+    for (const d of r.docs) h.record({ kind: d.kind, id: d.id, before: d.id === 'anna' ? anna({ birthDate: '' }) : null, after: d }); h.close();
+    expect(h.undo().apply.map((a) => (a.doc ? a.doc.birthDate : null)).sort()).toEqual(['', ...r.docs.slice(1).map(() => null)]); expect(h.undo()).toBeNull();
+  });
+});

@@ -939,6 +939,21 @@
     return r;
   }
 
+  /** The source in the tree that a citation belongs to, as parseSwedishCitation reads it: the same volume, or else the same title. @param {any} r @param {Record<string,any>} sources */
+  function sourceOfCitation(r, sources) {
+    const all = Object.values(sources), same = (/** @type {any} */ t) => String(t || '').toLowerCase().normalize('NFC').replace(/\s+/g, ' ').trim();
+    return (r.key && all.find((s) => s.volKey === r.key)) || (r.title && all.find((s) => same(s.title) === same(r.title))) || null;
+  }
+  /** What a new source for such a citation knows beside its title and type. @param {any} r */
+  function sourceDetails(r) {
+    /** @type {any} */ const s = { archive: r.from === 'ad' ? 'ArkivDigital' : 'Riksarkivet' };
+    if (r.key) s.volKey = r.key;
+    if (r.nad) { s.ref = r.nad + (r.from === 'ad' ? '' : '/' + r.volume); s.url = 'https://sok.riksarkivet.se/?postid=ArkisRef%20' + r.nad.split('/').slice(0, 3).join('/'); }
+    if (r.county) s.county = r.county;
+    if (r.parish) s.parish = r.parish;
+    return s;
+  }
+
   /* --------------------------------------------------------------- GEDCOM import */
 
   const ANSEL_COMB = { 0xE1: '̀', 0xE2: '́', 0xE3: '̂', 0xE4: '̃', 0xE5: '̄', 0xE6: '̆', 0xE7: '̇', 0xE8: '̈', 0xE9: '̌', 0xEA: '̊', 0xEB: '͡', 0xED: '̕', 0xEE: '̋', 0xF0: '̧', 0xF1: '̨', 0xF2: '̣', 0xF3: '̤', 0xF4: '̥', 0xF5: '̳', 0xF6: '̲', 0xF7: '̦', 0xF8: '̜', 0xF9: '̮', 0xFE: '̓' };
@@ -1620,7 +1635,7 @@
     const persons = ctx.persons || {}, nowYear = ctx.nowYear || new Date().getFullYear(), covers = ctx.covers || (() => false);
     /** @type {any[]} */ const queries = [], skipped = [];
     if (!person || !person.id) return { queries, skipped, refused: 'unknown' };
-    const kids = kidsIn(ctx), living = (/** @type {any} */ p) => isLiving(p, persons, nowYear, kids);
+    const kids = kidsIn(ctx), living = (/** @type {any} */ p) => p.living === true || isLiving(p, persons, nowYear, kids);
     if (living(person)) return { queries, skipped, refused: 'living' };
 
     /**
@@ -1716,6 +1731,70 @@
       else add('child', label, self('father', 'mother'), w);
     }
     return { queries, skipped };
+  }
+
+  /**
+   * What adding a birth record to a person would change. Only what is missing is filled in; what the tree has already and
+   * the record says otherwise is listed in `differs` and left alone.
+   *
+   * The record is one for candidateScore, with the parents' names in parts as well: `parents: {father: {given, surname}, mother: …}`.
+   * `dateOf` says what the date is of ('' birth, 'd' baptism, '?' not said), `citation` is a text that parseSwedishCitation
+   * reads, and `level` is what candidateScore said. Parents that are made are 'probable' for a strong hit, else 'unverified'.
+   * @param {any} person @param {any} rec
+   * @param {{persons:Record<string,any>, places:Record<string,any>, sources:Record<string,any>, newId:(prefix:string)=>string, now:string}} ctx
+   * @returns {{adds:{what:string, text:string, alike?:any[]}[], differs:{what:string, have:string, got:string}[], docs:any[]}} docs: what to save, nothing when the tree has it all
+   */
+  function birthAddition(person, rec, ctx) {
+    const p = JSON.parse(JSON.stringify(person)), adds = /** @type {any[]} */ ([]), differs = /** @type {any[]} */ ([]), docs = /** @type {any[]} */ ([]);
+    const full = (/** @type {any} */ x) => [x.given, x.surname].filter(isName).join(' '), year = yearOf(rec.date);
+    // A reference without a volume is not one that can be read. The church's archive is the source then.
+    const text = rec.citation || '', bare = text.replace(/, (bildid: |sid ).*$/, ''), read = parseSwedishCitation(text), made = /** @type {any[]} */ ([]);
+    const cited = text && { from: 'ra', type: 'Födelse- och dopbok', ...read, title: (read && read.title) || bare, detail: (read && read.detail) || text.slice(bare.length + 2) };
+
+    for (const [key, side, sex] of [['fatherId', 'father', 'M'], ['motherId', 'mother', 'K']]) {
+      const got = rec.parents[side], name = full(got); if (!name) continue;
+      const spelt = [rec[side], (rec.normalised || {})[side]].filter(Boolean).map(parseRegisterName), theirs = spelt.flatMap(surnamesIn);
+      const fits = (/** @type {any} */ q) => { const own = surnamesOf(q).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))); return !own.length || !theirs.length || own.some((a) => theirs.some((b) => sameSurname(a, b))); };
+      const have = ctx.persons[p[key]];
+      if (have) { if (['none', 'other', 'part'].includes(bestGiven(have, spelt)) || !fits(have)) differs.push({ what: side, have: full(have) || '–', got: name }); continue; }
+      const alike = Object.values(ctx.persons).filter((q) => {
+        const born = yearsIn(birthOf(q)), died = yearsIn(q.deathDate);
+        return q.id !== p.id && (!q.sex || q.sex === sex) && surnamesOf(q).length > 0 && ['same', 'variant'].includes(bestGiven(q, spelt)) && theirs.length > 0 && fits(q)
+          && (!year || ((!born || (year - born[0] >= 14 && year - born[1] <= OLDEST[side] + 4)) && (!died || year <= died[1] + 1)));
+      });
+      const parent = { kind: 'person', id: ctx.newId('p'), given: isName(got.given) ? got.given : '', surname: isName(got.surname) ? got.surname : '', sex, certainty: rec.level === 'strong' ? 'probable' : 'unverified', events: [], citations: [], media: [], spouseIds: [], createdAt: ctx.now };
+      p[key] = parent.id; made.push(parent); adds.push({ what: side, text: name, alike });
+    }
+
+    // 1850-03-?? is known to the month. A baptism is no date of birth: it becomes an event of its own.
+    const date = (String(rec.date || '').match(/^\d{4}(-(?!00)\d\d(-(?!00)\d\d)?)?/) || [''])[0];
+    const known = (/** @type {string} */ name) => Object.values(ctx.places).find((x) => [x.name, x.parish].some((n) => n && parishesIn(n).length === 1 && parishWords(n).join(' ') === parishWords(name).join(' ')));
+    let place = /** @type {any} */ (null), newPlace = false;
+    const placeId = () => { if (!place) { place = known(rec.parish); if (!place) { place = { kind: 'place', id: ctx.newId('pl'), name: rec.parish, parish: rec.parish, ...(rec.county ? { county: rec.county } : {}) }; newPlace = true; } } return place.id; };
+    if (date && rec.dateOf === 'd') {
+      const dop = (p.events || []).find((/** @type {any} */ e) => e.type === 'Dop');
+      if (!dop) { p.events = [...(p.events || []), { id: ctx.newId('e'), type: 'Dop', date, placeId: rec.parish ? placeId() : '', desc: '', withId: '' }]; adds.push({ what: 'baptism', text: date }); }
+      else if (dop.date && dop.date !== date) differs.push({ what: 'baptism', have: dop.date, got: date });
+    } else if (date && (!rec.dateOf || rec.dateOf === '?')) {
+      if (!p.birthDate) { p.birthDate = date; adds.push({ what: rec.dateOf ? 'maybeBirth' : 'birth', text: date }); }
+      else if (p.birthDate !== date) differs.push({ what: 'birth', have: p.birthDate, got: date });
+    }
+    const born = ctx.places[p.birthPlace];
+    if (rec.parish && !born) { p.birthPlace = placeId(); adds.push({ what: 'birthPlace', text: rec.parish }); }
+    else if (rec.parish && ![born.parish, born.name].some((n) => n && parishMatch(n, rec.parish))) differs.push({ what: 'birthPlace', have: born.name, got: rec.parish });
+
+    if (cited && !(p.citations || []).some((/** @type {any} */ c) => c.record === rec.id || (cited.bildid && c.bildid === cited.bildid && c.about === 'Födelse'))) {
+      const old = sourceOfCitation(cited, ctx.sources), parish = rec.parish || cited.parish;
+      const source = old || { kind: 'source', id: ctx.newId('s'), title: cited.title, type: 'Födelse- och dopbok', ...sourceDetails({ ...cited, parish }), createdAt: ctx.now };
+      const cite = (/** @type {string} */ about) => ({ id: ctx.newId('c'), sourceId: source.id, about, detail: cited.detail, record: rec.id, ...(cited.bildid ? { bildid: cited.bildid, url: cited.url } : {}) });
+      p.citations = [...(p.citations || []), cite('Födelse')];
+      for (const m of made) m.citations.push(cite('Namn'));
+      if (!old) docs.push(source);
+      adds.push({ what: old ? 'oldSource' : 'source', text: source.title });
+    }
+    if (!adds.length) return { adds, differs, docs: [] };
+    if (newPlace) docs.push(place);
+    return { adds, differs, docs: [...docs, ...made, p] };
   }
 
   /* ---------------------------------------------------------------- "Leta": where an answer may be found */
@@ -1844,7 +1923,7 @@
     return { status: 'ok', question: q, top: rows.slice(0, 3), more: rows.slice(3), none: rows.every((r) => r.source.last) };
   }
 
-  const api = { LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { parishMatch, sourceOfCitation, sourceDetails, birthAddition, LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

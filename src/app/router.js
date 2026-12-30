@@ -1,23 +1,23 @@
 /* Släktsagan · router.js — Hash routing, renderAll and the empty state. */
-import { renderCard } from './card.js?v=80';
-import { demoViewName, loadDemo, updateDemoBar } from './demo.js?v=80';
-import { P, homePerson } from './domain.js?v=80';
-import { renderDups } from './dups.js?v=80';
-import { renderFan } from './fan.js?v=80';
-import { renderImport } from './importexport.js?v=80';
-import { mapState, renderMap } from './map.js?v=80';
-import { renderPanel } from './panel.js?v=80';
-import { renderPersons } from './persons.js?v=80';
-import { renderSources } from './places.js?v=80';
-import { renderRel } from './relationship.js?v=80';
-import { renderAbout, renderStart } from './start.js?v=80';
-import { countVisit } from './stats.js?v=80';
-import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=80';
-import { Store, renderUnread, updateSaveBar, updateUndoBtns } from './store.js?v=80';
-import { renderTimeline } from './timeline.js?v=80';
-import { reachInLockedTree, renderTree } from './tree.js?v=80';
-import { $, esc, toast } from './util.js?v=80';
-import { updateViewBtn } from './views.js?v=80';
+import { renderCard } from './card.js?v=81';
+import { demoViewName, loadDemo, updateDemoBar } from './demo.js?v=81';
+import { P, homePerson } from './domain.js?v=81';
+import { renderDups } from './dups.js?v=81';
+import { renderFan } from './fan.js?v=81';
+import { renderImport } from './importexport.js?v=81';
+import { mapState, renderMap } from './map.js?v=81';
+import { renderPanel } from './panel.js?v=81';
+import { renderPersons } from './persons.js?v=81';
+import { renderSources } from './places.js?v=81';
+import { renderRel } from './relationship.js?v=81';
+import { renderAbout, renderStart } from './start.js?v=81';
+import { countVisit } from './stats.js?v=81';
+import { ALL, APP_VERSION, S, activeView, applyView, ui } from './state.js?v=81';
+import { Store, renderUnread, updateSaveBar, updateUndoBtns } from './store.js?v=81';
+import { renderTimeline } from './timeline.js?v=81';
+import { reachInLockedTree, renderTree } from './tree.js?v=81';
+import { $, esc, toast } from './util.js?v=81';
+import { updateViewBtn } from './views.js?v=81';
 
 /* ============ Router ============ */
 const VIEWS={om:renderAbout,start:renderStart,trad:renderTree,solfjader:renderFan,personer:renderPersons,slaktskap:renderRel,personkort:renderCard,dubbletter:renderDups,tidslinje:renderTimeline,karta:renderMap,kallor:renderSources,import:renderImport};

@@ -10,6 +10,9 @@ import { join } from 'node:path';
 const LIB = process.env.E2E_LIB_DIR;
 const LIBS = ['d3.min.js', 'topojson-client.min.js', 'xlsx.full.min.js', 'jspdf.umd.min.js'];
 
+/** Riksarkivet's registers, as files. No test ever asks for the real ones. */
+export const REGISTER = 'https://register.xn--slktsagan-w2a.se/';
+
 /** An in-memory stand-in for the Supabase functions used by sharing (same rules as the SQL). */
 export function fakeServer() {
   const trees = {}, ver = {}, blobs = {}, meta = {};
@@ -46,6 +49,7 @@ export function fakeServer() {
 export async function wire(page, server) {
   await page.route('**/*', async (route) => {
     const u = route.request().url();
+    if (u.startsWith(REGISTER)) return route.abort(); // a test that wants the registers answers for them (register.mjs)
     if (u.includes('/rest/v1/rpc/')) {
       if (!server) return route.abort();
       const now = () => server.rpc(u.split('/').pop(), JSON.parse(route.request().postData() || '{}'));

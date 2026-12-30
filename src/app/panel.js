@@ -1,18 +1,18 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=80';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=80';
-import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=80';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=80';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=80';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=80';
-import { leadSection } from './leads.js?v=80';
-import { logSection } from './research.js?v=80';
-import { linkModal } from './start.js?v=80';
-import { ALL, KIND, S, ui } from './state.js?v=80';
-import { Hist, Store } from './store.js?v=80';
-import { openCard } from './theme.js?v=80';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=80';
-import { fillNames, hideModal } from './views.js?v=80';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=81';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=81';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=81';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=81';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=81';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=81';
+import { leadSection } from './leads.js?v=81';
+import { logSection } from './research.js?v=81';
+import { linkModal } from './start.js?v=81';
+import { ALL, KIND, S, ui } from './state.js?v=81';
+import { Hist, Store } from './store.js?v=81';
+import { openCard } from './theme.js?v=81';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=81';
+import { fillNames, hideModal } from './views.js?v=81';
 
 /* ============ PANEL ============ */
 function renderPanel(){
@@ -329,7 +329,7 @@ function citeForm(p){
   $('#ciPaste').oninput=()=>{
     const r=KinCore.parseSwedishCitation($('#ciPaste').value), box=$('#ciParsed'); parsed=r;
     if(!r){ box.hidden=!$('#ciPaste').value.trim(); box.innerHTML='Känner inte igen texten. Kopiera hänvisningen från ArkivDigital (Kopiera källa) eller Riksarkivets bildvisning (Källa).'; box.className='ci-parsed bad'; return; }
-    const ex=r.key&&Object.values(S.sources).find(x=>x.volKey===r.key) || r.title&&Object.values(S.sources).find(x=>norm(x.title)===norm(r.title));
+    const ex=KinCore.sourceOfCitation(r,S.sources);
     if(ex) $('#ciS').value=ex.id; else if(r.title){ $('#ciS').value='__new'; $('#ciT').value=r.title; if(SOURCE_TYPES.includes(r.type)) $('#ciTy').value=r.type; }
     sync(); $('#ciD').value=r.detail;
     const ab={'Födelse- och dopbok':'Födelse','Död- och begravningsbok':'Död'}[r.type]; const vig=r.type==='Lysnings- och vigselbok'&&(p.events||[]).find(e=>e.type==='Vigsel');
@@ -340,7 +340,7 @@ function citeForm(p){
   $('#ciOk').onclick=()=>{
     let sid=$('#ciS').value;
     if(sid==='__new'){const t=$('#ciT').value.trim(); if(!t){$('#ciT').focus();return;} const s={kind:'source',id:uid('s'),title:t,type:$('#ciTy').value,createdAt:new Date().toISOString()};
-      if(parsed&&parsed.title&&norm(parsed.title)===norm(t)){ if(parsed.key) s.volKey=parsed.key; if(parsed.nad) s.ref=parsed.nad+(parsed.from==='ad'?'':'/'+parsed.volume); s.archive=parsed.from==='ad'?'ArkivDigital':'Riksarkivet'; if(parsed.county) s.county=parsed.county; if(parsed.parish) s.parish=parsed.parish; if(parsed.nad) s.url='https://sok.riksarkivet.se/?postid=ArkisRef%20'+parsed.nad.split('/').slice(0,3).join('/'); }
+      if(parsed&&parsed.title&&norm(parsed.title)===norm(t)) Object.assign(s,KinCore.sourceDetails(parsed));
       Store.put(s,{silent:true}); sid=s.id;}
     const c={id:uid('c'),sourceId:sid,about:$('#ciA').value,detail:$('#ciD').value.trim()};
     if(parsed){ if(parsed.aid) c.aid=parsed.aid; if(parsed.bildid) c.bildid=parsed.bildid; if(parsed.url) c.url=parsed.url; }

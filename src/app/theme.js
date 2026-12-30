@@ -1,12 +1,14 @@
 /* Släktsagan · theme.js — Themes, text size, simple mode and settings. */
-import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=80';
-import { mapState } from './map.js?v=80';
-import { modal } from './modal.js?v=80';
-import { personByLabel } from './panel.js?v=80';
-import { PWA } from './pwa.js?v=80';
-import { renderAll, setFocus } from './router.js?v=80';
-import { APP_VERSION, S, ui } from './state.js?v=80';
-import { $, esc, toast } from './util.js?v=80';
+import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=81';
+import { autoSearch, setAutoSearch } from './leads.js?v=81';
+import { REGISTER_TEXT as R } from './leads-data.js?v=81';
+import { mapState } from './map.js?v=81';
+import { modal } from './modal.js?v=81';
+import { personByLabel } from './panel.js?v=81';
+import { PWA } from './pwa.js?v=81';
+import { renderAll, setFocus } from './router.js?v=81';
+import { APP_VERSION, S, ui } from './state.js?v=81';
+import { $, esc, toast } from './util.js?v=81';
 
 /* ============ Theme ============ */
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -38,6 +40,8 @@ function settingsModal(){
     ${PWA.can()?`<div class="sgroup"><div class="slab">App</div><button class="btn" id="setInstall">📲 Installera Släktsagan som app</button><div class="hint">Lägger en ikon på hemskärmen eller i programmenyn. Appen öppnas i eget fönster och fungerar även utan internet.</div></div>`:''}
     <div class="sgroup"><div class="slab">Enkelt läge</div>
       <label class="sopt"><input type="checkbox" id="setSimple" ${ui.simple?'checked':''}><span><b>Visa bara det viktigaste</b><small>Stor text och bara Start, Träd och Personer. Bra för den som inte vill krångla – till exempel farmor. Länk som öppnar i enkelt läge: lägg till <code>?enkelt</code> i adressen.</small></span></label></div>
+    <div class="sgroup"><div class="slab">${R.setting}</div>
+      <label class="sopt"><input type="checkbox" id="setReg" ${autoSearch()?'checked':''}><span><b>${R.settingAuto}</b><small>${R.settingHint}</small></span></label></div>
     ${allPersonsDatalist()}
     <div class="foot"><span class="muted small" style="margin-right:auto">Version ${APP_VERSION}</span><button class="btn primary" data-x>Klar</button></div>`,
   (ov,close)=>{
@@ -46,6 +50,7 @@ function settingsModal(){
     q('#setMeOk').onclick=async()=>{const p=personByLabel(q('#setMe').value); if(!p){toast('Välj ditt namn i listan som kommer upp när du skriver.');return;} await setHome(p.id); setFocus(p.id); ui.treeKey=null; renderAll(true);};
     ov.querySelectorAll('[name=nm]').forEach(i=>i.onchange=()=>{ui.nameMode=i.value; try{localStorage.setItem('sa-names',i.value);}catch(e){} ui.treeKey=null; renderAll(true);});
     ov.querySelectorAll('[name=th]').forEach(i=>i.onchange=()=>{applyTheme(i.value); try{localStorage.setItem('sa-tema',i.value);}catch(e){} mapState.drawn=false; renderAll();});
+    q('#setReg').onchange=e=>setAutoSearch(e.target.checked);
     q('#setLg').onchange=e=>applySize(e.target.checked);
     {const ib=q('#setInstall'); if(ib) ib.onclick=()=>{close(); PWA.install();};}
     q('#setSimple').onchange=e=>{applySimple(e.target.checked); if(e.target.checked){applySize(true); q('#setLg').checked=true;} ui.treeKey=null; renderAll(true);};

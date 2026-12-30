@@ -15,7 +15,7 @@ export default defineConfig({
     launchOptions: {
       // PW_CHROME lets a machine without Playwright's own browser use an installed Chrome
       executablePath: process.env.PW_CHROME || undefined,
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
+      args: ['--host-resolver-rules=MAP register.xn--slktsagan-w2a.se ~NOTFOUND', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
     },
   },
   projects: [
