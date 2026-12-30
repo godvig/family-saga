@@ -1,22 +1,30 @@
 /* Släktsagan · media.js — Photos and documents: upload, drag and drop, thumbnails, face framing, lightbox. */
-import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=78';
-import { confirmBox, modal } from './modal.js?v=78';
-import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=78';
-import { bindLogs } from './research.js?v=78';
-import { renderAll, select } from './router.js?v=78';
-import { ALL, S, ui } from './state.js?v=78';
-import { Hist, Store } from './store.js?v=78';
-import { $, clone, esc, genitive, toast } from './util.js?v=78';
+import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=79';
+import { confirmBox, modal } from './modal.js?v=79';
+import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=79';
+import { bindLogs } from './research.js?v=79';
+import { renderAll, select } from './router.js?v=79';
+import { ALL, S, ui } from './state.js?v=79';
+import { Hist, Store } from './store.js?v=79';
+import { $, clone, esc, genitive, toast } from './util.js?v=79';
 
+/* ============ Choosing files ============
+   A file field that is not in the page can be cleared away by the browser while somebody is choosing, and the choice is
+   lost without a word. That goes for one that is made here, and for one in the panel or the view if that is redrawn
+   meanwhile. So the field is held on to from the click until the choice has come or has been called off. */
+let picking=null;
+const letGo=e=>{ if(e.target===picking) picking=null; };
+function holdField(inp){ picking=inp; inp.addEventListener('change',letGo); inp.addEventListener('cancel',letGo); }
+/** Ask for a file, or several, and hand over what is chosen. Call it inside the click handler itself, so phones allow it and offer the camera. */
+function pickFiles(got,{multiple=false}={}){
+  const inp=document.createElement('input'); inp.type='file'; inp.accept=photoAccept(); inp.multiple=multiple;
+  inp.onchange=()=>{ if(inp.files&&inp.files.length) got([...inp.files]); };
+  holdField(inp); inp.click();
+}
 /* ============ Photos straight onto a person ============
    Click the empty photo on a card (on a phone: take a picture or pick one), drop image
    files on a card or the person panel, or paste an image while a person is selected. */
-function pickImageFor(pid){
-  // created and clicked inside the click handler itself, so phones allow it and offer the camera
-  const inp=document.createElement('input'); inp.type='file'; inp.accept=photoAccept(); inp.multiple=true;
-  inp.onchange=()=>{ if(inp.files&&inp.files.length) photoTo(pid,inp.files); };
-  inp.click();
-}
+function pickImageFor(pid){ pickFiles(files=>photoTo(pid,files),{multiple:true}); }
 async function photoTo(pid,files){
   const imgs=[...files].filter(isPhotoFile); const p=P(pid);
   if(!p||!Store.canEdit) return;
@@ -99,10 +107,8 @@ function photoModal(pid,{auto=false}={}){
       catch(e){msg.textContent='Det gick inte att söka efter ansikten här.';}};
     q('[data-x]').onclick=close;
     // a new profile photo straight from here: upload, then reopen on the new photo and look for the face
-    q('#cropNew').onclick=()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept=photoAccept();
-      inp.onchange=async()=>{ if(!inp.files||!inp.files.length) return; const msg=q('#cropMsg'); msg.textContent='Laddar upp…';
-        select('person',pid); await uploadMedia([...inp.files].slice(0,1),{profile:true,frame:false}); close(); photoModal(pid,{auto:true}); };
-      inp.click(); };
+    q('#cropNew').onclick=()=>pickFiles(async files=>{ const msg=q('#cropMsg'); msg.textContent='Laddar upp…';
+      select('person',pid); await uploadMedia(files,{profile:true,frame:false}); close(); photoModal(pid,{auto:true}); });
     if(auto) q('#cropAuto').click();
     q('[data-ok]').onclick=async()=>{const pq=clone(P(pid)), mm=avatarMedia(pq); if(mm){mm.focus={x:+f.x.toFixed(4),y:+f.y.toFixed(4),z:+f.z.toFixed(3),nw:f.nw,nh:f.nh}; await Store.put(pq);} close(); ui.treeKey=null; renderAll(true);};
   });
@@ -153,13 +159,12 @@ function openLightbox(o,i){
     for(const d of [1,-1]){ const n=list[(k+d+list.length)%list.length][0]; if(/^image\//.test(n.contentType||'')){const im=new Image(); im.src=murl(n);} }
     if(E.canEdit){
       const now=()=>{const f=fileNow(o,m,idx); if(!f.length) close(); return f;};
-      const sw=lb.querySelector('#lbSwap'); if(sw) sw.onclick=()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept=photoAccept();
-        inp.onchange=async()=>{ const file=inp.files&&inp.files[0]; if(!file) return; try{
+      const sw=lb.querySelector('#lbSwap'); if(sw) sw.onclick=()=>pickFiles(async([file])=>{ try{
           const url=await shrinkImage(file), id=await storeBlob(url), tid=await storeBlob(await makeThumb(url)), [c,mm]=now(); if(!c) return; const old=mm.url;
           Object.assign(mm,{url:'kl:'+id,thumb:'kl:'+tid,tv:2,name:file.name,contentType:'image/jpeg'});
           for(const x of c.media) if(x.forImg===old) x.forImg='kl:'+id;
           Hist.label('Bytt bildfil'); await Store.put(c); o=c; list[k][0]=mm; show(); toast('Bilden är utbytt. Bildtext och röstminnen följde med.');
-        }catch(e){ toast('Kunde inte byta bilden: '+(e.message||e)); } }; inp.click(); };
+        }catch(e){ toast('Kunde inte byta bilden: '+(e.message||e)); } });
       const rb=lb.querySelector('#lbRec'); if(rb) rb.onclick=()=>{close(); recordModal(currentSelObj(),{forImg:m.url});};
       lb.querySelector('#lbSave').onclick=()=>{const [c,mm]=now(); if(!c) return; mm.caption=lb.querySelector('#lbCap').value; Store.put(c); o=c; list[k][0]=mm; toast('Bildtexten är sparad');};
       const pb=lb.querySelector('#lbProf'); if(pb) pb.onclick=()=>{const [c,mm]=now(); if(!c) return; c.media.forEach(x=>{if(x===mm) x.profile=true; else delete x.profile;}); Store.put(c); close(); toast('Profilbilden är bytt');};
@@ -184,4 +189,4 @@ async function deletePerson(id){
   ui.sel=null; Store.del('person',id);
 }
 
-export { pickImageFor, photoTo, uploadMedia, loadImg, _faceDet, detectFace, frameForFace, findFrame, autoFrame, photoModal, bindMedia, currentSelObj, openLightbox, deletePerson };
+export { holdField, pickImageFor, photoTo, uploadMedia, loadImg, _faceDet, detectFace, frameForFace, findFrame, autoFrame, photoModal, bindMedia, currentSelObj, openLightbox, deletePerson };
