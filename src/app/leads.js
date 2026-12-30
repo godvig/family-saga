@@ -15,7 +15,13 @@ import { NOW_Y, esc, fmtDate, genitive, localDay, toast, uid } from './util.js?v
 let open = null;
 
 const nameOf = (p) => ((p.callName || p.given || p.surname || '').trim() ? callName(p) : '');
-function questionText(p, q) { const n = nameOf(p) || T.noName; return T.questions[q](n, genitive(n)); }
+function questionText(p, q) {
+  const n = nameOf(p) || T.noName; const ns = genitive(n);
+  // One parent known: ask for the other.
+  const father = ALL.persons[p.fatherId], mother = ALL.persons[p.motherId];
+  if (q === 'parents' && !father !== !mother) return father ? T.mother(ns) : T.father(ns);
+  return T.questions[q](n, ns);
+}
 const leads = (p, q) => KinCore.leadsFor(p, q, LEAD_SOURCES, { persons: ALL.persons, places: ALL.places, nowYear: NOW_Y, logs: logsFor(p.id) });
 
 const yearsText = (s) => s.years || (s.to ? `${s.from}–${s.to}` : T.since(s.from));

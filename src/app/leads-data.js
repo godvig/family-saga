@@ -25,6 +25,8 @@ const LEAD_TEXT = {
     marriage: (n) => `Vem gifte sig ${n} med?`,
     children: (n) => `Fick ${n} barn som saknas här?`,
   },
+  mother: (ns) => `Vem var ${ns} mor?`, // instead of parents, when only one of them is missing
+  father: (ns) => `Vem var ${ns} far?`,
   noName: 'personen',
   start: 'Leta',
   stop: 'Stäng',
@@ -50,7 +52,7 @@ const LEAD_TEXT = {
   savedNotFound: 'Sparat i forskningsloggen. Nu vet du att du har letat där.',
 };
 
-const LIBRARY = 'Går ofta att använda gratis på stadsarkiv och bibliotek.';
+const LIBRARY = 'Finns ibland att använda gratis på bibliotek och arkiv. Fråga där du bor.';
 
 const LEAD_SOURCES = [
   {
@@ -112,7 +114,7 @@ const LEAD_SOURCES = [
   },
   {
     id: 'rotemansarkivet', name: 'Rotemansarkivet och mantalsregister', keeper: 'Stockholms stadsarkiv',
-    what: 'Vem som bodde var i Stockholm, familjen med namn, flyttar och födelseår.',
+    what: 'Vem som bodde var i Stockholm, familjen med namn, flyttar och födelseår. Tjänsten kan vara stängd för underhåll.',
     from: 1878, to: 1935, area: { type: 'stad', name: 'Stockholm' }, url: 'https://stadsarkivet.stockholm/sok-och-bestall/sok-i-stadsarkivets-databaser/',
     checked: '2026-12-30', how: 'index',
     answers: { parents: ['childhood', 2], birth: ['life', 2], death: ['death', 3], marriage: ['adult', 2], children: ['parent', 2] },

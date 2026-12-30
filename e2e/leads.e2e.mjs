@@ -40,7 +40,8 @@ for (const size of ['phone', 'desktop']) for (const simple of [false, true]) {
   test(`the question opens a list of sources, and what came of it is logged (${size}, ${simple ? 'simple' : 'usual'} mode)`, async ({ page }) => {
     const sec = await start(page, size, { simple });
     await expect(sec.locator('.ld-q')).toHaveText('Vilka var Annas föräldrar?');
-    expect(await page.evaluate(() => !!(document.querySelector('.leads').compareDocumentPosition(document.querySelector('.research')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    // Right after the family, so that nobody has to scroll past the events and the sources to find it.
+    expect(await page.evaluate(() => document.querySelector('.leads').previousElementSibling.querySelector('h4').textContent)).toBe('Familj');
     await sec.locator('#ldGo').click();
     await expect(sec.locator('.ld')).toHaveCount(3);
     const census = sec.locator('[data-ld=ra-folkrakning]');
@@ -108,6 +109,15 @@ test('the keyboard alone goes all the way', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => logs(page).then((l) => l.length)).toBe(1);
   await expect.poll(focused).toBe('ra-folkrakning'); // still there, further down
+});
+
+test('when one parent is known, the question is about the other', async ({ page }) => {
+  const sec = await start(page, 'desktop'), q = sec.locator('.ld-q');
+  const parents = (x) => page.evaluate((x) => app.Store.put({ ...app.ALL.persons.anna, fatherId: '', motherId: '', ...x }), x);
+  await parents({ fatherId: 'dag' }); await expect(q).toHaveText('Vem var Annas mor?');
+  await parents({ motherId: 'cilla' }); await expect(q).toHaveText('Vem var Annas far?');
+  await sec.locator('#ldGo').click(); await expect(sec.locator('#ldQ option:checked')).toHaveText('Vem var Annas far?'); await sec.locator('#ldGo').click();
+  await parents({ fatherId: 'borttagen', motherId: '' }); await expect(q).toHaveText('Vilka var Annas föräldrar?');
 });
 
 test('somebody who counts as living gets no button and no link, and a missing year is asked for', async ({ page }) => {
