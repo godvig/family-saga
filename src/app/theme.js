@@ -1,12 +1,12 @@
 /* Släktsagan · theme.js — Themes, text size, simple mode and settings. */
-import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=79';
-import { mapState } from './map.js?v=79';
-import { modal } from './modal.js?v=79';
-import { personByLabel } from './panel.js?v=79';
-import { PWA } from './pwa.js?v=79';
-import { renderAll, setFocus } from './router.js?v=79';
-import { APP_VERSION, S, ui } from './state.js?v=79';
-import { $, esc, toast } from './util.js?v=79';
+import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=80';
+import { mapState } from './map.js?v=80';
+import { modal } from './modal.js?v=80';
+import { personByLabel } from './panel.js?v=80';
+import { PWA } from './pwa.js?v=80';
+import { renderAll, setFocus } from './router.js?v=80';
+import { APP_VERSION, S, ui } from './state.js?v=80';
+import { $, esc, toast } from './util.js?v=80';
 
 /* ============ Theme ============ */
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();

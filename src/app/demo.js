@@ -1,9 +1,9 @@
 /* Släktsagan · demo.js — The Swedish royal houses example, from Gustav Vasa to today (in memory only). */
-import { mapState } from './map.js?v=79';
-import { VIEWS, renderAll } from './router.js?v=79';
-import { ALL, applyView, archiveData, ui } from './state.js?v=79';
-import { Hist, Store } from './store.js?v=79';
-import { $, clone, toast, uid } from './util.js?v=79';
+import { mapState } from './map.js?v=80';
+import { VIEWS, renderAll } from './router.js?v=80';
+import { ALL, applyView, archiveData, ui } from './state.js?v=80';
+import { Hist, Store } from './store.js?v=80';
+import { $, clone, toast, uid } from './util.js?v=80';
 
 /* ============ Demo ============ */
 /* Portraits in the example: person id → caption. The files are examples/portraits/<id>.jpg, and portraits.json beside

@@ -4,13 +4,13 @@
 
    Entries are their own documents ({kind:'log'}) like comments, so two people logging at the
    same time merge without losing anything. In a shared tree they are only for editors. */
-import { P, shortName } from './domain.js?v=79';
-import { myName } from './panel.js?v=79';
-import { renderAll, select, setFocus } from './router.js?v=79';
-import { Share } from './share.js?v=79';
-import { ALL, S, ui } from './state.js?v=79';
-import { Hist, Store } from './store.js?v=79';
-import { clone, esc, fmtDate, toast, uid, localDay } from './util.js?v=79';
+import { P, shortName } from './domain.js?v=80';
+import { myName } from './panel.js?v=80';
+import { renderAll, select, setFocus } from './router.js?v=80';
+import { Share } from './share.js?v=80';
+import { ALL, S, ui } from './state.js?v=80';
+import { Hist, Store } from './store.js?v=80';
+import { clone, esc, fmtDate, toast, uid, localDay } from './util.js?v=80';
 
 const RESULT = {
   todo: { icon: '🔎', label: 'Att leta', hint: 'planerat' },

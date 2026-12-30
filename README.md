@@ -78,6 +78,7 @@ To import your own family, start from [`examples/slaktsagan-import-example.xlsx`
 - **Photo gallery:** the person card shows photos with their captions, the first one large, and as a swipeable strip on phones. The viewer steps through them with arrows, arrow keys, swipes and a thumbnail strip.
 - **Kinship as a chain on phones:** on a narrow screen "Hur är vi släkt?" shows the way between two people as one readable chain (*Gustav II Adolf · son till · Karl IX · son till · Gustav Vasa*), also over the tree.
 - **Research log:** per person, note what you looked for, where (a source from the archive plus page or image), when and what came of it – *found*, *partly*, *not found*, or *to look for* later. Empty searches are kept so nobody searches the same book twice, planned ones gather under *Att leta efter* on the start page, and a find can become a citation in one tick. In a shared tree the log is for editors only.
+- **Where to look next (*Leta*):** the person panel asks one question at a time – *"Who were Anna's parents?"*, the first that has no answer – and lists where the answer may be: the census (*folkräkning*), scanned church books, grave registers (*gravregister*), indexes to household examination rolls (*husförhörslängd*) and more. The three that best fit the question, the years and the place come first, free ones before those that need a subscription. A source opens in a new tab, and *found something* or *found nothing* goes into the research log, so a source already searched moves down the list. Somebody who counts as living gets no links at all. The sources and the texts are data in `src/app/leads-data.js`.
 - **Former names:** record a birth surname, a name from an earlier marriage or any earlier name (Lisbeth before she became Elisabeth). It shows as *Lena Rosengren, f. Sjöberg*, is found by search, goes into the life story and round-trips through GEDCOM as an extra `NAME` with `TYPE`.
 - **How sure is this person?** Mark someone as *Belagd* (attested: you have seen the source, the default), *Trolig* (probable) or *Overifierad* (unverified, for example taken from someone else's published tree); probable people get a dotted card frame and unverified ones a dashed frame with a small question mark, in the tree, the family book and printouts, and the person list filters on it.
 - **Shared events:** an event that names a second person (*Vigsel med Anette*) is stored once and shown for both, so it can't drift apart or appear twice.
@@ -90,6 +91,8 @@ To import your own family, start from [`examples/slaktsagan-import-example.xlsx`
 | Träd / Solfjäder | Tree / Fan chart |
 | Släktskap | Relationship |
 | Källa, husförhörslängd | Source, household examination roll |
+| Folkräkning, gravregister | Census, grave register |
+| Leta | Look for, search |
 | Församling / socken | Parish |
 | Far, mor, farfar, mormor | Father, mother, paternal grandfather, maternal grandmother |
 | Farbror, faster, morbror, moster | Paternal uncle/aunt, maternal uncle/aunt |
@@ -117,6 +120,7 @@ src/app/            the UI as ES modules, one per area:
   store.js          saving and loading, undo/redo, IndexedDB with a reserve beside it / artifact database
   tree.js fan.js    the family tree and the fan chart
   panel.js media.js the person panel, photos, voice memories, questions
+  leads.js leads-data.js  "Leta": the question in the person panel, and its texts and sources as data
   share.js          end-to-end encrypted sharing, publish and merge
   importexport.js   GEDCOM and Excel/CSV import, GEDCOM/CSV/JSON export
   …                 timeline, map, start page, relationship, duplicates, print, views
@@ -199,6 +203,8 @@ Four times a day a workflow, *Sharing*, makes one small read from the database, 
 ## Privacy
 
 Everything you enter stays in your browser (IndexedDB) until you share it, and then it is encrypted first (see above). Fonts, D3 and the other libraries are served from this site.
+
+*Leta* in the person panel sends nothing by itself. It shows links, and a source is contacted only when you open it. That site then sees the name you search for: in the census search the app has already filled in the person's name, sex and years of birth, and the link carries them; elsewhere you type them yourself. The link does not tell the site which page you came from. There are never links for somebody who counts as living.
 
 The one request to a third party is an anonymous visit count on the presentation page, sent to [GoatCounter](https://www.goatcounter.com) (`src/app/stats.js`):
 

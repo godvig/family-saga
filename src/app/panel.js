@@ -1,17 +1,18 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=79';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=79';
-import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=79';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=79';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=79';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=79';
-import { logSection } from './research.js?v=79';
-import { linkModal } from './start.js?v=79';
-import { ALL, KIND, S, ui } from './state.js?v=79';
-import { Hist, Store } from './store.js?v=79';
-import { openCard } from './theme.js?v=79';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=79';
-import { fillNames, hideModal } from './views.js?v=79';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=80';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=80';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=80';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=80';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=80';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=80';
+import { leadSection } from './leads.js?v=80';
+import { logSection } from './research.js?v=80';
+import { linkModal } from './start.js?v=80';
+import { ALL, KIND, S, ui } from './state.js?v=80';
+import { Hist, Store } from './store.js?v=80';
+import { openCard } from './theme.js?v=80';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=80';
+import { fillNames, hideModal } from './views.js?v=80';
 
 /* ============ PANEL ============ */
 function renderPanel(){
@@ -80,6 +81,7 @@ function personPanel(p){
     ${cites.length?cites.map(c=>{const s=S.sources[c.sourceId]; return `<div class="cite"><div style="display:flex;gap:6px"><b data-src="${c.sourceId}" style="flex:1">${esc(s?s.title:'(borttagen källa)')}</b>${ed?`<button class="iconbtn" data-delcite="${c.id}" title="Ta bort">×</button>`:''}</div>
       <div class="small muted">${esc(aboutLabel(c.about))}${c.detail?' · '+esc(c.detail):''}${s&&s.ref&&!(c.detail||'').includes(s.ref)?' · '+esc(s.ref):''}</div>${citeLinks(c)}</div>`}).join(''):`<div class="muted small">Inga källor ännu. Koppla husförhörslängder, dopböcker m.m. så vet du var uppgifterna kommer ifrån.</div>`}
   </div>`:''}
+  ${leadSection(p)}
   ${logSection(p)}
   ${commentSection(p)}
   ${voiceSection(p)}

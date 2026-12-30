@@ -1,12 +1,13 @@
 /* Släktsagan · media.js — Photos and documents: upload, drag and drop, thumbnails, face framing, lightbox. */
-import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=79';
-import { confirmBox, modal } from './modal.js?v=79';
-import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=79';
-import { bindLogs } from './research.js?v=79';
-import { renderAll, select } from './router.js?v=79';
-import { ALL, S, ui } from './state.js?v=79';
-import { Hist, Store } from './store.js?v=79';
-import { $, clone, esc, genitive, toast } from './util.js?v=79';
+import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=80';
+import { confirmBox, modal } from './modal.js?v=80';
+import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=80';
+import { bindLeads } from './leads.js?v=80';
+import { bindLogs } from './research.js?v=80';
+import { renderAll, select } from './router.js?v=80';
+import { ALL, S, ui } from './state.js?v=80';
+import { Hist, Store } from './store.js?v=80';
+import { $, clone, esc, genitive, toast } from './util.js?v=80';
 
 /* ============ Choosing files ============
    A file field that is not in the page can be cleared away by the browser while somebody is choosing, and the choice is
@@ -119,7 +120,7 @@ function bindMedia(){
   const av=pn.querySelector('#uplAv'); if(av) av.onchange=()=>uploadMedia(av.files,{profile:true});
   pn.querySelectorAll('[data-media]').forEach(el=>el.onclick=()=>openLightbox(o,+el.dataset.media));
   bindVoices(pn,o);
-  if(ui.sel&&ui.sel.type==='person') { bindComments(pn,o); bindLogs(pn,o); }
+  if(ui.sel&&ui.sel.type==='person') { bindComments(pn,o); bindLeads(pn,o); bindLogs(pn,o); }
   {const ua=pn.querySelector('#uplAudio'); if(ua) ua.onchange=async()=>{const f=ua.files[0]; if(!f) return; try{const d=await audioDuration(f); await saveVoice(o,f,{duration:d,caption:f.name.replace(/\.[^.]+$/,'')}); toast('Ljudfilen är sparad som röstminne.');}catch(e){toast('Kunde inte spara: '+(e.message||e),6000);}};}
 }
 function currentSelObj(){if(!ui.sel) return null; return ui.sel.type==='person'?P(ui.sel.id):ui.sel.type==='place'?S.places[ui.sel.id]:S.sources[ui.sel.id];}

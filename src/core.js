@@ -1718,7 +1718,133 @@
     return { queries, skipped };
   }
 
-  const api = { ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  /* ---------------------------------------------------------------- "Leta": where an answer may be found */
+
+  /** The questions in the order they are asked. The app starts with the first of these three that has no answer. */
+  const LEAD_QUESTIONS = ['parents', 'birth', 'death', 'marriage', 'children'];
+
+  /** Large towns: they are recognised in a place's text, together with the county and the landscape around them. */
+  const TOWNS = /** @type {[RegExp, string, string, string][]} */ ([
+    ['Stockholm', 'Stockholms', 'Uppland'], ['Göteborg', 'Göteborgs och Bohus', 'Västergötland'], ['Malmö', 'Malmöhus', 'Skåne'],
+    ['Uppsala|Upsala', 'Uppsala', 'Uppland'], ['Norrköping', 'Östergötlands', 'Östergötland'], ['Linköping', 'Östergötlands', 'Östergötland'],
+    ['Västerås', 'Västmanlands', 'Västmanland'], ['Örebro', 'Örebro', 'Närke'], ['Helsingborg|Hälsingborg', 'Malmöhus', 'Skåne'],
+    ['Jönköping', 'Jönköpings', 'Småland'], ['Gävle|Gefle', 'Gävleborgs', 'Gästrikland'], ['Borås', 'Älvsborgs', 'Västergötland'],
+    ['Karlstad', 'Värmlands', 'Värmland'], ['Karlskrona', 'Blekinge', 'Blekinge'], ['Eskilstuna', 'Södermanlands', 'Södermanland'],
+    ['Halmstad', 'Hallands', 'Halland'], ['Sundsvall', 'Västernorrlands', 'Medelpad'], ['Umeå', 'Västerbottens', 'Västerbotten'], ['Luleå', 'Norrbottens', 'Norrbotten'],
+  ].map(([names, county, landscape]) => [wholeWord(`(?:${names})s?`), names.split('|')[0], county, landscape]));
+  const LANDSCAPES = ['Skåne', 'Blekinge', 'Halland', 'Småland', 'Öland', 'Gotland', 'Östergötland', 'Västergötland', 'Bohuslän', 'Dalsland', 'Närke', 'Södermanland', 'Sörmland', 'Västmanland', 'Uppland', 'Värmland', 'Dalarna',
+    'Gästrikland', 'Hälsingland', 'Medelpad', 'Ångermanland', 'Härjedalen', 'Jämtland', 'Västerbotten', 'Norrbotten', 'Lappland'].map((n) => /** @type {[RegExp, string]} */ ([wholeWord(n), n === 'Sörmland' ? 'Södermanland' : n]));
+  const COUNTIES = [...new Set(Object.values(COUNTY).filter((n) => / län$/.test(n))), 'Skåne län', 'Västra Götalands län', 'Dalarnas län'].map((n) => n.replace(/ län$/, ''))
+    .map((n) => /** @type {[RegExp, string]} */ ([wholeWord(`${n} län`), n]));
+  /** A word on its own: "Stockholm" but neither "Stockholmsby" nor "Stockholms-Näs". @param {string} word */
+  function wholeWord(word) { return new RegExp(`(?<![\\p{L}-])${word}(?![\\p{L}-])`, 'iu'); }
+
+  /**
+   * The counties, landscapes and large towns named in a place's text, as "län:Uppsala", "landskap:Uppland" and "stad:Uppsala".
+   * Nothing is looked up, so a parish on its own gives nothing, and a county does not say which town. A place abroad gives nothing.
+   * @param {string|undefined|null} text @returns {Set<string>}
+   */
+  function placeAreas(text) {
+    const found = /** @type {Set<string>} */ (new Set()); let t = String(text || '').normalize('NFC');
+    if (/(?<!\p{L})(usa|u\.s\.a|amerika|kanada|canada|finland|norge|danmark|tyskland|england|minnesota|wisconsin|illinois)(?!\p{L})/iu.test(t)) return found;
+    t = t.replace(/\(([A-ZÅÄÖ]{1,2})\)/g, (_, code) => ` ${COUNTY[/** @type {keyof typeof COUNTY} */ (code)] || ''} `);
+    for (const [re, name] of COUNTIES) if (re.test(t)) { found.add(`län:${name}`); t = t.replace(re, ' '); } // "Örebro län" is not the town
+    for (const [re, name, county, landscape] of TOWNS) if (re.test(t)) [`stad:${name}`, `län:${county}`, `landskap:${landscape}`].forEach((a) => found.add(a));
+    for (const [re, name] of LANDSCAPES) if (re.test(t)) found.add(`landskap:${name}`);
+    return found;
+  }
+
+  /** Does "Leta" stay silent about this person? A reader's copy says so itself (living), otherwise the app's own rule decides. @param {any} p @param {any} ctx */
+  const leadLiving = (p, ctx) => !p || p.living === true || isLiving(p, ctx.persons || {}, ctx.nowYear || new Date().getFullYear(), ctx.kids);
+
+  /**
+   * The years somebody can have been born in, for choosing sources: their own date, their baptism, or a guess from the family.
+   * @param {any} p @param {any} ctx @returns {{from:number, to:number, sure:boolean}|null} sure: good enough to search with
+   */
+  function leadBorn(p, ctx) {
+    const text = String(p.birthDate || ''), y = yearOf(text);
+    if (y) {
+      if (/före/i.test(text)) return { from: y - 30, to: y, sure: false };
+      if (/efter/i.test(text)) return { from: y, to: y + 30, sure: false };
+      const pad = /\bca\b|cirka|omkring|\?/i.test(text) ? 5 : 0; return { from: y - pad, to: (latestYear(text) || y) + pad, sure: true };
+    }
+    // Somebody who has died gets no estimate from livingInfo, so it is asked about the family alone.
+    const { year, estimated } = livingInfo({ id: p.id, events: (p.events || []).filter((/** @type {any} */ e) => e.type === 'Dop'), fatherId: p.fatherId, motherId: p.motherId, spouseIds: p.spouseIds }, ctx.persons || {}, ctx.nowYear, ctx.kids);
+    return year ? { from: year - (estimated ? 15 : 0), to: year + (estimated ? 15 : 0), sure: !estimated } : null;
+  }
+  /** When the person died, from the death date or the events. @param {any} p */
+  const leadDied = (p) => yearOf(p.deathDate) || Math.max(0, ...(p.events || []).filter((/** @type {any} */ e) => e.type === 'Död' || e.type === 'Begravning').map((/** @type {any} */ e) => yearOf(e.date) || 0)) || null;
+
+  /** The years of a part of life, or null when nothing is known. @param {string} part @param {{from:number,to:number}|null} born @param {number|null} died @returns {[number, number]|null} */
+  function leadYears(part, born, died) {
+    if (!born) return died ? (part === 'death' ? [died, died] : [died - 100, died]) : null;
+    if (part === 'death' && died) return [died, died];
+    const [a, b] = { birth: [0, 0], childhood: [0, 20], adult: [16, 60], parent: [15, 60] }[part] || [0, 105];
+    return [born.from + a, Math.min(born.to + b, died || Infinity)];
+  }
+
+  /** What a form field can be filled with (fill in the catalogue). @type {Record<string, (p:any, born:{from:number,to:number,sure:boolean}|null) => any>} */
+  const LEAD_FILL = {
+    given: (p) => (isName(givenTokens(p).join(' ')) ? givenTokens(p)[0] : ''),
+    surname: (p) => surnamesOf(p)[0] || '',
+    bornFrom: (p, born) => (born && born.sure ? born.from - 1 : ''), // a year off is common in the registers
+    bornTo: (p, born) => (born && born.sure ? born.to + 1 : ''),
+    sex: (p) => (p.sex === 'M' || p.sex === 'K' ? p.sex : ''),
+  };
+
+  /**
+   * The address that opens a source for a person: its page, or its form with the person filled in. The only place where such
+   * an address is made. It is '' for somebody who counts as living, whatever the source, so no caller can get one by mistake.
+   * @param {any} source an entry of the catalogue @param {any} p
+   * @param {{persons?:Record<string,any>, nowYear?:number, kids?:Map<string,any[]>}} [ctx] @returns {string}
+   */
+  function sourceLink(source, p, ctx = {}) {
+    const c = { persons: ctx.persons || {}, nowYear: ctx.nowYear || new Date().getFullYear(), kids: ctx.kids };
+    if (leadLiving(p, c) || !/^https:\/\//.test(source.url)) return '';
+    if (!source.fill || !LEAD_FILL.given(p, null)) return source.url;
+    const born = leadBorn(p, c), q = new URLSearchParams();
+    for (const [field, what] of Object.entries(source.fill)) { const v = LEAD_FILL[/** @type {string} */ (what)](p, born); if (v !== '') q.set(field, String(v)); }
+    return `${source.url}?${q}`;
+  }
+
+  /** The first question without an answer: parents, birth, death; then the partner, then more children. @param {any} p @param {any} ctx */
+  function firstQuestion(p, ctx) {
+    const known = (/** @type {string} */ id) => !!(id && ctx.persons[id]);
+    if (!known(p.fatherId) || !known(p.motherId)) return 'parents';
+    if (!p.birthDate || !p.birthPlace) return 'birth';
+    if (!p.deathDate && !leadDied(p) && !leadLiving(p, ctx)) return 'death';
+    return partnersIn(p, ctx).length ? 'children' : 'marriage';
+  }
+
+  /**
+   * Where to look for the answer to a question about a person: the sources of the catalogue that cover the question, the years
+   * and the place, best first. Free before paid; one already searched for this question goes after those that are not.
+   * Rows have a kind, so that other kinds can join the same list.
+   * @param {any} p @param {string} question one of LEAD_QUESTIONS; '' picks the first without an answer
+   * @param {any[]} sources the catalogue
+   * @param {{persons:Record<string,any>, places?:Record<string,any>, nowYear?:number, kids?:Map<string,any[]>, logs?:any[]}} ctx logs: the person's research log
+   * @returns {{status:'living'|'noyear'|'ok', question:string, top:any[], more:any[], none:boolean}} none: no source covers the time (what is left is asking others)
+   */
+  function leadsFor(p, question, sources, ctx) {
+    const c = { ...ctx, nowYear: ctx.nowYear || new Date().getFullYear(), kids: ctx.kids || kidsIndex(ctx.persons) };
+    const q = LEAD_QUESTIONS.includes(question) ? question : firstQuestion(p, c);
+    if (leadLiving(p, c)) return { status: p.living !== true && !livingInfo(p, c.persons, c.nowYear, c.kids).year ? 'noyear' : 'living', question: q, top: [], more: [], none: false };
+    const born = leadBorn(p, c), died = leadDied(p), name = (/** @type {string} */ id) => (id && c.places && c.places[id] ? c.places[id].name : '');
+    const all = [p.birthPlace, p.deathPlace, ...(p.events || []).map((/** @type {any} */ e) => e.placeId)].map(name);
+    const early = q === 'parents' || q === 'birth', areas = new Set((early && name(p.birthPlace) ? [name(p.birthPlace)] : all).flatMap((t) => [...placeAreas(t)]));
+    const covers = (/** @type {any} */ s) => {
+      const span = leadYears(s.answers[q][0], born, died);
+      return (!s.area || areas.has(`${s.area.type}:${s.area.name}`)) && (!s.sex || !p.sex || s.sex === p.sex) && (!span || (span[1] >= (s.from ?? -Infinity) && span[0] <= (s.to ?? Infinity)));
+    };
+    const searched = (/** @type {any} */ s) => (c.logs || []).filter((/** @type {any} */ l) => l.personId === p.id && l.lead === s.id && l.question === q && l.result !== 'todo')
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.at || '').localeCompare(String(a.at || '')))[0] || null;
+    const order = (/** @type {any} */ r) => [r.source.paid ? 1 : 0, r.searched ? 1 : 0, r.source.last ? 1 : 0, r.source.answers[q][1] - (r.source.area ? 1 : 0), r.source.area ? 0 : 1];
+    const rows = sources.filter((s) => s.answers[q] && covers(s)).map((source) => ({ kind: 'source', source, href: sourceLink(source, p, c), searched: searched(source) }))
+      .sort((a, b) => { const x = order(a), y = order(b), i = x.findIndex((v, k) => v !== y[k]); return i < 0 ? 0 : x[i] - y[i]; });
+    return { status: 'ok', question: q, top: rows.slice(0, 3), more: rows.slice(3), none: rows.every((r) => r.source.last) };
+  }
+
+  const api = { LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;
