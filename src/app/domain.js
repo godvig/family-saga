@@ -1,10 +1,10 @@
 /* Släktsagan · domain.js — Family logic on top of the store: names, places, relatives, ancestors, blobs and thumbnails. */
-import { loadImg } from './media.js?v=79';
-import { renderAll, select, setFocus } from './router.js?v=79';
-import { Share } from './share.js?v=79';
-import { ALL, S, applyView, bumpRev, ui } from './state.js?v=79';
-import { Store } from './store.js?v=79';
-import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=79';
+import { loadImg } from './media.js?v=80';
+import { renderAll, select, setFocus } from './router.js?v=80';
+import { Share } from './share.js?v=80';
+import { ALL, S, applyView, bumpRev, ui } from './state.js?v=80';
+import { Store } from './store.js?v=80';
+import { NOW_Y, clone, dateKey, esc, norm, toast, uid, yearOf } from './util.js?v=80';
 
 /* ============ Domain helpers ============ */
 const P=id=>S.persons[id];

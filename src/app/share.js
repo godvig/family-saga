@@ -1,12 +1,12 @@
 /* Släktsagan · share.js — Sharing: end-to-end encrypted trees on Supabase, publish, merge, history. */
-import { Unpub } from './backup.js?v=79';
-import { BLOB, IDB, P, blobRefs, fullName, homePerson, migrateInline } from './domain.js?v=79';
-import { confirmBox, modal } from './modal.js?v=79';
-import { renderAll, route, setFocus } from './router.js?v=79';
-import { trees } from './start.js?v=79';
-import { ALL, applyView, cols, ui } from './state.js?v=79';
-import { Hist, Store, setStatus } from './store.js?v=79';
-import { $, esc, toast } from './util.js?v=79';
+import { Unpub } from './backup.js?v=80';
+import { BLOB, IDB, P, blobRefs, fullName, homePerson, migrateInline } from './domain.js?v=80';
+import { confirmBox, modal } from './modal.js?v=80';
+import { renderAll, route, setFocus } from './router.js?v=80';
+import { trees } from './start.js?v=80';
+import { ALL, applyView, cols, ui } from './state.js?v=80';
+import { Hist, Store, setStatus } from './store.js?v=80';
+import { $, esc, toast } from './util.js?v=80';
 
 /* ============ When something goes wrong ============ */
 /** An error whose text is written for the user. All others (a browser's "Failed to fetch", the database's own words) are never shown. */
