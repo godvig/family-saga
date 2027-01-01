@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import core from '../src/core.js';
 import { FORMAT, fileOf, personKey } from '../src/app/names.js';
-import { COLUMNS, birth, others, registerFiles } from './register-files.mjs';
+import { COLUMNS, birth, others, registerFiles, wedding } from './register-files.mjs';
 
 vi.stubGlobal('KinCore', core);
-const { AUTO_KB, NEAR_KB, HOST, nearNames, birthRecord, makeClient, makeSearch, planSearch, readInfo, rowsIn } = await import('../src/app/registers.js');
+const { AUTO_KB, NEAR_KB, HOST, nearNames, birthRecord, marriageRecord, makeClient, makeSearch, planSearch, readInfo, rowsIn } = await import('../src/app/registers.js');
 const { gunzipSync } = await import('node:zlib');
 
 const nowYear = 2026;
@@ -259,5 +259,67 @@ describe('registers: names spelt nearly the same', () => {
     const me = anna(), h = host(registerFiles([birth(), ...others()])), s = makeSearch(makeClient({ fetch: h.fetch })), at = () => ({ p: me, ctx: ctxOf(me) }); await s.run(at); expect(s.look(me, at().ctx).near).toBeNull();
     const c = child(registerFiles([mother('Kjerstin')])); await c.s.run(c.about); const all = c.h.files; c.h.files = {}; await c.s.run(c.about, near); expect(c.look()).toMatchObject({ failed: 'unreachable', failedNear: true });
     c.h.files = all; await c.s.run(c.about, near); expect(c.look()).toMatchObject({ failed: '', hits: [{ level: 'strong' }] });
+  });
+});
+
+describe('registers: weddings', () => {
+  const files = registerFiles([wedding({ id: 'w' }), wedding({ id: 'old', groomAge: '51', brideGiven: 'Bengta', brideSurname: 'Trulsdotter' }), wedding({ id: 'late', date: '1899-01-01' }), birth({ id: 'b' }), ...others()]), info = infoOf(files);
+  const groom = (x = {}) => nils({ birthPlace: 'by', events: [], citations: [], spouseIds: [], ...x }), bride = (x = {}) => kerstin({ events: [], citations: [], spouseIds: [], ...x });
+  const event = (x = {}) => ({ id: 'v', type: 'Vigsel', date: '', placeId: '', desc: '', withId: '', ...x });
+
+  it('are looked for by the own name alone, and never for somebody living', () => {
+    const plan = (p, ...more) => planSearch(p, ctxOf(p, ...more), info, 'marriage');
+    expect(plan(groom(), bride())).toMatchObject({ status: 'covered', from: 1856, to: 1895 }); expect(plan(groom({ spouseIds: ['kerstin'] }), bride()).steps.map((s) => s.map((f) => f.path))).toEqual([[`name/marriages-groom/${fileOf(personKey('Nils', 'Olsson'), 512)}.gz`]]);
+    expect(plan(bride({ birthPlace: 'by' })).steps[0][0].path).toContain('marriages-bride');
+    for (const x of [{ living: true }, { birthDate: '1990', deathDate: '' }]) for (const i of [info, null]) expect(planSearch(groom(x), ctxOf(groom(x)), i, 'marriage')).toEqual({ status: 'living', steps: [] });
+    expect(plan(groom({ surname: '' })).status).toBe('little'); expect(plan(groom({ deathDate: '1850' }))).toMatchObject({ status: 'little', reason: expect.stringContaining('dog före') }); expect(plan(groom({ birthPlace: 'rode' })).status).toBe('outside');
+    // Two weddings in the tree are one search, over the years of both.
+    expect(plan(groom({ events: [event({ date: '1866' }), event({ id: 'v2', date: '1880' })] }))).toMatchObject({ from: 1865, to: 1881 });
+  });
+  it('are found in one file, and the age tells namesakes apart', async () => {
+    const h = host(files), s = makeSearch(makeClient({ fetch: h.fetch }), Date.now, 'marriage'), alone = groom(), about = () => ({ p: alone, ctx: ctxOf(alone) }); await s.run(about);
+    expect(h.asked).toHaveLength(3); expect(s.look(alone, about().ctx).hits.map((x) => [x.id, x.level])).toEqual([['marriages/w', 'maybe']]);
+    const known = groom({ spouseIds: ['kerstin'] }), ctx = ctxOf(known, bride()), v = s.look(known, ctx); expect(v.hits[0]).toMatchObject({ id: 'marriages/w', level: 'strong' }); expect(v.near).toBeNull();
+    expect(v.hits[0].reasons.map((r) => r.code)).toEqual(expect.arrayContaining(['partner', 'age-fits', 'parish']));
+  });
+  it('the age is read as it is written, and nothing is made of what cannot be', () => {
+    const says = (age, birthDate = '1840') => { const p = groom({ birthDate }), r = core.candidateScore(p, marriageRecord(wedding({ groomAge: age }), info), { ...ctxOf(p), role: 'marriage' }); return (r.reasons.find((x) => /^age-/.test(x.code)) || {}).code; };
+    for (const a of ['26', '26 år', '1840', '1840-02-03', '25']) expect(says(a), a).toBe('age-fits'); for (const a of ['51', '1815']) expect(says(a), a).toBe('age-differs');
+    for (const a of ['', '23', 'myndig', '0', '3', '1866-11-02']) expect(says(a), a).toBeUndefined(); expect(says('26', '')).toBeUndefined(); expect(says('29', 'ca 1840')).toBe('age-fits'); expect(says('51', 'före 1850')).toBeUndefined();
+  });
+
+  const add = (p, x = {}, people = [], more = {}) => { let n = 0; const { persons } = ctxOf(p, ...people), before = JSON.stringify(persons);
+    const r = core.marriageAddition(p, { ...marriageRecord(wedding({ id: 'w', ...x }), info), level: 'strong', ...more }, { persons, places, sources: {}, newId: (k) => `${k}${++n}`, now: 'now' });
+    expect(JSON.stringify(persons)).toBe(before); const people2 = r.docs.filter((d) => d.kind === 'person'); return { ...r, what: r.adds.map((a) => a.what), of: (id) => people2.find((d) => d.id === id), made: people2.filter((d) => d.createdAt), sources: r.docs.filter((d) => d.kind === 'source') }; };
+  it('a partner that the tree lacks is made, with both linked, the wedding and the source', () => {
+    const r = add(groom()), [wife] = r.made; expect(r.what).toEqual(['partner', 'partnerBorn', 'wedding', 'weddingPlace', 'source']); expect(r.differs).toEqual([]);
+    expect(wife).toMatchObject({ given: 'Kerstin', surname: 'Persdotter', sex: 'K', birthDate: 'ca 1842', certainty: 'probable', spouseIds: ['nils'], citations: [{ about: 'Namn' }] });
+    const me = r.of('nils'); expect(me).toMatchObject({ spouseIds: [wife.id], events: [{ type: 'Vigsel', date: '1866-11-02', placeId: 'by', withId: wife.id }] }); expect(me.citations).toMatchObject([{ about: `event:${me.events[0].id}`, record: 'marriages/w', bildid: '00012346_00009' }]);
+    expect(r.sources).toMatchObject([{ type: 'Lysnings- och vigselbok', title: 'Exempelby kyrkoarkiv, Lysnings- och vigselböcker, SE/XX/12345/E:1' }]);
+    expect(add(me, {}, [wife])).toMatchObject({ adds: [], docs: [] }); expect(add(wife, {}, [me])).toMatchObject({ adds: [], docs: [] });
+    expect(add(bride(), {}, [], { level: 'maybe' }).made).toMatchObject([{ given: 'Nils', sex: 'M', birthDate: 'ca 1840', certainty: 'unverified' }]); expect(add(groom(), { brideAge: '' }).made[0].birthDate).toBe('');
+  });
+  it('the partner in the tree is used, also one known by a child only', () => {
+    const r = add(groom({ spouseIds: ['kerstin'] }), {}, [bride({ spouseIds: ['nils'] })]); expect(r.what).toEqual(['wedding', 'weddingPlace', 'source']); expect(r.made).toEqual([]); expect(r.of('kerstin')).toBeUndefined(); expect(r.of('nils').events[0].withId).toBe('kerstin');
+    const c = add(groom(), {}, [bride(), anna({ fatherId: 'nils', motherId: 'kerstin' })]); expect(c.adds[0]).toMatchObject({ what: 'partner', known: true }); expect([c.of('nils').spouseIds, c.of('kerstin').spouseIds]).toEqual([['kerstin'], ['nils']]);
+  });
+  it('makes nobody when it may be a partner in the tree', () => {
+    const r = add(groom({ spouseIds: ['kerstin'] }), { brideSurname: 'Månsdotter' }, [bride({ spouseIds: ['nils'] })]); expect(r.differs).toEqual([{ what: 'partner', have: 'Kerstin Persdotter', got: 'Kerstin Månsdotter' }]); expect(r.made).toEqual([]); expect(r.of('nils').events[0].withId).toBe('');
+    expect(add(groom({ spouseIds: ['kerstin'] }), {}, [bride({ given: '', spouseIds: ['nils'] })]).made).toEqual([]);
+    expect(add(groom({ spouseIds: ['kerstin'] }), { brideGiven: 'Bengta', brideSurname: 'Trulsdotter' }, [bride({ spouseIds: ['nils'] })]).made.map((p) => p.given)).toEqual(['Bengta']); // a second wife
+    expect(add(groom(), {}, [bride()]).adds[0]).toMatchObject({ what: 'partner', alike: [{ id: 'kerstin' }] }); expect(add(groom(), {}, [bride({ birthDate: '1820' })]).adds[0].alike).toEqual([]);
+  });
+  it('a wedding in the tree gets what it lacks, with whomever it is saved, and nothing is written over', () => {
+    const both = (e, who) => [groom({ spouseIds: ['kerstin'], events: who === 'nils' ? [event({ withId: 'kerstin', ...e })] : [] }), [bride({ spouseIds: ['nils'], events: who === 'kerstin' ? [event({ withId: 'nils', ...e })] : [] })]];
+    for (const who of ['nils', 'kerstin']) {
+      const [p, people] = both({}, who), r = add(p, {}, people); expect(r.what).toEqual(['wedding', 'weddingPlace', 'source']); expect(r.docs.filter((d) => d.kind === 'person').map((d) => d.id)).toEqual([who]); expect(r.of(who).events).toMatchObject([{ id: 'v', date: '1866-11-02', placeId: 'by' }]); expect(r.of(who).citations[0].about).toBe('event:v');
+    }
+    const [p, people] = both({ date: '1866', placeId: 'rode' }, 'nils'), r = add(p, {}, people); expect(r).toMatchObject({ what: ['source'], differs: [{ what: 'wedding', have: '1866', got: '1866-11-02' }, { what: 'weddingPlace', have: 'Röke' }] }); expect(r.of('nils').events).toEqual(p.events);
+    // One without a partner is the same only if it is about the same year; one with somebody else never is.
+    expect(add(groom({ events: [event({ date: '1866' })] })).of('nils').events).toHaveLength(1); expect(add(groom({ events: [event({ date: '1880' })] })).of('nils').events).toHaveLength(2); expect(add(groom({ events: [event({ date: '1866', withId: 'x' })] })).of('nils').events).toHaveLength(2);
+  });
+  it('banns are no wedding', () => {
+    const r = add(groom(), { kind: 'l', date: '1866-10-??' }); expect(r.what).toContain('banns'); expect(r.of('nils').events).toMatchObject([{ type: 'Övrigt', desc: 'Lysning', date: '1866-10' }]);
+    expect(add(groom(), { kind: '?' }).what).toContain('maybeWedding'); const o = add(groom(), { kind: 'o' }); expect(o.of('nils').events).toEqual([]); expect(o.of('nils').citations[0].about).toBe('');
   });
 });

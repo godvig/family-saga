@@ -5,11 +5,14 @@
 
    Nothing here touches the page. planSearch alone decides what may be fetched, and gives nothing for somebody who counts as
    living. What is worth looking for and how well a record fits is decided in core.js (archiveQueriesFor, candidateScore).
-   A search has a role, as there: 'birth' is somebody's own birth, 'child' the births of their children. Only the register of
-   births so far; openFile, rowsIn and coverage take any register. */
-import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=83';
+   A search has a role, as there: 'birth' is somebody's own birth, 'child' the births of their children and 'marriage' their
+   weddings. The register of deaths is not searched yet. */
+import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=84';
 
 const HOST = 'https://register.xn--slktsagan-w2a.se/';
+/** @typedef {'birth'|'child'|'marriage'} Role */
+/** The register that answers a search. @param {Role} role @returns {'births'|'marriages'} */
+const registerOf = (role) => (role === 'marriage' ? 'marriages' : 'births');
 /** What the app fetches by itself for one question about one person, in kB. The rest takes a press on a button. */
 const AUTO_KB = 200;
 /** The most that one press on the button for names spelt nearly the same fetches, in kB. What is left takes another press, with its weight on the button. */
@@ -19,8 +22,9 @@ const NEAR_KB = 2000;
 
 /** The register file, or an error when it is of another format than this code reads. @param {any} json */
 function readInfo(json) {
-  const need = ['date', 'kind', 'parish', 'child', 'sex', 'fatherGiven', 'fatherSurname', 'motherGiven', 'motherSurname', 'id', 'volume', 'page', 'image'];
-  if (!json || json.format !== FORMAT || !need.every((c) => json.columns.births.includes(c))) throw new Error('unreadable');
+  const all = ['date', 'kind', 'parish', 'id', 'volume', 'page', 'image'];
+  const need = { births: [...all, 'child', 'sex', 'fatherGiven', 'fatherSurname', 'motherGiven', 'motherSurname'], marriages: [...all, 'groomGiven', 'groomSurname', 'brideGiven', 'brideSurname', 'groomAge', 'brideAge'] };
+  if (!json || json.format !== FORMAT || !Object.entries(need).every(([register, columns]) => columns.every((c) => (json.columns[register] || []).includes(c)))) throw new Error('unreadable');
   const parishes = json.parishes.map(([name, code, county, births, marriages, deaths]) => ({ name, code, county: json.counties[county] || '', years: { births, marriages, deaths } }));
   return { columns: json.columns, parishes, volumes: json.volumes, sizes: json.sizes };
 }
@@ -36,21 +40,34 @@ function rowsIn(text, columns, { key, from, to }) {
   return out;
 }
 
-/** A birth as candidateScore and birthAddition take it. @param {Record<string,string>} r @param {any} info */
-function birthRecord(r, info) {
-  const parish = info.parishes[parseInt(r.parish, 36)] || { name: '', county: '' }, [ref, volume, start] = info.volumes.births[parseInt(r.volume, 36)] || ['', '', ''];
-  const name = (surname, given) => (surname || given ? `${surname}, ${given}` : '');
-  const mod = (who) => (r[`${who}GivenMod`] || r[`${who}SurnameMod`] ? name(r[`${who}SurnameMod`] || r[`${who}Surname`], r[`${who}GivenMod`] || r[`${who}Given`]) : '');
+/** Somebody on a record as "Surname, Given", as written or in the normalised spelling. @param {Record<string,string>} r @param {string} who */
+const nameIn = (r, who, mod = false) => {
+  if (mod && !r[`${who}GivenMod`] && !r[`${who}SurnameMod`]) return '';
+  const [surname, given] = ['Surname', 'Given'].map((x) => (mod && r[`${who}${x}Mod`]) || r[`${who}${x}`]); return surname || given ? `${surname}, ${given}` : '';
+};
+/** What every record has: when, where, and the page in the church book. @param {'births'|'marriages'} register @param {string} series @param {Record<string,string>} r @param {any} info */
+function recordBase(register, series, r, info) {
+  const parish = info.parishes[parseInt(r.parish, 36)] || { name: '', county: '' }, [ref, volume, start] = info.volumes[register][parseInt(r.volume, 36)] || ['', '', ''];
   const image = start && r.image ? `${start}_${r.image.padStart(5, '0')}` : '';
   return {
-    kind: 'birth', id: `births/${r.id}`, date: r.date, dateOf: r.kind, parish: parish.name, county: parish.county, child: r.child, sex: /^[MK]/i.test(r.sex) ? r.sex[0].toUpperCase() : '',
-    father: name(r.fatherSurname, r.fatherGiven), mother: name(r.motherSurname, r.motherGiven), normalised: { child: r.childMod, father: mod('father'), mother: mod('mother') },
-    parents: { father: { given: r.fatherGiven, surname: r.fatherSurname }, mother: { given: r.motherGiven, surname: r.motherSurname } },
+    id: `${register}/${r.id}`, date: r.date, dateOf: r.kind, parish: parish.name, county: parish.county,
     // As Riksarkivet writes a reference, so that it is read like one that somebody pastes in.
-    citation: ref ? `${parish.name} kyrkoarkiv, Födelse- och dopböcker, ${ref.split('/').slice(0, 3).join('/')}${volume || ref.split('/')[3] ? `/${volume || ref.split('/').slice(3).join('/')}` : ''}${image ? `, bildid: ${image}` : ''}${/^\d/.test(r.page) ? `, sid ${r.page}` : ''}` : '',
+    citation: ref ? `${parish.name} kyrkoarkiv, ${series}, ${ref.split('/').slice(0, 3).join('/')}${volume || ref.split('/')[3] ? `/${volume || ref.split('/').slice(3).join('/')}` : ''}${image ? `, bildid: ${image}` : ''}${/^\d/.test(r.page) ? `, sid ${r.page}` : ''}` : '',
     url: image ? `https://sok.riksarkivet.se/bildvisning/${image}` : '',
   };
 }
+/** A birth as candidateScore and birthAddition take it. @param {Record<string,string>} r @param {any} info */
+const birthRecord = (r, info) => ({
+  kind: 'birth', ...recordBase('births', 'Födelse- och dopböcker', r, info), child: r.child, sex: /^[MK]/i.test(r.sex) ? r.sex[0].toUpperCase() : '',
+  father: nameIn(r, 'father'), mother: nameIn(r, 'mother'), normalised: { child: r.childMod, father: nameIn(r, 'father', true), mother: nameIn(r, 'mother', true) },
+  parents: { father: { given: r.fatherGiven, surname: r.fatherSurname }, mother: { given: r.motherGiven, surname: r.motherSurname } },
+});
+/** A marriage as candidateScore and marriageAddition take it. @param {Record<string,string>} r @param {any} info */
+const marriageRecord = (r, info) => ({
+  kind: 'marriage', ...recordBase('marriages', 'Lysnings- och vigselböcker', r, info),
+  groom: nameIn(r, 'groom'), bride: nameIn(r, 'bride'), normalised: { groom: nameIn(r, 'groom', true), bride: nameIn(r, 'bride', true) }, ages: { groom: r.groomAge, bride: r.brideAge },
+  people: { groom: { given: r.groomGiven, surname: r.groomSurname, home: r.groomPlace || '', job: r.groomJob || '' }, bride: { given: r.brideGiven, surname: r.brideSurname, home: r.bridePlace || '', job: '' } },
+});
 
 /**
  * The parishes of a register that a place in the tree can be, and those of them that it covers in some of the years.
@@ -82,7 +99,8 @@ function nearNames(text) {
  * What to fetch for a search. The only place where that is decided. Files come in steps, to be taken one at a time. For
  * somebody's own birth it is first the parish and the years, then the father's name, then the mother's, until the record is
  * found. A living parent's name is never among them. For the children it is the person's own name as a parent, which has them
- * all in one file, wherever they were born; the partner's name is not looked up.
+ * all in one file, wherever they were born; the partner's name is not looked up. A wedding is found in the same way, by the
+ * person's own name as a bride or groom.
  *
  * `near` is for names spelt nearly the same, which only somebody who asks for it gets: the lists of names to read first, and
  * when they have been read (the argument `lists`, by way) the steps, the likeliest names first. They are of the same names, so a living
@@ -91,17 +109,18 @@ function nearNames(text) {
  * `status` is 'living' (nothing may be fetched), 'little' (the tree has too little to go by; `reason` says what),
  * 'unread' (the register file has to be read first: that is worth it), 'outside' (the registers do not have the place in
  * those years), 'anywhere' (the tree has no parish, so only the names can be tried) or 'covered'.
- * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched @param {'birth'|'child'} [role] @param {Record<string, ReturnType<typeof nearNames>>} [lists]
+ * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched @param {Role} [role] @param {Record<string, ReturnType<typeof nearNames>>} [lists]
  * @returns {{status:string, near?:{lists:{path:string, kB:number, way:string}[], steps:{path:string, kB:number, key:string[]}[][]}, reason?:string, from?:number, to?:number, place?:string, places?:string[], known?:any[], steps:{path:string, kB:number, key?:string}[][]}}
  */
 function planSearch(p, ctx, info, role = 'birth', lists = {}) {
   const { queries, skipped, refused } = KinCore.archiveQueriesFor(p, ctx); if (refused) return { status: 'living', steps: [] };
-  const q = queries.find((x) => x.role === role);
+  // Somebody with several weddings in the tree has one question for each. They are of the same name, so of the same files.
+  const mine = queries.filter((x) => x.role === role), q = mine[0] && { ...mine[0], yearMin: Math.min(...mine.map((x) => x.yearMin)), yearMax: Math.max(...mine.map((x) => x.yearMax)) }, register = registerOf(role);
   if (!q) return { status: 'little', reason: (skipped.find((x) => x.role === role) || {}).reason || '', steps: [] };
   const names = q.names.filter((n) => n.given && n.surname), base = { from: q.yearMin, to: q.yearMax, place: q.places[0] || '', places: q.places };
-  if (!names.length && (role === 'child' || !q.places.length)) return { status: 'little', reason: '', steps: [] };
+  if (!names.length && (role !== 'birth' || !q.places.length)) return { status: 'little', reason: '', steps: [] };
   if (!info) return { ...base, status: 'unread', steps: [] };
-  const { known, covered } = coverage(info, 'births', q.places, q.yearMin, q.yearMax);
+  const { known, covered } = coverage(info, register, q.places, q.yearMin, q.yearMax);
   if (q.places.length && !covered.length) return { ...base, status: 'outside', known, steps: [] };
 
   const steps = [], parish = new Map();
@@ -110,13 +129,13 @@ function planSearch(p, ctx, info, role = 'birth', lists = {}) {
   }
   if (parish.size) steps.push([...parish].map(([path, kB]) => ({ path, kB })));
   for (const n of names) {
-    const way = `births-${n.as}`, key = personKey(n.given, n.surname), at = fileOf(key, WAYS[way]), kB = info.sizes.name[way][at];
+    const way = `${register}-${n.as}`, key = personKey(n.given, n.surname), at = fileOf(key, WAYS[way]), kB = info.sizes.name[way][at];
     if (kB && !steps.some((s) => s[0].key === key && s[0].path.includes(way))) steps.push([{ path: `name/${way}/${at}.gz`, kB, key }]);
   }
-  const ways = [...new Set(names.map((n) => `births-${n.as}`))].filter((way) => info.sizes.names[way]), near = new Map();
-  const exact = new Set(names.map((n) => `births-${n.as} ${personKey(n.given, n.surname)}`));
+  const ways = [...new Set(names.map((n) => `${register}-${n.as}`))].filter((way) => info.sizes.names[way]), near = new Map();
+  const exact = new Set(names.map((n) => `${register}-${n.as} ${personKey(n.given, n.surname)}`));
   if (ways.every((way) => lists[way])) {
-    const wanted = names.flatMap((n) => { const way = `births-${n.as}`; return lists[way] ? lists[way](personKey(n.given, n.surname)).map((x) => ({ ...x, way })) : []; }).sort((a, b) => a.off - b.off);
+    const wanted = names.flatMap((n) => { const way = `${register}-${n.as}`; return lists[way] ? lists[way](personKey(n.given, n.surname)).map((x) => ({ ...x, way })) : []; }).sort((a, b) => a.off - b.off);
     for (const { key, way } of wanted) {
       const at = fileOf(key, WAYS[way]), path = `name/${way}/${at}.gz`, kB = info.sizes.name[way][at]; if (!kB || exact.has(`${way} ${key}`)) continue;
       const f = near.get(path); if (!f) near.set(path, { path, kB, key: [key] }); else if (!f.key.includes(key)) f.key.push(key);
@@ -126,8 +145,8 @@ function planSearch(p, ctx, info, role = 'birth', lists = {}) {
 }
 
 /**
- * The records that may be this person's birth, or their children's, best first. Weak ones are left out. A child that the tree
- * has already is `inTree`, and comes after those that it lacks. @param {any} p @param {any[]} records @param {any} ctx @param {'birth'|'child'} [role]
+ * The records that may be this person's birth or wedding, or their children's births, best first. Weak ones are left out. A child that the tree
+ * has already is `inTree`, and comes after those that it lacks. @param {any} p @param {any[]} records @param {any} ctx @param {Role} [role]
  */
 function hitsFor(p, records, ctx, role = 'birth') {
   const once = [...new Map(records.map((r) => [r.id, r])).values()], c = { ...ctx, role };
@@ -189,8 +208,8 @@ function makeClient({ fetch: ask = (...a) => fetch(...a), host = HOST } = {}) {
 /* ------------------------------------------------------------------ searching */
 
 /**
- * Searches for people's births, or their children's, and remembers how far each search has come.
- * @param {ReturnType<typeof makeClient>} client @param {() => number} [clock] @param {'birth'|'child'} [role]
+ * Searches for people's births, their children's or their weddings, and remembers how far each search has come.
+ * @param {ReturnType<typeof makeClient>} client @param {() => number} [clock] @param {Role} [role]
  */
 function makeSearch(client, clock = Date.now, role = 'birth') {
   /** @type {Map<string, {records:any[], done:Set<string>, spent:number, near:boolean}>} */ const kept = new Map();
@@ -208,7 +227,7 @@ function makeSearch(client, clock = Date.now, role = 'birth') {
    */
   function look(p, ctx, hidden = () => false) {
     const plan = planSearch(p, ctx, client.info, role, lists), e = entry(p, plan), hits = hitsFor(p, e.records.filter((r) => !hidden(r.id)), ctx, role);
-    const found = role === 'birth' && hits.some((h) => h.level === 'strong'), rest = found ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), { why = '', near: whyNear = false } = failed.get(p.id) || {};
+    const found = role !== 'child' && hits.some((h) => h.level === 'strong'), rest = found && role === 'birth' ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), { why = '', near: whyNear = false } = failed.get(p.id) || {};
     const worth = plan.status === 'unread' ? !!plan.place : plan.status === 'covered' && rest.some((s) => e.spent + cost(s) <= AUTO_KB);
     const unread = plan.near ? plan.near.lists.filter((l) => !lists[l.way]) : [], nearRest = plan.near && !unread.length ? plan.near.steps.filter((s) => !e.done.has(idOf(s))) : [];
     const near = !plan.near || found || rest.length || !plan.near.lists.length ? null : { first: !e.near, unread, rest: nearRest, left: nearRest.reduce((n, s) => n + cost(s), 0) };
@@ -238,7 +257,7 @@ function makeSearch(client, clock = Date.now, role = 'birth') {
           if (nearly) e.near = true;
           if (!step || (!asked && !near && now.status !== 'covered')) return;
           const kB = cost(step), texts = await Promise.all(step.map((f) => client.openFile(f.path)));
-          texts.forEach((text, i) => e.records.push(...rowsIn(text, info.columns.births, { key: step[i].key, from: now.from, to: now.to }).map((r) => birthRecord(r, info))));
+          texts.forEach((text, i) => e.records.push(...rowsIn(text, info.columns[registerOf(role)], { key: step[i].key, from: now.from, to: now.to }).map((r) => (role === 'marriage' ? marriageRecord : birthRecord)(r, info))));
           e.done.add(idOf(step)); if (near) fetched += kB; else e.spent += kB;
         } catch (err) {
           client.forget();
@@ -252,4 +271,4 @@ function makeSearch(client, clock = Date.now, role = 'birth') {
   return { look, run };
 }
 
-export { AUTO_KB, NEAR_KB, HOST, nearNames, readInfo, rowsIn, birthRecord, coverage, planSearch, hitsFor, makeClient, makeSearch };
+export { AUTO_KB, NEAR_KB, HOST, nearNames, readInfo, rowsIn, birthRecord, marriageRecord, coverage, planSearch, hitsFor, makeClient, makeSearch };

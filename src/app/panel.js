@@ -1,18 +1,18 @@
 /* Släktsagan · panel.js — The side panel for a person: facts, family, events, sources, questions and voice memories. */
-import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=83';
-import { bindMedia, deletePerson, photoModal } from './media.js?v=83';
-import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=83';
-import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=83';
-import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=83';
-import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=83';
-import { leadSection } from './leads.js?v=83';
-import { logSection } from './research.js?v=83';
-import { linkModal } from './start.js?v=83';
-import { ALL, KIND, S, ui } from './state.js?v=83';
-import { Hist, Store } from './store.js?v=83';
-import { openCard } from './theme.js?v=83';
-import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=83';
-import { fillNames, hideModal } from './views.js?v=83';
+import { P, PIXEL, certTag, formerNamesText, resample, ageAt, avImg, avatarUrl, blobUrl, children, ensurePlace, fullHtml, fullName, homePerson, initials, isAudio, isImg, lifeEvents, lifespan, partners, personLabel, placeName, setHome, sexColor, shortName, siblings, storeBlob, thumbUrl } from './domain.js?v=84';
+import { bindMedia, deletePerson, photoModal } from './media.js?v=84';
+import { certaintyModal, confirmBox, modal, openPersonModal } from './modal.js?v=84';
+import { bindPlacePanel, bindSourcePanel, placePanel, sourcePanel } from './places.js?v=84';
+import { backPerson, bindSheet, followPerson, renderAll, select, setFocus } from './router.js?v=84';
+import { Share, askName, callName, canSharePerson, sharePersonModal } from './share.js?v=84';
+import { leadSection } from './leads.js?v=84';
+import { logSection } from './research.js?v=84';
+import { linkModal } from './start.js?v=84';
+import { ALL, KIND, S, ui } from './state.js?v=84';
+import { Hist, Store } from './store.js?v=84';
+import { openCard } from './theme.js?v=84';
+import { $, EVENT_TYPES, SOURCE_TYPES, clone, esc, fmtDate, norm, toast, uid } from './util.js?v=84';
+import { fillNames, hideModal } from './views.js?v=84';
 
 /* ============ PANEL ============ */
 function renderPanel(){

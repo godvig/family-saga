@@ -1,18 +1,18 @@
 /* Släktsagan · tree.js — The family tree: layout, drawing, animation and the kinship highlight. */
-import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=83';
-import { pickImageFor } from './media.js?v=83';
-import { openPersonModal } from './modal.js?v=83';
-import { openCount } from './panel.js?v=83';
-import { printChart } from './print.js?v=83';
-import { relChainSheet, relation } from './relationship.js?v=83';
-import { emptyState, renderAll, select, setFocus } from './router.js?v=83';
-import { treeOf, trees } from './start.js?v=83';
-import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=83';
-import { Store } from './store.js?v=83';
-import { themeName } from './theme.js?v=83';
-import { $, esc, toast } from './util.js?v=83';
-import { hideModal } from './views.js?v=83';
-import { Share } from './share.js?v=83';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, children, cropPct, fullName, homePerson, initials, lifespan, partners, placeName, sexColor, shortName } from './domain.js?v=84';
+import { pickImageFor } from './media.js?v=84';
+import { openPersonModal } from './modal.js?v=84';
+import { openCount } from './panel.js?v=84';
+import { printChart } from './print.js?v=84';
+import { relChainSheet, relation } from './relationship.js?v=84';
+import { emptyState, renderAll, select, setFocus } from './router.js?v=84';
+import { treeOf, trees } from './start.js?v=84';
+import { DATA_REV, HIDDEN, S, activeView, ui } from './state.js?v=84';
+import { Store } from './store.js?v=84';
+import { themeName } from './theme.js?v=84';
+import { $, esc, toast } from './util.js?v=84';
+import { hideModal } from './views.js?v=84';
+import { Share } from './share.js?v=84';
 
 /* ============ TREE ============ */
 const KIN_LEVELS=['Inga','Syskon','Kusiner','Sysslingar','Tremänningar','Fyrmänningar','Femmänningar','Sexmänningar','Sjumänningar','Åttamänningar','Niomänningar'];

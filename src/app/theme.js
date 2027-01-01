@@ -1,14 +1,14 @@
 /* Släktsagan · theme.js — Themes, text size, simple mode and settings. */
-import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=83';
-import { autoSearch, setAutoSearch } from './leads.js?v=83';
-import { REGISTER_TEXT as R } from './leads-data.js?v=83';
-import { mapState } from './map.js?v=83';
-import { modal } from './modal.js?v=83';
-import { personByLabel } from './panel.js?v=83';
-import { PWA } from './pwa.js?v=83';
-import { renderAll, setFocus } from './router.js?v=83';
-import { APP_VERSION, S, ui } from './state.js?v=83';
-import { $, esc, toast } from './util.js?v=83';
+import { P, avImg, avatarUrl, fullName, homePerson, initials, lifespan, personLabel, setHome, sexColor } from './domain.js?v=84';
+import { autoSearch, setAutoSearch } from './leads.js?v=84';
+import { REGISTER_TEXT as R } from './leads-data.js?v=84';
+import { mapState } from './map.js?v=84';
+import { modal } from './modal.js?v=84';
+import { personByLabel } from './panel.js?v=84';
+import { PWA } from './pwa.js?v=84';
+import { renderAll, setFocus } from './router.js?v=84';
+import { APP_VERSION, S, ui } from './state.js?v=84';
+import { $, esc, toast } from './util.js?v=84';
 
 /* ============ Theme ============ */
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
