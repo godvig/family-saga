@@ -1452,6 +1452,13 @@
     return { code: 'date-far', text: `${noun.year}et stämmer inte ${both}`, points: -35, years };
   }
 
+  /** The years that somebody was born in by what a record says of their age: 24, "24 år", or a year or date of birth. @param {any} text @param {number|null} year of the record @returns {[number, number]|null} */
+  function bornByAge(text, year) {
+    const s = String(text || '').trim(), born = (/^\d{4}(?=-|$)/.exec(s) || [])[0], age = (/^(\d{2})(?=\s*(år|$))/i.exec(s) || [])[1];
+    if (born) return !year || (year - Number(born) >= 14 && year - Number(born) < 100) ? [Number(born), Number(born)] : null;
+    return age && year && Number(age) >= 14 ? [year - Number(age) - 1, year - Number(age)] : null;
+  }
+
   /**
    * Score how well one register hit fits a person, and say why. `ctx.role` tells what the hit was
    * searched for: 'birth' (the person's own birth record), 'child' (the person is a parent in a
@@ -1464,6 +1471,7 @@
    * spellings counts, name by name: a tree can have one name as in the book and the next in its modern form.
    *
    * A record from another parish than the tree has is 'maybe' at most, however well the rest fits, and it keeps its score.
+   * A marriage can have `ages: {groom, bride}` as the register writes them; the age tells namesakes apart when the partner is unknown.
    * So sort by level first, then by score. The same goes for a child when the tree has no place for the family: then the
    * names of two parents are all there is, and many couples share those. And it goes for somebody's own birth when each side
    * has a given name that the other lacks, unless the day is the same: Karl Johan had a brother Karl August.
@@ -1589,6 +1597,12 @@
       for (const side of sides) {
         if (!named(side).rec) continue;
         const rs = [...nameReasons(side), ...partnerReasons(other[/** @type {'father'} */ (side)])];
+        const says = role === 'marriage' && born ? bornByAge((cand.ages || {})[side], cy) : null, off = says && born && isFinite(born[1] - born[0]) ? Math.max(says[0] - born[1], born[0] - says[1], 0) : null;
+        if (off !== null) {
+          const slack = isApprox(birthOf(person)) ? 3 : 0, written = String(cand.ages[side]).replace(/^(\d{2})$/, '$1 år');
+          if (off <= slack) rs.push({ code: 'age-fits', text: `åldern i vigselnotisen stämmer (${written})`, points: 12 });
+          else if (off > 5 + slack) rs.push({ code: 'age-differs', text: `åldern i vigselnotisen stämmer inte (${written}, född ${yearText(birthOf(person))} i trädet)`, points: -20 });
+        }
         const sum = rs.reduce((a, r) => a + r.points, 0);
         if (sum > bestSum) { best = rs; bestSum = sum; }
       }
@@ -1733,6 +1747,53 @@
     return { queries, skipped };
   }
 
+  /** A date in the registers as far as it is known: 1850-03-?? is 1850-03. @param {any} rec */
+  const knownDate = (rec) => (String(rec.date || '').match(/^\d{4}(-(?!00)\d\d(-(?!00)\d\d)?)?/) || [''])[0];
+  /** Somebody's name in one line. @param {any} x */
+  const nameInFull = (x) => [x.given, x.surname].filter(isName).join(' ');
+  /** The ways that somebody on a record is written. @param {any} rec @param {string} side @returns {ReturnType<typeof parseRegisterName>[]} */
+  const spellingsOn = (rec, side) => [rec[side], (rec.normalised || {})[side]].filter(Boolean).map(parseRegisterName);
+  /** Is a surname that somebody in the tree has one of these, as far as both are known? @param {any} q @param {string[]} theirs */
+  const surnameAgrees = (q, theirs) => { const own = surnamesOf(q).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))); return !own.length || !theirs.length || own.some((a) => theirs.some((b) => sameSurname(a, b))); };
+
+  /** The parish of a record as a place: one in the tree, or a new one, which is made when somebody asks for its id. @param {any} rec @param {{places:Record<string,any>, newId:(prefix:string)=>string}} ctx */
+  function recordPlace(rec, ctx) {
+    const known = () => Object.values(ctx.places).find((x) => [x.name, x.parish].some((n) => n && parishesIn(n).length === 1 && parishWords(n).join(' ') === parishWords(rec.parish).join(' ')));
+    let place = /** @type {any} */ (null), made = /** @type {any[]} */ ([]);
+    return {
+      id: () => { if (!place) { place = known(); if (!place) { place = { kind: 'place', id: ctx.newId('pl'), name: rec.parish, parish: rec.parish, ...(rec.county ? { county: rec.county } : {}) }; made = [place]; } } return place.id; },
+      made: () => made,
+    };
+  }
+
+  /**
+   * The volume that a record is from as a source: one in the tree, or a new one. Null when the record has no reference. A
+   * reference without a volume is not one that can be read: the church's archive is the source then.
+   * @param {any} rec @param {string} type @param {{sources:Record<string,any>, newId:(prefix:string)=>string, now:string}} ctx
+   */
+  function recordSource(rec, type, ctx) {
+    const text = rec.citation || '', bare = text.replace(/, (bildid: |sid ).*$/, ''), read = parseSwedishCitation(text); if (!text) return null;
+    const cited = { from: 'ra', type, ...read, title: (read && read.title) || bare, detail: (read && read.detail) || text.slice(bare.length + 2) };
+    const old = sourceOfCitation(cited, ctx.sources), source = old || { kind: 'source', id: ctx.newId('s'), title: cited.title, type, ...sourceDetails({ ...cited, parish: rec.parish || cited.parish }), createdAt: ctx.now };
+    return { bildid: cited.bildid, source, isNew: !old, cite: (/** @type {string} */ about) => ({ id: ctx.newId('c'), sourceId: source.id, about, detail: cited.detail, record: rec.id, ...(cited.bildid ? { bildid: cited.bildid, url: cited.url } : {}) }) };
+  }
+
+  /**
+   * The partners in the tree who can be the other person on a record: `fits` by the whole name, `known` by the given name
+   * (the surname can be another), and `partly` by the surname and some of the given names.
+   * @param {any} person @param {any} rec @param {string} side @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx
+   */
+  function partnersOn(person, rec, side, ctx) {
+    const spelt = spellingsOn(rec, side), theirs = spelt.flatMap(surnamesIn), year = yearOf(rec.date);
+    const alive = partnersIn(person, ctx).filter((p) => { const d = yearsIn(p.deathDate); return !d || !year || year <= d[1] + (side === 'father' ? 1 : 0); });
+    const known = alive.filter((p) => ['same', 'variant'].includes(bestGiven(p, spelt)));
+    return {
+      known, fits: known.filter((p) => surnameAgrees(p, theirs) || hasHusbandsName(p, [person], ctx.persons[p.fatherId])),
+      partly: alive.filter((p) => ['other', 'part'].includes(bestGiven(p, spelt)) && surnamesOf(p).length > 0 && theirs.length > 0 && surnameAgrees(p, theirs)),
+      unnamed: alive.filter((p) => bestGiven(p, spelt) === 'unknown' && surnameAgrees(p, theirs)),
+    };
+  }
+
   /**
    * What adding a birth record to a person would change. Only what is missing is filled in; what the tree has already and
    * the record says otherwise is listed in `differs` and left alone.
@@ -1745,16 +1806,12 @@
    * @returns {{adds:{what:string, text:string, alike?:any[]}[], differs:{what:string, have:string, got:string}[], docs:any[]}} docs: what to save, nothing when the tree has it all
    */
   function birthAddition(person, rec, ctx) {
-    const p = JSON.parse(JSON.stringify(person)), adds = /** @type {any[]} */ ([]), differs = /** @type {any[]} */ ([]), docs = /** @type {any[]} */ ([]);
-    const full = (/** @type {any} */ x) => [x.given, x.surname].filter(isName).join(' '), year = yearOf(rec.date);
-    // A reference without a volume is not one that can be read. The church's archive is the source then.
-    const text = rec.citation || '', bare = text.replace(/, (bildid: |sid ).*$/, ''), read = parseSwedishCitation(text), made = /** @type {any[]} */ ([]);
-    const cited = text && { from: 'ra', type: 'Födelse- och dopbok', ...read, title: (read && read.title) || bare, detail: (read && read.detail) || text.slice(bare.length + 2) };
+    const p = JSON.parse(JSON.stringify(person)), adds = /** @type {any[]} */ ([]), differs = /** @type {any[]} */ ([]), docs = /** @type {any[]} */ ([]), made = /** @type {any[]} */ ([]);
+    const full = nameInFull, year = yearOf(rec.date), place = recordPlace(rec, ctx);
 
     for (const [key, side, sex] of [['fatherId', 'father', 'M'], ['motherId', 'mother', 'K']]) {
       const got = rec.parents[side], name = full(got); if (!name) continue;
-      const spelt = [rec[side], (rec.normalised || {})[side]].filter(Boolean).map(parseRegisterName), theirs = spelt.flatMap(surnamesIn);
-      const fits = (/** @type {any} */ q) => { const own = surnamesOf(q).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))); return !own.length || !theirs.length || own.some((a) => theirs.some((b) => sameSurname(a, b))); };
+      const spelt = spellingsOn(rec, side), theirs = spelt.flatMap(surnamesIn), fits = (/** @type {any} */ q) => surnameAgrees(q, theirs);
       const have = ctx.persons[p[key]];
       if (have) { if (['none', 'other', 'part'].includes(bestGiven(have, spelt)) || !fits(have)) differs.push({ what: side, have: full(have) || '–', got: name }); continue; }
       const alike = Object.values(ctx.persons).filter((q) => {
@@ -1766,35 +1823,29 @@
       p[key] = parent.id; made.push(parent); adds.push({ what: side, text: name, alike });
     }
 
-    // 1850-03-?? is known to the month. A baptism is no date of birth: it becomes an event of its own.
-    const date = (String(rec.date || '').match(/^\d{4}(-(?!00)\d\d(-(?!00)\d\d)?)?/) || [''])[0];
-    const known = (/** @type {string} */ name) => Object.values(ctx.places).find((x) => [x.name, x.parish].some((n) => n && parishesIn(n).length === 1 && parishWords(n).join(' ') === parishWords(name).join(' ')));
-    let place = /** @type {any} */ (null), newPlace = false;
-    const placeId = () => { if (!place) { place = known(rec.parish); if (!place) { place = { kind: 'place', id: ctx.newId('pl'), name: rec.parish, parish: rec.parish, ...(rec.county ? { county: rec.county } : {}) }; newPlace = true; } } return place.id; };
+    // A baptism is no date of birth: it becomes an event of its own.
+    const date = knownDate(rec);
     if (date && rec.dateOf === 'd') {
       const dop = (p.events || []).find((/** @type {any} */ e) => e.type === 'Dop');
-      if (!dop) { p.events = [...(p.events || []), { id: ctx.newId('e'), type: 'Dop', date, placeId: rec.parish ? placeId() : '', desc: '', withId: '' }]; adds.push({ what: 'baptism', text: date }); }
+      if (!dop) { p.events = [...(p.events || []), { id: ctx.newId('e'), type: 'Dop', date, placeId: rec.parish ? place.id() : '', desc: '', withId: '' }]; adds.push({ what: 'baptism', text: date }); }
       else if (dop.date && dop.date !== date) differs.push({ what: 'baptism', have: dop.date, got: date });
     } else if (date && (!rec.dateOf || rec.dateOf === '?')) {
       if (!p.birthDate) { p.birthDate = date; adds.push({ what: rec.dateOf ? 'maybeBirth' : 'birth', text: date }); }
       else if (p.birthDate !== date) differs.push({ what: 'birth', have: p.birthDate, got: date });
     }
     const born = ctx.places[p.birthPlace];
-    if (rec.parish && !born) { p.birthPlace = placeId(); adds.push({ what: 'birthPlace', text: rec.parish }); }
+    if (rec.parish && !born) { p.birthPlace = place.id(); adds.push({ what: 'birthPlace', text: rec.parish }); }
     else if (rec.parish && ![born.parish, born.name].some((n) => n && parishMatch(n, rec.parish))) differs.push({ what: 'birthPlace', have: born.name, got: rec.parish });
 
-    if (cited && !(p.citations || []).some((/** @type {any} */ c) => c.record === rec.id || (cited.bildid && c.bildid === cited.bildid && c.about === 'Födelse'))) {
-      const old = sourceOfCitation(cited, ctx.sources), parish = rec.parish || cited.parish;
-      const source = old || { kind: 'source', id: ctx.newId('s'), title: cited.title, type: 'Födelse- och dopbok', ...sourceDetails({ ...cited, parish }), createdAt: ctx.now };
-      const cite = (/** @type {string} */ about) => ({ id: ctx.newId('c'), sourceId: source.id, about, detail: cited.detail, record: rec.id, ...(cited.bildid ? { bildid: cited.bildid, url: cited.url } : {}) });
-      p.citations = [...(p.citations || []), cite('Födelse')];
-      for (const m of made) m.citations.push(cite('Namn'));
-      if (!old) docs.push(source);
-      adds.push({ what: old ? 'oldSource' : 'source', text: source.title });
+    const from = recordSource(rec, 'Födelse- och dopbok', ctx);
+    if (from && !(p.citations || []).some((/** @type {any} */ c) => c.record === rec.id || (from.bildid && c.bildid === from.bildid && c.about === 'Födelse'))) {
+      p.citations = [...(p.citations || []), from.cite('Födelse')];
+      for (const m of made) m.citations.push(from.cite('Namn'));
+      if (from.isNew) docs.push(from.source);
+      adds.push({ what: from.isNew ? 'source' : 'oldSource', text: from.source.title });
     }
     if (!adds.length) return { adds, differs, docs: [] };
-    if (newPlace) docs.push(place);
-    return { adds, differs, docs: [...docs, ...made, p] };
+    return { adds, differs, docs: [...docs, ...place.made(), ...made, p] };
   }
 
   /**
@@ -1824,10 +1875,9 @@
    * @returns {ReturnType<typeof birthAddition> & {child:any, isNew:boolean, side:'father'|'mother'}}
    */
   function childAddition(person, rec, ctx) {
-    const nameOn = (/** @type {string} */ side) => [rec[side], (rec.normalised || {})[side]].filter(Boolean).map(parseRegisterName);
-    const agrees = (/** @type {any} */ p, /** @type {string} */ side) => ['same', 'variant', 'other', 'part'].includes(bestGiven(p, nameOn(side)));
+    const agrees = (/** @type {any} */ p, /** @type {string} */ side) => ['same', 'variant', 'other', 'part'].includes(bestGiven(p, spellingsOn(rec, side)));
     const side = person.sex === 'K' || (person.sex !== 'M' && !agrees(person, 'father') && agrees(person, 'mother')) ? 'mother' : 'father', other = side === 'father' ? 'mother' : 'father';
-    const old = childInTree(person, rec, ctx), sure = rec.level === 'strong' ? 'probable' : 'unverified', full = (/** @type {any} */ x) => [x.given, x.surname].filter(isName).join(' ');
+    const old = childInTree(person, rec, ctx), sure = rec.level === 'strong' ? 'probable' : 'unverified', full = nameInFull;
     const child = old ? JSON.parse(JSON.stringify(old)) : { kind: 'person', id: ctx.newId('p'), given: isName(rec.child) ? rec.child : '', surname: ctx.surname || '', sex: rec.sex || '', certainty: sure, events: [], citations: [], media: [], spouseIds: [], createdAt: ctx.now };
     if (!old) child[`${side}Id`] = person.id;
 
@@ -1842,15 +1892,81 @@
       adds.push({ what: 'child', text: full(child), alike });
     }
     if (!ctx.persons[child[`${other}Id`]] && full(rec.parents[other])) {
-      const spelt = nameOn(other), theirs = spelt.flatMap(surnamesIn), year = yearOf(rec.date);
-      const known = partnersIn(person, ctx).filter((p) => { const d = yearsIn(p.deathDate); return ['same', 'variant'].includes(bestGiven(p, spelt)) && (!d || !year || year <= d[1] + (other === 'father' ? 1 : 0)); });
-      const fits = known.filter((p) => { const own = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))); return !own.length || !theirs.length || own.some((a) => theirs.some((b) => sameSurname(a, b))) || hasHusbandsName(p, [person], ctx.persons[p.fatherId]); });
+      const { known, fits } = partnersOn(person, rec, other, ctx);
       if (fits.length === 1) { child[`${other}Id`] = fits[0].id; adds.push({ what: other, text: full(fits[0]), known: true }); }
       else if (known.length) { differs.push({ what: other, have: known.map(full).join(', '), got: full(rec.parents[other]) }); parents = { ...parents, [other]: { given: '', surname: '' } }; }
     }
     const r = birthAddition(child, { ...rec, parents }, ctx), more = r.adds.length > 0 || adds.length > 0;
     // What birthAddition gives back is a copy of the child with all of it in, or nothing when only the parent was missing.
     return { adds: [...adds, ...r.adds], differs: [...differs, ...r.differs], docs: r.docs.length ? r.docs : more ? [child] : [], child, isNew: !old, side };
+  }
+
+  /**
+   * What adding a marriage record to the bride or the groom would change: the partner, the wedding and the source. The partner
+   * in the tree is used when the name agrees. When it may be somebody in the tree but is not sure, nobody is made: it is listed
+   * in `differs`. A wedding that the tree has already, with either of the two, gets what it lacks. Banns and a betrothal are no
+   * wedding and become events of their own.
+   *
+   * The record is one for candidateScore, with the names in parts as well: `people: {groom: {given, surname}, bride: …}`.
+   * `dateOf` is '' for the wedding, '?' not said, 'l' banns, 't' betrothal and 'o' something else.
+   * @param {any} person @param {any} rec @param {Parameters<typeof birthAddition>[2]} ctx
+   * @returns {ReturnType<typeof birthAddition>}
+   */
+  function marriageAddition(person, rec, ctx) {
+    const agrees = (/** @type {string} */ side) => ['same', 'variant', 'other', 'part'].includes(bestGiven(person, spellingsOn(rec, side)));
+    const side = person.sex === 'K' || (person.sex !== 'M' && !agrees('groom') && agrees('bride')) ? 'bride' : 'groom', other = side === 'groom' ? 'bride' : 'groom';
+    const copy = (/** @type {any} */ x) => JSON.parse(JSON.stringify(x)), p = copy(person), got = rec.people[other], name = nameInFull(got), year = yearOf(rec.date), place = recordPlace(rec, ctx), from = recordSource(rec, 'Lysnings- och vigselbok', ctx);
+    const adds = /** @type {any[]} */ ([]), differs = /** @type {any[]} */ ([]), changed = /** @type {Set<any>} */ (new Set());
+
+    // Who the partner is: one in the tree, perhaps one in the tree (`unsure`), or somebody new.
+    let partner = /** @type {any} */ (null), unsure = /** @type {any[]} */ ([]), made = false;
+    if (name) {
+      const { known, fits, partly, unnamed } = partnersOn(person, rec, other, ctx), sure = fits.length ? fits : known.length ? [] : partly;
+      if (sure.length === 1) {
+        partner = copy(sure[0]); if (!fits.length) differs.push({ what: 'partner', have: nameInFull(partner), got: name });
+      } else if (sure.length || known.length || unnamed.length) {
+        unsure = (sure.length ? sure : known.length ? known : unnamed).map(copy); differs.push({ what: 'partner', have: unsure.map((q) => nameInFull(q) || '–').join(', '), got: name });
+      } else {
+        const sex = other === 'groom' ? 'M' : 'K', spelt = spellingsOn(rec, other), theirs = spelt.flatMap(surnamesIn), mine = partnersIn(person, ctx), says = bornByAge((rec.ages || {})[other], year);
+        const alike = Object.values(ctx.persons).filter((q) => {
+          const born = yearsIn(birthOf(q)), died = yearsIn(q.deathDate);
+          return q.id !== p.id && !mine.includes(q) && (!q.sex || q.sex === sex) && surnamesOf(q).length > 0 && theirs.length > 0 && ['same', 'variant'].includes(bestGiven(q, spelt)) && surnameAgrees(q, theirs)
+            && (!year || ((!born || (says ? born[0] <= says[1] + 3 && born[1] >= says[0] - 3 : year - born[0] >= 14 && year - born[1] <= 80)) && (!died || year <= died[1])));
+        });
+        partner = { kind: 'person', id: ctx.newId('p'), given: isName(got.given) ? got.given : '', surname: isName(got.surname) ? got.surname : '', sex, birthDate: says ? (says[0] === says[1] ? String(says[0]) : `ca ${says[1]}`) : '', certainty: rec.level === 'strong' ? 'probable' : 'unverified', events: [], citations: [], media: [], spouseIds: [], createdAt: ctx.now };
+        made = true; adds.push({ what: 'partner', text: name, alike }); if (partner.birthDate) adds.push({ what: 'partnerBorn', text: partner.birthDate });
+      }
+    }
+    if (partner && !((p.spouseIds || []).includes(partner.id) && (partner.spouseIds || []).includes(p.id))) {
+      for (const [a, b] of [[p, partner], [partner, p]]) { a.spouseIds = [...new Set([...(a.spouseIds || []), b.id])]; changed.add(a); }
+      if (!made) adds.push({ what: 'partner', text: nameInFull(partner), known: true });
+    }
+
+    // The wedding. It can be saved with either of the two, and without saying who the other one is: then the year tells.
+    const date = knownDate(rec), type = ['', '?'].includes(rec.dateOf || '') ? 'Vigsel' : 'Övrigt', desc = /** @type {Record<string,string>} */ ({ l: 'Lysning', t: 'Trolovning' })[rec.dateOf] || '';
+    const pair = partner ? [partner] : unsure, gap = (/** @type {any} */ e) => { const y = yearsIn(e.date); return y && year ? Math.max(y[0] - year, year - y[1], 0) : 0; };
+    const had = [p, ...pair].flatMap((who) => (who.events || []).filter((/** @type {any} */ e) => e.type === type && (type === 'Vigsel' || e.desc === desc)).map((/** @type {any} */ e) => ({ who, e, named: who === p ? pair.some((q) => q.id === e.withId) : e.withId === p.id })))
+      .filter(({ e, named }) => (named ? partner || gap(e) <= 2 : !e.withId && gap(e) <= 2)).sort((a, b) => Number(b.named) - Number(a.named) || gap(a.e) - gap(b.e))[0];
+    let who = had ? had.who : p, event = had ? had.e : null; const what = type === 'Vigsel' ? (rec.dateOf ? 'maybeWedding' : 'wedding') : desc === 'Lysning' ? 'banns' : 'betrothal';
+    if (!event && date && (type === 'Vigsel' || desc)) {
+      event = { id: ctx.newId('e'), type, date, placeId: rec.parish ? place.id() : '', desc, withId: partner ? partner.id : '' };
+      p.events = [...(p.events || []), event]; changed.add(p); adds.push({ what, text: date }); if (rec.parish) adds.push({ what: 'weddingPlace', text: rec.parish });
+    } else if (event) {
+      const there = ctx.places[event.placeId];
+      if (!event.date && date) { event.date = date; changed.add(who); adds.push({ what, text: date }); } else if (date && event.date !== date) differs.push({ what, have: event.date, got: date });
+      if (!there && rec.parish) { event.placeId = place.id(); changed.add(who); adds.push({ what: 'weddingPlace', text: rec.parish }); }
+      else if (there && rec.parish && ![there.parish, there.name].some((n) => n && parishMatch(n, rec.parish))) differs.push({ what: 'weddingPlace', have: there.name, got: rec.parish });
+      if (!event.withId && partner) { event.withId = who === p ? partner.id : p.id; changed.add(who); }
+    }
+
+    const about = event ? `event:${event.id}` : '';
+    if (from && ![p, ...pair].some((q) => (q.citations || []).some((/** @type {any} */ c) => c.record === rec.id || (about && from.bildid && c.bildid === from.bildid && c.about === about)))) {
+      who.citations = [...(who.citations || []), from.cite(about)]; changed.add(who);
+      if (made) partner.citations.push(from.cite('Namn'));
+      adds.push({ what: from.isNew ? 'source' : 'oldSource', text: from.source.title });
+    }
+    if (!adds.length) return { adds, differs, docs: [] };
+    return { adds, differs, docs: [...(from && from.isNew ? [from.source] : []), ...place.made(), ...changed] };
   }
 
   /* ---------------------------------------------------------------- "Leta": where an answer may be found */
@@ -1979,7 +2095,7 @@
     return { status: 'ok', question: q, top: rows.slice(0, 3), more: rows.slice(3), none: rows.every((r) => r.source.last) };
   }
 
-  const api = { lev, parishMatch, sourceOfCitation, sourceDetails, birthAddition, childInTree, childAddition, LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { lev, parishMatch, sourceOfCitation, sourceDetails, birthAddition, childInTree, childAddition, marriageAddition, LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

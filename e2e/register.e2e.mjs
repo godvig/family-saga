@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, fresh, REGISTER } from './fixtures.mjs';
-import { birth, others, registerFiles } from '../tests/register-files.mjs';
+import { birth, others, registerFiles, wedding } from '../tests/register-files.mjs';
 
-/* Hits from Riksarkivet's birth register in "Leta". The register's host is answered from here, with made-up files about
+/* Hits from Riksarkivet's registers of births and marriages in "Leta". The register's host is answered from here, with made-up files about
    made-up people (tests/register-files.mjs); everything else foreign gets nowhere. */
 test.use({ proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1' } });
 const AXE = readFileSync('node_modules/axe-core/axe.min.js', 'utf8');
@@ -126,6 +126,22 @@ for (const size of ['phone', 'desktop']) for (const simple of [false, true]) tes
   const kept = reg.files; reg.files = {}; await go.click(); await expect(sec.locator('.rg-note')).toContainText('De liknande stavningarna gick inte att hämta just nu'); reg.files = kept;
   await sec.getByRole('button', { name: 'Försök igen' }).click();
   await expect(sec.locator('.rg-h b')).toHaveText(['Elna']); await expect(sec.locator('[data-rg]')).toContainText('med annan stavning'); await expect(go).toHaveCount(0);
+});
+
+for (const size of ['phone', 'desktop']) for (const simple of [false, true]) test(`a wedding is found, added and undone (${size}, ${simple ? 'simple' : 'usual'} mode)`, async ({ page }) => {
+  const files = registerFiles([wedding({ id: 'w' }), ...others()]), { sec, reg } = await start(page, { size, simple, files, anna: { given: 'Kerstin', surname: 'Persdotter', birthDate: '1842' } }), before = await anna(page), n = await count(page);
+  await sec.locator('#ldGo').click(); await sec.locator('#ldQ').selectOption('marriage');
+  await expect(sec.locator('.rg-t')).toHaveText('Ur Riksarkivets vigselregister'); const hit = sec.locator('[data-rg]'); await expect(hit).toHaveCount(1);
+  for (const t of ['Nils Olsson och Kerstin Persdotter', '2 november 1866 · Exempelby', 'Brudgum: 26 år, dräng, från Norrtorp · Brud: 24 år', 'åldern i vigselnotisen stämmer (24 år)']) await expect(hit).toContainText(t);
+  await expect(hit.locator('[data-rgact=image]')).toHaveAttribute('href', 'https://sok.riksarkivet.se/bildvisning/00012346_00009'); expect(reg.asked.filter((p) => p.includes('/marriages-'))).toHaveLength(1);
+  expect(await sideways(page)).toBeLessThanOrEqual(0); expect(await axe(page)).toEqual([]);
+  await hit.getByRole('button', { name: 'Lägg till…' }).click();
+  const box = page.locator('.ov .modal'); for (const t of ['Partner: Nils Olsson (märks Overifierad)', 'Finns redan i trädet: Nils Olsson', 'Partnern född: ca 1840', 'Vigsel: 2 november 1866', 'Plats: Exempelby', 'Ny källa: Exempelby kyrkoarkiv, Lysnings- och vigselböcker']) await expect(box).toContainText(t);
+  expect(await axe(page, '.ov')).toEqual([]); await box.getByRole('button', { name: 'Lägg till', exact: true }).click(); await expect(box).toHaveCount(0);
+  const after = await anna(page); expect(after.spouseIds).toHaveLength(1); expect(after.events).toMatchObject([{ type: 'Vigsel', date: '1866-11-02', placeId: 'by', withId: after.spouseIds[0] }]); expect(await count(page)).toEqual([n[0] + 1, n[1] + 1]);
+  await sec.locator('#ldGo').click(); await sec.locator('#ldQ').selectOption('marriage'); await expect(hit).toContainText('Finns i trädet');
+  await page.locator('#toast, .toast').getByRole('button', { name: 'Ångra' }).click(); await expect.poll(() => count(page)).toEqual(n); expect(await anna(page)).toEqual(before);
+  await sec.getByRole('button', { name: 'Inte rätt person' }).click(); await expect(hit).toHaveCount(0); await expect(sec.locator('.rg-note')).toContainText('Ingen vigsel i registren passar Kerstin.');
 });
 
 test('turned off in the settings, nothing is fetched until the button is pressed', async ({ page }) => {
