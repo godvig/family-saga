@@ -1,13 +1,13 @@
 /* Släktsagan · print.js — Printing and PDF/PNG export. */
-import { storyOf } from './card.js?v=81';
-import { CERT_SV, P, avatarMedia, certOf, avatarUrl, blobUrl, children, fullName, isAudio, lifeEvents, lifespan, partners, personLabel, placeName, siblings } from './domain.js?v=81';
-import { fmtDur } from './panel.js?v=81';
-import { ui } from './state.js?v=81';
-import { saveFile } from './importexport.js?v=81';
-import { modal } from './modal.js?v=81';
-import { S } from './state.js?v=81';
-import { applyTheme, cssv, themeName } from './theme.js?v=81';
-import { esc, fmtDate, toast, yearOf, localDay } from './util.js?v=81';
+import { storyOf } from './card.js?v=82';
+import { CERT_SV, P, avatarMedia, certOf, avatarUrl, blobUrl, children, fullName, isAudio, lifeEvents, lifespan, partners, personLabel, placeName, siblings } from './domain.js?v=82';
+import { fmtDur } from './panel.js?v=82';
+import { ui } from './state.js?v=82';
+import { saveFile } from './importexport.js?v=82';
+import { modal } from './modal.js?v=82';
+import { S } from './state.js?v=82';
+import { applyTheme, cssv, themeName } from './theme.js?v=82';
+import { esc, fmtDate, toast, yearOf, localDay } from './util.js?v=82';
 
 /* ============ PRINT / PDF ============ */
 function loadJsPDF(){return new Promise((res,rej)=>{if(window.jspdf) return res(); const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=res; s.onerror=()=>rej(new Error('Kunde inte ladda PDF-verktyget')); document.head.appendChild(s);});}

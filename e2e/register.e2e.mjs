@@ -12,7 +12,7 @@ const HIT = () => [birth({ id: 'x' }), ...others()];
 /** Loads the page again, and waits for the tree. */
 const again = async (page) => { await page.reload(); await page.waitForFunction(() => window.app && app.ALL.persons.anna); };
 /** The panel is a low sheet on a phone. */
-const unfold = async (page, size) => { if (size === 'phone') { await page.click('.sheet-handle'); await expect(page.locator('#panel')).toHaveClass(/expanded/); } };
+const unfold = async (page, size) => { if (size === 'phone' && !await page.locator('#panel.expanded').count()) { await page.click('.sheet-handle'); await expect(page.locator('#panel')).toHaveClass(/expanded/); } };
 
 /** Opens the panel on Anna, or somebody else, with these register files. `asked` is what the register's host was asked for. */
 async function start(page, { size = 'desktop', simple = false, who = 'anna', files = registerFiles(HIT()), anna = {}, off = false } = {}) {
@@ -95,6 +95,25 @@ for (const size of ['phone', 'desktop']) for (const simple of [false, true]) {
     reg.files = registerFiles(HIT()); await sec.getByRole('button', { name: 'Försök igen' }).click(); await expect(sec.locator('.rg-strong')).toHaveCount(1);
   });
 }
+
+for (const size of ['phone', 'desktop']) for (const simple of [false, true]) test(`the children are found, added one by one and undone (${size}, ${simple ? 'simple' : 'usual'} mode)`, async ({ page }) => {
+  const kid = (id, child, date, more) => birth({ id, child, date, fatherGiven: 'Karl', fatherSurname: 'Ekman', motherGiven: 'Anna', motherSurname: 'Nilsdotter', ...more });
+  const { sec, reg } = await start(page, { size, simple, files: registerFiles([kid('k1', 'Elna', '1895-02-03'), kid('k2', 'Per', '1893-05-06', { sex: 'M' }), kid('k3', 'Hilda', '1894-01-02'), ...others()].map((r) => ({ ...r, date: r.date.replace(/^189\d/, (y) => String(y - 3)) }))) });
+  await page.evaluate(async () => { const p = (x) => app.Store.put({ kind: 'person', events: [], citations: [], media: [], spouseIds: [], ...x }, { silent: true }); await p({ id: 'karl', given: 'Karl', surname: 'Ekman', sex: 'M', birthDate: '1865', deathDate: '1930', birthPlace: 'by' }); await p({ id: 'hilda', given: 'Hilda', surname: 'Ekman', sex: 'K', birthDate: '1891', deathDate: '1950', fatherId: 'karl', motherId: 'anna' }); app.select('person', 'anna'); });
+  await unfold(page, size); await sec.locator('#ldGo').click(); await sec.locator('#ldQ').selectOption('children');
+  await expect(sec.locator('[data-rg]')).toHaveCount(3); await expect(sec.locator('.rg-h b')).toHaveText(['Per', 'Elna', 'Hilda']); await expect(sec.locator('[data-rg]').last()).toContainText('Kan vara Hilda Ekman (1891–1950), som redan finns i trädet.');
+  await expect(sec.getByRole('button', { name: 'Inte Annas barn' })).toHaveCount(3); expect(reg.asked.filter((p) => p.includes('/name/births-mother/'))).toHaveLength(1); expect(reg.asked.some((p) => p.includes('births-father'))).toBe(false);
+  expect(await sideways(page)).toBeLessThanOrEqual(0); expect(await axe(page)).toEqual([]);
+
+  const n = await count(page), box = page.locator('.ov .modal'); await sec.locator('[data-rgact=add]').first().click();
+  for (const t of ['Lägg till barn till Anna', 'Nytt barn: Per (märks Trolig)', 'Far: Karl Ekman (finns redan i trädet, kopplas ihop)']) await expect(box).toContainText(t);
+  await expect(box.locator('#rgSur')).toHaveValue('Ekman'); expect(await axe(page, '.ov')).toEqual([]);
+  await box.locator('#rgSur').press('Enter'); await expect(box).toHaveCount(0); await expect(sec.locator('.rg-h b')).toHaveText(['Elna', 'Per', 'Hilda']); await expect(sec.locator('[data-rgact=add]').first()).toBeFocused();
+  expect(await page.evaluate(() => { const { given, surname, fatherId, motherId, birthDate, sex } = Object.values(app.ALL.persons).find((p) => p.given === 'Per'); return { given, surname, fatherId, motherId, birthDate, sex }; })).toEqual({ given: 'Per', surname: 'Ekman', fatherId: 'karl', motherId: 'anna', birthDate: '1890-05-06', sex: 'M' });
+  expect(await count(page)).toEqual([n[0] + 1, n[1] + 1]);
+  await page.locator('.toast').getByRole('button', { name: 'Ångra' }).click(); await expect.poll(() => count(page)).toEqual(n);
+  await sec.getByRole('button', { name: 'Inte Annas barn' }).first().click(); await expect(sec.locator('.rg-h b')).toHaveText(['Elna', 'Hilda']);
+});
 
 test('turned off in the settings, nothing is fetched until the button is pressed', async ({ page }) => {
   const { sec, reg } = await start(page, { off: true }); await sec.locator('#ldGo').click();

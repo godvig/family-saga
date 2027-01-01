@@ -1797,6 +1797,62 @@
     return { adds, differs, docs: [...docs, ...made, p] };
   }
 
+  /**
+   * The child of somebody that a birth record is about, when the tree has it already: the same name, and a year of birth that
+   * does not speak against it. A dead child's name was often given to the next one, so another year is another child. Where
+   * only some of the given names agree it takes the same day.
+   * @param {any} person @param {any} rec @param {{persons:Record<string,any>, kids?:Map<string,any[]>}} ctx @returns {any|null}
+   */
+  function childInTree(person, rec, ctx) {
+    const kids = kidsIn(ctx).get(person.id) || [], cited = kids.find((k) => (k.citations || []).some((/** @type {any} */ c) => c.record === rec.id)); if (cited) return cited;
+    const spelt = [rec.child, (rec.normalised || {}).child].filter(Boolean).map(parseChildName), year = yearOf(rec.date);
+    const fits = kids.map((k) => {
+      const given = bestGiven(k, spelt), years = yearsIn(birthOf(k)), day = !!k.birthDate && k.birthDate === rec.date && /-\d\d-\d\d$/.test(rec.date);
+      const alike = given === 'same' || given === 'variant', near = !years || !year || (year >= years[0] - (isApprox(birthOf(k)) ? 3 : 1) && year <= years[1] + (isApprox(birthOf(k)) ? 3 : 1));
+      const other = /^[MK]{2}$/.test(`${k.sex}${rec.sex}`) && k.sex !== rec.sex;
+      return { k, rank: other ? 0 : day && !['none', 'unknown'].includes(given) ? 3 : alike && near ? (years ? 2 : 1) : 0 };
+    }).filter((x) => x.rank);
+    return fits.sort((a, b) => b.rank - a.rank).map((x) => x.k)[0] || null;
+  }
+
+  /**
+   * What adding a birth record to one of its parents would change. A child that the tree has already gets what it lacks, as in
+   * birthAddition. Otherwise the child is made, with the surname that is given, since the register has none. The other parent is
+   * the partner in the tree who has that name. When a partner has the given name but another surname it may be the same
+   * person, so nobody is made: it is listed in `differs`.
+   * @param {any} person @param {any} rec @param {Parameters<typeof birthAddition>[2] & {surname?:string}} ctx
+   * @returns {ReturnType<typeof birthAddition> & {child:any, isNew:boolean, side:'father'|'mother'}}
+   */
+  function childAddition(person, rec, ctx) {
+    const nameOn = (/** @type {string} */ side) => [rec[side], (rec.normalised || {})[side]].filter(Boolean).map(parseRegisterName);
+    const agrees = (/** @type {any} */ p, /** @type {string} */ side) => ['same', 'variant', 'other', 'part'].includes(bestGiven(p, nameOn(side)));
+    const side = person.sex === 'K' || (person.sex !== 'M' && !agrees(person, 'father') && agrees(person, 'mother')) ? 'mother' : 'father', other = side === 'father' ? 'mother' : 'father';
+    const old = childInTree(person, rec, ctx), sure = rec.level === 'strong' ? 'probable' : 'unverified', full = (/** @type {any} */ x) => [x.given, x.surname].filter(isName).join(' ');
+    const child = old ? JSON.parse(JSON.stringify(old)) : { kind: 'person', id: ctx.newId('p'), given: isName(rec.child) ? rec.child : '', surname: ctx.surname || '', sex: rec.sex || '', certainty: sure, events: [], citations: [], media: [], spouseIds: [], createdAt: ctx.now };
+    if (!old) child[`${side}Id`] = person.id;
+
+    const adds = /** @type {any[]} */ ([]), differs = /** @type {any[]} */ ([]); let parents = rec.parents;
+    if (!old) {
+      const spelt = [rec.child, (rec.normalised || {}).child].filter(Boolean).map(parseChildName), year = yearOf(rec.date), mine = kidsIn(ctx).get(person.id) || [];
+      const alike = Object.values(ctx.persons).filter((q) => {
+        const years = yearsIn(birthOf(q));
+        return q.id !== person.id && !mine.includes(q) && !q[`${side}Id`] && !(q.sex && rec.sex && q.sex !== rec.sex) && ['same', 'variant'].includes(bestGiven(q, spelt)) && !!years && !!year && years[0] <= year + 1 && years[1] >= year - 1
+          && surnamesOf(q).some((s) => patronymMatches(s, rec.parents.father.given) || [person, ctx.persons[child.fatherId]].filter(Boolean).flatMap(surnamesOf).some((x) => sameSurname(x, s)));
+      });
+      adds.push({ what: 'child', text: full(child), alike });
+    }
+    if (!ctx.persons[child[`${other}Id`]] && full(rec.parents[other])) {
+      const spelt = nameOn(other), theirs = spelt.flatMap(surnamesIn), year = yearOf(rec.date);
+      const known = partnersIn(person, ctx).filter((p) => { const d = yearsIn(p.deathDate); return ['same', 'variant'].includes(bestGiven(p, spelt)) && (!d || !year || year <= d[1] + (other === 'father' ? 1 : 0)); });
+      const fits = known.filter((p) => { const own = surnamesOf(p).flatMap((s) => surnamesIn(parseRegisterName(`${s},`))); return !own.length || !theirs.length || own.some((a) => theirs.some((b) => sameSurname(a, b))) || hasHusbandsName(p, [person], ctx.persons[p.fatherId]); });
+      if (fits.length === 1) { child[`${other}Id`] = fits[0].id; adds.push({ what: other, text: full(fits[0]), known: true }); }
+      else if (known.length) { differs.push({ what: other, have: known.map(full).join(', '), got: full(rec.parents[other]) }); parents = { ...parents, [other]: { given: '', surname: '' } }; }
+    }
+    const r = birthAddition(child, { ...rec, parents }, ctx), more = r.adds.length > 0 || adds.length > 0;
+    // What birthAddition gives back is a copy of the child with all of it in, or nothing when only the parent was missing.
+    return { adds: [...adds, ...r.adds], differs: [...differs, ...r.differs], docs: r.docs.length ? r.docs : more ? [child] : [], child, isNew: !old, side };
+  }
+
   /* ---------------------------------------------------------------- "Leta": where an answer may be found */
 
   /** The questions in the order they are asked. The app starts with the first of these three that has no answer. */
@@ -1923,7 +1979,7 @@
     return { status: 'ok', question: q, top: rows.slice(0, 3), more: rows.slice(3), none: rows.every((r) => r.source.last) };
   }
 
-  const api = { parishMatch, sourceOfCitation, sourceDetails, birthAddition, LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
+  const api = { parishMatch, sourceOfCitation, sourceDetails, birthAddition, childInTree, childAddition, LEAD_QUESTIONS, LEAD_FILL, placeAreas, sourceLink, firstQuestion, leadsFor, ARCHIVE_SCORE, foldName, isPatronymic, patronymMatches, parseRegisterName, candidateScore, archiveQueriesFor, onThisDay, COLS, parseSwedishCitation, seriesType, COUNTY, parseGedcom, decodeGedcom, fromGedDate, sourceType, createHistory, yearOf, dateKey, MONTHS, fmtDate, whenText, gedDate, genitive, slugify, parseDelimited, nrm, lev, dupScore, computeHidden, upMap, blood, bloodTerm, components, docHash, hashArchive, merge3, copyId, pickCopy, joinCopies, follows, joinLists, b64u, unb64u, newKey, encryptJSON, decryptJSON, writeSecret, sha256hex, keyTag, kidsIndex, isLiving, livingInfo, likelyDeceased, onlyYears, redactLiving, splitForReaders, joinPrivate, buildShareLink, parseShareLink, diffNews, addNews, pruneNews, CERTAINTY_SV, certaintyOf, mergedCertainty, certaintyFromText, certaintyFromNote, gedcomCertainty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   // @ts-ignore — browser global
   root.KinCore = api;

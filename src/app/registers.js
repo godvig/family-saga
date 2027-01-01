@@ -3,10 +3,11 @@
    file was fetched, and there are many people in each. How the files are made and laid out is described in
    https://github.com/godvig/family-saga-register-files.
 
-   Nothing here touches the page. planBirth alone decides what may be fetched, and gives nothing for somebody who counts as
+   Nothing here touches the page. planSearch alone decides what may be fetched, and gives nothing for somebody who counts as
    living. What is worth looking for and how well a record fits is decided in core.js (archiveQueriesFor, candidateScore).
-   Only births so far; openFile, rowsIn and coverage take any register. */
-import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=81';
+   A search has a role, as there: 'birth' is somebody's own birth, 'child' the births of their children. Only the register of
+   births so far; openFile, rowsIn and coverage take any register. */
+import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=82';
 
 const HOST = 'https://register.xn--slktsagan-w2a.se/';
 /** What the app fetches by itself for one question about one person, in kB. The rest takes a press on a button. */
@@ -59,28 +60,29 @@ function coverage(info, register, places, from, to) {
 }
 
 /**
- * What to fetch to find somebody's own birth. The only place where that is decided. Files come in steps, to be taken one at a
- * time until the record is found: first the parish and the years, then the father's name, then the mother's. A living
- * parent's name is never among them.
+ * What to fetch for a search. The only place where that is decided. Files come in steps, to be taken one at a time. For
+ * somebody's own birth it is first the parish and the years, then the father's name, then the mother's, until the record is
+ * found. A living parent's name is never among them. For the children it is the person's own name as a parent, which has them
+ * all in one file, wherever they were born; the partner's name is not looked up.
  *
  * `status` is 'living' (nothing may be fetched), 'little' (the tree has too little to go by; `reason` says what),
  * 'unread' (the register file has to be read first: that is worth it), 'outside' (the registers do not have the place in
  * those years), 'anywhere' (the tree has no parish, so only the names can be tried) or 'covered'.
- * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched
- * @returns {{status:string, reason?:string, from?:number, to?:number, place?:string, known?:any[], steps:{path:string, kB:number, key?:string}[][]}}
+ * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched @param {'birth'|'child'} [role]
+ * @returns {{status:string, reason?:string, from?:number, to?:number, place?:string, places?:string[], known?:any[], steps:{path:string, kB:number, key?:string}[][]}}
  */
-function planBirth(p, ctx, info) {
+function planSearch(p, ctx, info, role = 'birth') {
   const { queries, skipped, refused } = KinCore.archiveQueriesFor(p, ctx); if (refused) return { status: 'living', steps: [] };
-  const q = queries.find((x) => x.role === 'birth');
-  if (!q) return { status: 'little', reason: (skipped.find((x) => x.role === 'birth') || {}).reason || '', steps: [] };
-  const names = q.names.filter((n) => n.given && n.surname), base = { from: q.yearMin, to: q.yearMax, place: q.places[0] || '' };
-  if (!q.places.length && !names.length) return { status: 'little', reason: '', steps: [] };
+  const q = queries.find((x) => x.role === role);
+  if (!q) return { status: 'little', reason: (skipped.find((x) => x.role === role) || {}).reason || '', steps: [] };
+  const names = q.names.filter((n) => n.given && n.surname), base = { from: q.yearMin, to: q.yearMax, place: q.places[0] || '', places: q.places };
+  if (!names.length && (role === 'child' || !q.places.length)) return { status: 'little', reason: '', steps: [] };
   if (!info) return { ...base, status: 'unread', steps: [] };
   const { known, covered } = coverage(info, 'births', q.places, q.yearMin, q.yearMax);
   if (q.places.length && !covered.length) return { ...base, status: 'outside', known, steps: [] };
 
   const steps = [], parish = new Map();
-  for (const { code } of covered) for (let y = periodOf(q.yearMin); code && y <= q.yearMax; y += 25) {
+  if (role === 'birth') for (const { code } of covered) for (let y = periodOf(q.yearMin); code && y <= q.yearMax; y += 25) {
     const kB = (info.sizes.parish.births[code] || {})[y]; if (kB) parish.set(`parish/births/${code}-${y}.gz`, kB);
   }
   if (parish.size) steps.push([...parish].map(([path, kB]) => ({ path, kB })));
@@ -91,9 +93,16 @@ function planBirth(p, ctx, info) {
   return { ...base, status: q.places.length ? 'covered' : 'anywhere', steps };
 }
 
-/** The records that may be this person's birth, best first. Weak ones are left out. @param {any} p @param {any[]} records @param {any} ctx */
-function birthHits(p, records, ctx) {
-  const once = [...new Map(records.map((r) => [r.id, r])).values()], c = { ...ctx, role: 'birth' };
+/**
+ * The records that may be this person's birth, or their children's, best first. Weak ones are left out. A child that the tree
+ * has already is `inTree`, and comes after those that it lacks. @param {any} p @param {any[]} records @param {any} ctx @param {'birth'|'child'} [role]
+ */
+function hitsFor(p, records, ctx, role = 'birth') {
+  const once = [...new Map(records.map((r) => [r.id, r])).values()], c = { ...ctx, role };
+  if (role === 'child') {
+    return once.map((r) => ({ ...r, ...KinCore.candidateScore(p, r, c), inTree: KinCore.childInTree(p, r, c) })).filter((h) => h.level !== 'weak')
+      .sort((a, b) => !!a.inTree - !!b.inTree || (b.level === 'strong') - (a.level === 'strong') || a.date.localeCompare(b.date));
+  }
   return once.map((r) => ({ ...r, ...KinCore.candidateScore(p, r, c) })).filter((h) => h.level !== 'weak')
     .sort((a, b) => (b.level === 'strong') - (a.level === 'strong') || b.score - a.score);
 }
@@ -148,10 +157,10 @@ function makeClient({ fetch: ask = (...a) => fetch(...a), host = HOST } = {}) {
 /* ------------------------------------------------------------------ searching */
 
 /**
- * Searches for people's births and remembers how far each search has come.
- * @param {ReturnType<typeof makeClient>} client @param {() => number} [clock]
+ * Searches for people's births, or their children's, and remembers how far each search has come.
+ * @param {ReturnType<typeof makeClient>} client @param {() => number} [clock] @param {'birth'|'child'} [role]
  */
-function makeSearch(client, clock = Date.now) {
+function makeSearch(client, clock = Date.now, role = 'birth') {
   /** @type {Map<string, {records:any[], done:Set<string>, spent:number}>} */ const kept = new Map();
   const busy = new Set(), failed = new Map(); let trouble = -Infinity, seen = null;
   const idOf = (step) => step.map((f) => f.path + (f.key || '')).join();
@@ -160,19 +169,19 @@ function makeSearch(client, clock = Date.now) {
   const entry = (p, plan) => { const key = JSON.stringify([p.id, plan.from, plan.to, plan.steps.map(idOf)]); let e = kept.get(key); if (!e) kept.set(key, e = { records: [], done: new Set(), spent: 0 }); return e; };
 
   /**
-   * How it stands, without fetching anything: the plan, the hits so far, the steps that remain (none once a record fits
-   * well) and what they weigh. `auto`: may the app go on by itself?
+   * How it stands, without fetching anything: the plan, the hits so far, the steps that remain (for a birth
+   * none once a record fits well) and what they weigh. `auto`: may the app go on by itself?
    * @param {any} p @param {any} ctx @param {(id:string)=>boolean} [hidden] records that somebody has said are not this person
    */
   function look(p, ctx, hidden = () => false) {
-    const plan = planBirth(p, ctx, client.info), e = entry(p, plan), hits = birthHits(p, e.records.filter((r) => !hidden(r.id)), ctx);
-    const rest = hits.some((h) => h.level === 'strong') ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), why = failed.get(p.id) || '';
+    const plan = planSearch(p, ctx, client.info, role), e = entry(p, plan), hits = hitsFor(p, e.records.filter((r) => !hidden(r.id)), ctx, role);
+    const rest = role === 'birth' && hits.some((h) => h.level === 'strong') ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), why = failed.get(p.id) || '';
     const worth = plan.status === 'unread' ? !!plan.place : plan.status === 'covered' && rest.some((s) => e.spent + cost(s) <= AUTO_KB);
     return { ...plan, hits, rest, left: rest.reduce((n, s) => n + cost(s), 0), searched: e.done.size > 0, busy: busy.has(p.id), failed: why, auto: worth && !why && !busy.has(p.id) && clock() - trouble > 60_000 };
   }
 
   /**
-   * Searches on, one step at a time, until a record fits well or nothing remains that is within `limit` kB. When a file cannot be
+   * Searches on, one step at a time, until a birth is found or nothing remains that is within `limit` kB. When a file cannot be
    * fetched, current.json is read again and it is tried once more. By itself (not `asked`) it only goes on where the registers
    * cover the place. @param {() => {p:any, ctx:any, hidden?:(id:string)=>boolean}} about whom; asked again before each step, as
    * the tree may have changed @param {{asked?:boolean, limit?:number}} [opts]
@@ -180,7 +189,7 @@ function makeSearch(client, clock = Date.now) {
   async function run(about, { asked = false, limit = AUTO_KB } = {}) {
     const id = about().p.id; if (busy.has(id)) return;
     busy.add(id); failed.delete(id);
-    const mayFetch = () => { const { p, ctx } = about(); return !['living', 'little'].includes(planBirth(p, ctx, client.info).status); };
+    const mayFetch = () => { const { p, ctx } = about(); return !['living', 'little'].includes(planSearch(p, ctx, client.info, role).status); };
     try {
       for (let again = false; mayFetch();) {
         try {
@@ -203,4 +212,4 @@ function makeSearch(client, clock = Date.now) {
   return { look, run };
 }
 
-export { AUTO_KB, HOST, readInfo, rowsIn, birthRecord, coverage, planBirth, birthHits, makeClient, makeSearch };
+export { AUTO_KB, HOST, readInfo, rowsIn, birthRecord, coverage, planSearch, hitsFor, makeClient, makeSearch };

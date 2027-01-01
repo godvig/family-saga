@@ -1,10 +1,10 @@
 /* Släktsagan · modal.js — Modals and the add/edit person dialog. */
-import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=81';
-import { personByLabel, personOptions, placeOptions } from './panel.js?v=81';
-import { renderAll, setFocus } from './router.js?v=81';
-import { S, ui } from './state.js?v=81';
-import { Store } from './store.js?v=81';
-import { clone, esc, toast, uid } from './util.js?v=81';
+import { CERT_HINT, CERT_SV, NAME_TYPES, P, certOf, ensurePlace, fullName, partners, personLabel, placeName } from './domain.js?v=82';
+import { personByLabel, personOptions, placeOptions } from './panel.js?v=82';
+import { renderAll, setFocus } from './router.js?v=82';
+import { S, ui } from './state.js?v=82';
+import { Store } from './store.js?v=82';
+import { clone, esc, toast, uid } from './util.js?v=82';
 
 /* ============ Modal ============ */
 /** onClose runs when the dialog has closed, in whatever way. */

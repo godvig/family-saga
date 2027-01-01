@@ -5,7 +5,7 @@ import { FORMAT, fileOf, personKey } from '../src/app/names.js';
 import { COLUMNS, birth, others, registerFiles } from './register-files.mjs';
 
 vi.stubGlobal('KinCore', core);
-const { AUTO_KB, HOST, birthRecord, makeClient, makeSearch, planBirth, readInfo, rowsIn } = await import('../src/app/registers.js');
+const { AUTO_KB, HOST, birthRecord, makeClient, makeSearch, planSearch, readInfo, rowsIn } = await import('../src/app/registers.js');
 const { gunzipSync } = await import('node:zlib');
 
 const nowYear = 2026;
@@ -53,7 +53,7 @@ describe('registers: reading', () => {
 
 describe('registers: what may be fetched', () => {
   const files = registerFiles([birth(), ...others()]), info = infoOf(files);
-  const plan = (p, ...more) => planBirth(p, ctxOf(p, ...more), info);
+  const plan = (p, ...more) => planSearch(p, ctxOf(p, ...more), info);
   it('the parish first, then the father and the mother', () => {
     const p = plan(anna({ fatherId: 'nils', motherId: 'kerstin' }), nils(), kerstin());
     expect(p.status).toBe('covered');
@@ -61,7 +61,7 @@ describe('registers: what may be fetched', () => {
     expect(plan(anna({ birthDate: '1875' })).steps[0].map((f) => f.path)).toEqual(['parish/births/990101-1850.gz', 'parish/births/990101-1875.gz']);
   });
   it('nothing at all for somebody who counts as living, with or without the register file', () => {
-    for (const p of [anna({ birthDate: '1990', deathDate: '' }), anna({ birthDate: '', deathDate: '' }), anna({ living: true })]) for (const i of [info, null]) expect(planBirth(p, ctxOf(p, nils()), i)).toEqual({ status: 'living', steps: [] });
+    for (const p of [anna({ birthDate: '1990', deathDate: '' }), anna({ birthDate: '', deathDate: '' }), anna({ living: true })]) for (const i of [info, null]) expect(planSearch(p, ctxOf(p, nils()), i)).toEqual({ status: 'living', steps: [] });
   });
   it('never the name of a living parent', () => {
     for (const x of [{ living: true }, { birthDate: '1930', deathDate: '' }]) {
@@ -182,5 +182,48 @@ describe('registers: adding a record', () => {
     const h = core.createHistory({ limit: 5 }), r = add(anna({ birthDate: '' }));
     for (const d of r.docs) h.record({ kind: d.kind, id: d.id, before: d.id === 'anna' ? anna({ birthDate: '' }) : null, after: d }); h.close();
     expect(h.undo().apply.map((a) => (a.doc ? a.doc.birthDate : null)).sort()).toEqual(['', ...r.docs.slice(1).map(() => null)]); expect(h.undo()).toBeNull();
+  });
+});
+
+describe('registers: the children of a person', () => {
+  const files = registerFiles([birth({ id: 'a', child: 'Anna' }), birth({ id: 'e', child: 'Elna', date: '1872-06-01' }), birth({ id: 'p', child: 'Per', sex: 'M', date: '1875-02-01', motherSurname: 'Månsdotter' }), birth({ id: 'late', child: 'Ola', sex: 'M', date: '1890-01-01', fatherGiven: 'Ola' }), ...others()]), info = infoOf(files);
+  const father = nils({ spouseIds: ['kerstin'], birthPlace: 'by', events: [], citations: [] }), wife = kerstin({ events: [], citations: [] });
+
+  it('are looked for by the own name alone, and never for somebody living', () => {
+    const plan = (p, ...more) => planSearch(p, ctxOf(p, ...more), info, 'child');
+    expect(plan(father, wife)).toMatchObject({ status: 'covered', from: 1856, to: 1900 }); expect(plan(father, wife).steps.map((s) => s.map((f) => f.path))).toEqual([[`name/births-father/${fileOf(personKey('Nils', 'Olsson'), 1024)}.gz`]]);
+    expect(plan(kerstin({ birthPlace: 'by' })).steps[0][0].path).toContain('births-mother');
+    for (const x of [{ living: true }, { birthDate: '1990', deathDate: '' }]) for (const i of [info, null]) expect(planSearch(nils(x), ctxOf(nils(x)), i, 'child')).toEqual({ status: 'living', steps: [] });
+    expect(plan(nils({ surname: '', birthPlace: 'by' })).status).toBe('little'); expect(plan(nils({ deathDate: '1850', birthPlace: 'by' }))).toMatchObject({ status: 'little', reason: expect.stringContaining('dog före') });
+    expect(plan(nils({ birthPlace: 'rode' }))).toMatchObject({ status: 'outside', steps: [] });
+  });
+  it('are all found, and the ones that the tree lacks come first', async () => {
+    const h = host(files), s = makeSearch(makeClient({ fetch: h.fetch }), Date.now, 'child'), child = anna({ fatherId: 'nils', motherId: 'kerstin' }), about = () => ({ p: father, ctx: ctxOf(father, wife, child) });
+    await s.run(about); expect(h.asked).toHaveLength(3); const v = s.look(father, about().ctx);
+    expect(v.hits.map((x) => [x.id, x.level, x.inTree && x.inTree.id])).toEqual([['births/e', 'strong', null], ['births/p', 'maybe', null], ['births/a', 'strong', 'anna']]); expect(v.rest).toEqual([]);
+  });
+
+  const add = (p, x, people, more = {}) => { let n = 0; const persons = ctxOf(p, ...people).persons, before = JSON.stringify(persons);
+    const r = core.childAddition(p, { ...birthRecord(birth({ id: 'x', ...x }), info), level: 'strong', ...more }, { persons, places, sources: {}, surname: more.surname, newId: (k) => `${k}${++n}`, now: 'now' });
+    expect(JSON.stringify(persons)).toBe(before); return { ...r, what: r.adds.map((a) => a.what), people: r.docs.filter((d) => d.kind === 'person') }; };
+  it('a new child gets both parents, and the partner in the tree is used', () => {
+    const r = add(father, { child: 'Elna' }, [wife], { surname: 'Nilsdotter' }); expect(r.what).toEqual(['child', 'mother', 'birth', 'birthPlace', 'source']); expect(r).toMatchObject({ isNew: true, side: 'father', differs: [] }); expect(r.adds[1].known).toBe(true);
+    expect(r.people).toMatchObject([{ given: 'Elna', surname: 'Nilsdotter', sex: 'K', fatherId: 'nils', motherId: 'kerstin', birthDate: '1870-03-04', birthPlace: 'by', certainty: 'probable', citations: [{ about: 'Födelse', record: 'births/x' }] }]);
+    expect(add(wife, { child: 'Elna' }, [], { level: 'maybe' }).people).toMatchObject([{ given: 'Nils', certainty: 'unverified' }, { given: 'Elna', motherId: 'kerstin', certainty: 'unverified' }]);
+  });
+  it('makes no second wife of one whose surname is another in the record', () => {
+    const r = add(father, { child: 'Elna', motherSurname: 'Månsdotter' }, [wife]); expect(r.differs).toEqual([{ what: 'mother', have: 'Kerstin Persdotter', got: 'Kerstin Månsdotter' }]); expect(r.people).toHaveLength(1); expect(r.people[0].motherId).toBeUndefined();
+    expect(add(father, { child: 'Elna', motherGiven: 'Bengta' }, [wife]).people.map((p) => p.given)).toEqual(['Bengta', 'Elna']);
+  });
+  it('a child in the tree gets what it lacks and nothing is written over', () => {
+    const r = add(father, {}, [wife, anna({ fatherId: 'nils' })]); expect(r).toMatchObject({ isNew: false, what: ['mother', 'source'], differs: [{ what: 'birth' }] }); expect(r.people).toMatchObject([{ id: 'anna', surname: 'Nilsdotter', birthDate: '1870', fatherId: 'nils', motherId: 'kerstin' }]);
+    expect(add(father, {}, [wife, r.people[0]])).toMatchObject({ adds: [], docs: [] });
+  });
+  it('a name given again some years later is another child', () => {
+    const rec = (x) => birthRecord(birth(x), info), inTree = (kid, x) => (core.childInTree(father, rec(x), ctxOf(father, anna({ fatherId: 'nils', ...kid }))) || {}).id;
+    expect(inTree({}, {})).toBe('anna'); expect(inTree({ birthDate: '' }, {})).toBe('anna'); expect(inTree({ birthDate: '1866' }, {})).toBeUndefined(); expect(inTree({ sex: 'M' }, {})).toBeUndefined(); expect(inTree({}, { child: 'Elna' })).toBeUndefined();
+  });
+  it('points out somebody without parents in the tree who may be the child', () => {
+    expect(add(father, {}, [wife, anna()]).adds[0]).toMatchObject({ what: 'child', alike: [{ id: 'anna' }] }); expect(add(father, {}, [wife, anna({ surname: 'Persdotter' })]).adds[0].alike).toEqual([]);
   });
 });
