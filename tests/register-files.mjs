@@ -25,10 +25,12 @@ export function registerFiles(records, { folder = 'abc123', format = 1, kB = {} 
     const way = `births-${who}`, byKey = {};
     for (const r of records) for (const key of new Set([personKey(r[`${who}Given`], r[`${who}Surname`]), personKey(r[`${who}GivenMod`] || r[`${who}Given`], r[`${who}SurnameMod`] || r[`${who}Surname`])])) if (key) (byKey[key] ||= []).push(row(r));
     for (const [key, rows] of Object.entries(byKey)) add(`name/${way}/${fileOf(key, WAYS[way])}.gz`, [`#${key}`, ...rows].join('\n'));
+    const names = {}; for (const key of Object.keys(byKey)) { const [given, surname] = key.split('|'); (names[given] ||= []).push(surname); }
+    add(`names/${way}.gz`, Object.entries(names).sort(([a], [b]) => (a < b ? -1 : 1)).map(([given, all]) => `${given}\t${all.sort().join(' ')}`).join('\n'));
   }
   const files = Object.fromEntries(Object.entries(text).map(([path, lines]) => [path, gzipSync(lines.join('\n'))]));
   const size = (path) => { const said = Object.keys(kB).find((k) => path.startsWith(k)); return !files[path] ? 0 : said ? kB[said] : Math.ceil(files[path].length / 1000); };
-  const sizes = { name: Object.fromEntries(['births-father', 'births-mother'].map((way) => [way, Array.from({ length: WAYS[way] }, (_, n) => size(`name/${way}/${n}.gz`))])), names: {}, parish: { births: {} } };
+  const sizes = { name: Object.fromEntries(['births-father', 'births-mother'].map((way) => [way, Array.from({ length: WAYS[way] }, (_, n) => size(`name/${way}/${n}.gz`))])), names: Object.fromEntries(['births-father', 'births-mother'].map((way) => [way, size(`names/${way}.gz`)])), parish: { births: {} } };
   for (const path of Object.keys(files)) { const m = /^parish\/births\/(\w+)-(\d+)\.gz$/.exec(path); if (m) (sizes.parish.births[m[1]] ||= {})[m[2]] = size(path); }
   files['register.json.gz'] = gzipSync(JSON.stringify({ format, columns: { births: COLUMNS }, counties: ['Exempels län'], parishes: PARISHES, volumes: { births: VOLUMES }, sizes }));
   return { '1/current.json': Buffer.from(JSON.stringify({ format, folder })), ...Object.fromEntries(Object.entries(files).map(([path, data]) => [`1/${folder}/${path}`, data])) };

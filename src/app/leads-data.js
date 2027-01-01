@@ -59,6 +59,11 @@ const REGISTER_TEXT = {
   searching: 'Söker i Riksarkivets register…',
   search: (kB) => (kB ? `Sök i Riksarkivets register (hämtar cirka ${kB} kB)` : 'Sök i Riksarkivets register'),
   searchOn: (kB) => (kB ? `Sök vidare i Riksarkivets register (hämtar cirka ${kB} kB)` : 'Sök vidare i Riksarkivets register'),
+  searchNear: (size) => `Sök också på liknande stavningar (hämtar högst ${size})`,
+  searchNearOn: (size) => `Sök på fler liknande stavningar (hämtar cirka ${size})`,
+  searchingNear: 'Söker på liknande stavningar… Det kan ta en stund.',
+  nothingNear: 'Inte heller bland namn med liknande stavning finns något som passar.',
+  unreachableNear: 'De liknande stavningarna gick inte att hämta just nu, så de är inte genomsökta.',
   notYet: 'Inget som passar än.',
   outside: (place, when) => `Registren har inte ${place} för ${when}.`,
   has: (years) => `Därifrån finns ${years}.`,
@@ -116,7 +121,7 @@ const REGISTER_TEXT = {
   aboutTitle: 'Register från Riksarkivet',
   about: 'När du öppnar en person kan Släktsagan leta efter födelsen, och efter barnen, i Riksarkivets register. Det täcker delar av Blekinge, Halland, Jämtland, Skåne och Västernorrland, mest 1700- och 1800-talen, så de flesta finns inte där. Uppgifterna är avskrifter och kan vara fel.',
   aboutPrivacyTitle: 'Namnen stannar hos dig',
-  aboutPrivacy: 'Ingen server får veta vilket namn du söker. Appen hämtar en hel fil med många personer från register.släktsagan.se och letar i den på din egen enhet. GitHub, som levererar filerna, ser din IP-adress och vilka filer som hämtas. Ett namn syns inte där, men flera filer tillsammans kan ibland visa vilken familj det gäller. Därför hämtar appen en i taget och slutar när den har hittat rätt. Barnen söker den bara på personens eget namn. Den som räknas som levande söker appen aldrig på. Du stänger av det automatiska under Inställningar.',
+  aboutPrivacy: 'Ingen server får veta vilket namn du söker. Appen hämtar en hel fil med många personer från register.släktsagan.se och letar i den på din egen enhet. GitHub, som levererar filerna, ser din IP-adress och vilka filer som hämtas. Ett namn syns inte där, men flera filer tillsammans kan ibland visa vilken familj det gäller. Därför hämtar appen en i taget och slutar när den har hittat rätt. Barnen söker den bara på personens eget namn. Liknande stavningar söker den bara när du trycker på knappen, för det är fler och större filer. Den som räknas som levande söker appen aldrig på. Du stänger av det automatiska under Inställningar.',
   aboutSource: 'Källa: Riksarkivet, register över födda (CC0), i versionen från juni 2024.',
 };
 

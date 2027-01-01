@@ -5,7 +5,7 @@ import { FORMAT, fileOf, personKey } from '../src/app/names.js';
 import { COLUMNS, birth, others, registerFiles } from './register-files.mjs';
 
 vi.stubGlobal('KinCore', core);
-const { AUTO_KB, HOST, birthRecord, makeClient, makeSearch, planSearch, readInfo, rowsIn } = await import('../src/app/registers.js');
+const { AUTO_KB, NEAR_KB, HOST, nearNames, birthRecord, makeClient, makeSearch, planSearch, readInfo, rowsIn } = await import('../src/app/registers.js');
 const { gunzipSync } = await import('node:zlib');
 
 const nowYear = 2026;
@@ -95,7 +95,7 @@ describe('registers: searching', () => {
     expect(look(s, me)).toMatchObject({ status: 'unread', auto: true, hits: [] });
     await s.run(me);
     expect(short(s.h)).toEqual(['1/current.json', 'register.json.gz', 'parish/births/990101-1850.gz']);
-    expect(look(s, me)).toMatchObject({ auto: false, busy: false, left: 0, hits: [{ id: 'births/x', level: 'strong' }] });
+    expect(look(s, me)).toMatchObject({ auto: false, busy: '', left: 0, hits: [{ id: 'births/x', level: 'strong' }] });
     expect(s.h.opts.every((o) => o.credentials === 'omit' && o.referrerPolicy === 'no-referrer')).toBe(true);
     await s.run(at(anna({ id: 'other', given: 'Karna' }))); expect(s.h.asked.length).toBe(3); // the same file, from memory
     // Somebody has said that it is the wrong one: what remains can be searched.
@@ -225,5 +225,39 @@ describe('registers: the children of a person', () => {
   });
   it('points out somebody without parents in the tree who may be the child', () => {
     expect(add(father, {}, [wife, anna()]).adds[0]).toMatchObject({ what: 'child', alike: [{ id: 'anna' }] }); expect(add(father, {}, [wife, anna({ surname: 'Persdotter' })]).adds[0].alike).toEqual([]);
+  });
+});
+
+describe('registers: names spelt nearly the same', () => {
+  const wife = kerstin({ spouseIds: ['nils'], birthPlace: 'by', events: [], citations: [] }), man = nils({ events: [], citations: [] });
+  const mother = (motherGiven, x = {}) => birth({ motherGiven, ...x });
+  const child = (files, about = () => ({ p: wife, ctx: ctxOf(wife, man) })) => { const h = host(files), s = makeSearch(makeClient({ fetch: h.fetch }), Date.now, 'child'); return { h, s, about, look: () => s.look(about().p, about().ctx) }; };
+  const near = { asked: true, near: true };
+
+  it('are one letter apart in each name, and short names not at all', () => {
+    const find = nearNames(['kerstin\tper+ persson', 'kjerstin\tnil+ per+', 'kirstin\tpehr+', 'karin\tper+', 'nils\tol+', 'nil\tol+', '\tper+', 'kerstina\t'].join('\n'));
+    expect(find('kerstin|per+')).toEqual([{ key: 'kjerstin|per+', off: 1 }, { key: 'kirstin|pehr+', off: 2 }]);
+    expect(find('nils|ol+')).toEqual([{ key: 'nil|ol+', off: 1 }]); expect(find('ola|ol+')).toEqual([]);
+  });
+  it('wait until somebody asks, and then find what the name as it is does not', async () => {
+    const { h, s, about, look } = child(registerFiles([mother('Kjerstin', { id: 'k' }), ...others()])); await s.run(about); await s.run(about, { asked: true, limit: Infinity });
+    expect(h.asked).toHaveLength(2); expect(look()).toMatchObject({ hits: [], auto: false, near: { first: true } });
+    await s.run(about, near); expect(short(h).slice(2)).toEqual(['names/births-mother.gz', `name/births-mother/${fileOf(personKey('Kjerstin', 'Persdotter'), 1024)}.gz`]);
+    expect(look()).toMatchObject({ hits: [{ id: 'births/k', level: 'strong' }], near: { first: false, rest: [] } });
+  });
+  it('take no more for one press than the button says, the likeliest first', async () => {
+    const names = ['Kjerstin', 'Kerstina', 'Kirstin', 'Kersten'], { h, s, about, look } = child(registerFiles([...names.map((n) => mother(n)), mother('Kjerstin', { motherSurname: 'Pettdotter' })], { kB: { 'names/': 300, 'name/births-mother': 800 } }));
+    await s.run(about); await s.run(about, near); expect(h.asked.length).toBe(2 + 1 + 2); expect(300 + 2 * 800).toBeLessThanOrEqual(NEAR_KB);
+    expect(look().near).toMatchObject({ first: false, left: 2400 }); await s.run(about, { ...near, limit: Infinity }); expect(look().near.rest).toEqual([]); expect(look().hits).toHaveLength(5);
+  });
+  it('are never those of somebody living, nor of a living parent', async () => {
+    const files = registerFiles([mother('Kjerstin'), mother('Kjerstin', { fatherGiven: 'Nilss' }), ...others()]), gone = child(files, () => ({ p: kerstin({ living: true }), ctx: ctxOf(kerstin({ living: true })) })); await gone.s.run(gone.about, near); expect(gone.h.asked).toEqual([]);
+    const me = anna({ birthPlace: '', fatherId: 'nils', motherId: 'kerstin' }), h = host(files), s = makeSearch(makeClient({ fetch: h.fetch })), about = () => ({ p: me, ctx: ctxOf(me, nils({ living: true }), wife) });
+    await s.run(about, { asked: true }); await s.run(about, near); expect(short(h)).toContain('names/births-mother.gz'); expect(h.asked.some((p) => p.includes('births-father'))).toBe(false);
+  });
+  it('are not needed when the birth is found, and a failure is told apart', async () => {
+    const me = anna(), h = host(registerFiles([birth(), ...others()])), s = makeSearch(makeClient({ fetch: h.fetch })), at = () => ({ p: me, ctx: ctxOf(me) }); await s.run(at); expect(s.look(me, at().ctx).near).toBeNull();
+    const c = child(registerFiles([mother('Kjerstin')])); await c.s.run(c.about); const all = c.h.files; c.h.files = {}; await c.s.run(c.about, near); expect(c.look()).toMatchObject({ failed: 'unreachable', failedNear: true });
+    c.h.files = all; await c.s.run(c.about, near); expect(c.look()).toMatchObject({ failed: '', hits: [{ level: 'strong' }] });
   });
 });
