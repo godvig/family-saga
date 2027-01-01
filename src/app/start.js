@@ -1,20 +1,20 @@
 /* Släktsagan · start.js — The start page, the presentation page and separate trees. */
-import { REGISTER_TEXT as R } from './leads-data.js?v=82';
-import { demoActive } from './demo.js?v=82';
-import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=82';
-import { findDups, mergePersons } from './dups.js?v=82';
-import { confirmBox, modal } from './modal.js?v=82';
-import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=82';
-import { PWA } from './pwa.js?v=82';
-import { bindOpenSearches, openSearchesHTML } from './research.js?v=82';
-import { Share, renderWaiting } from './share.js?v=82';
-import { countVisit } from './stats.js?v=82';
-import { renderAll, setFocus } from './router.js?v=82';
-import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=82';
-import { Store } from './store.js?v=82';
-import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=82';
-import { $, clone, esc, toast, yearOf } from './util.js?v=82';
-import { fillNames } from './views.js?v=82';
+import { REGISTER_TEXT as R } from './leads-data.js?v=83';
+import { demoActive } from './demo.js?v=83';
+import { P, ancestorsOf, descendantsOf, fullName, homePerson, personLabel, shortName } from './domain.js?v=83';
+import { findDups, mergePersons } from './dups.js?v=83';
+import { confirmBox, modal } from './modal.js?v=83';
+import { ago, commentsFor, nameColor, openQuestions, personByLabel } from './panel.js?v=83';
+import { PWA } from './pwa.js?v=83';
+import { bindOpenSearches, openSearchesHTML } from './research.js?v=83';
+import { Share, renderWaiting } from './share.js?v=83';
+import { countVisit } from './stats.js?v=83';
+import { renderAll, setFocus } from './router.js?v=83';
+import { ALL, APP_VERSION, HIDDEN, S, activeView, ui } from './state.js?v=83';
+import { Store } from './store.js?v=83';
+import { allPersonsDatalist, bindChips, chipHTML, cssv, openCard, personPicker } from './theme.js?v=83';
+import { $, clone, esc, toast, yearOf } from './util.js?v=83';
+import { fillNames } from './views.js?v=83';
 
 /* ============ START ============ */
 function heroArt(){

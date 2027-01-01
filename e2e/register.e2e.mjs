@@ -115,6 +115,19 @@ for (const size of ['phone', 'desktop']) for (const simple of [false, true]) tes
   await sec.getByRole('button', { name: 'Inte Annas barn' }).first().click(); await expect(sec.locator('.rg-h b')).toHaveText(['Elna', 'Hilda']);
 });
 
+for (const size of ['phone', 'desktop']) for (const simple of [false, true]) test(`names spelt nearly the same are searched when somebody asks (${size}, ${simple ? 'simple' : 'usual'} mode)`, async ({ page }) => {
+  const files = registerFiles([birth({ child: 'Elna', motherGiven: 'Kjerstin', date: '1872-02-03' }), ...others()], { kB: { 'names/': 300, 'name/births-mother': 1800 } });
+  const { sec, reg } = await start(page, { size, simple, files, anna: { given: 'Kerstin', surname: 'Persdotter', birthDate: '1845' } });
+  await sec.locator('#ldGo').click(); await sec.locator('#ldQ').selectOption('children');
+  const go = sec.locator('#rgGo'); await expect(go).toHaveText('Sök också på liknande stavningar (hämtar högst 2 MB)'); await expect(sec.locator('.rg-note')).toContainText('Inget barn i registren passar Kerstin.');
+  await page.waitForTimeout(500); expect(reg.asked.some((p) => p.includes('names/'))).toBe(false); expect(await sideways(page)).toBeLessThanOrEqual(0); expect(await axe(page)).toEqual([]);
+  await go.focus(); await page.keyboard.press('Enter'); // the list and the file weigh more than one press may fetch
+  await expect(go).toHaveText('Sök på fler liknande stavningar (hämtar cirka 1,8 MB)'); expect(reg.asked.filter((p) => p.includes('/names/'))).toHaveLength(1);
+  const kept = reg.files; reg.files = {}; await go.click(); await expect(sec.locator('.rg-note')).toContainText('De liknande stavningarna gick inte att hämta just nu'); reg.files = kept;
+  await sec.getByRole('button', { name: 'Försök igen' }).click();
+  await expect(sec.locator('.rg-h b')).toHaveText(['Elna']); await expect(sec.locator('[data-rg]')).toContainText('med annan stavning'); await expect(go).toHaveCount(0);
+});
+
 test('turned off in the settings, nothing is fetched until the button is pressed', async ({ page }) => {
   const { sec, reg } = await start(page, { off: true }); await sec.locator('#ldGo').click();
   const go = sec.locator('#rgGo'); await expect(go).toHaveText('Sök i Riksarkivets register'); await page.waitForTimeout(700); expect(reg.asked).toEqual([]);

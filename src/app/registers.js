@@ -7,11 +7,13 @@
    living. What is worth looking for and how well a record fits is decided in core.js (archiveQueriesFor, candidateScore).
    A search has a role, as there: 'birth' is somebody's own birth, 'child' the births of their children. Only the register of
    births so far; openFile, rowsIn and coverage take any register. */
-import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=82';
+import { FORMAT, WAYS, fileOf, periodOf, personKey, yearIn } from './names.js?v=83';
 
 const HOST = 'https://register.xn--slktsagan-w2a.se/';
 /** What the app fetches by itself for one question about one person, in kB. The rest takes a press on a button. */
 const AUTO_KB = 200;
+/** The most that one press on the button for names spelt nearly the same fetches, in kB. What is left takes another press, with its weight on the button. */
+const NEAR_KB = 2000;
 
 /* ------------------------------------------------------------------ reading: no network, no page */
 
@@ -23,11 +25,11 @@ function readInfo(json) {
   return { columns: json.columns, parishes, volumes: json.volumes, sizes: json.sizes };
 }
 
-/** The records in a file, each as {column: cell}. From a file by name only those under the key; from any file only the years asked for. @param {string} text @param {string[]} columns @param {{key?:string, from:number, to:number}} want */
+/** The records in a file, each as {column: cell}. From a file by name only those under the key, or the keys; from any file only the years asked for. @param {string} text @param {string[]} columns @param {{key?:string|string[], from:number, to:number}} want */
 function rowsIn(text, columns, { key, from, to }) {
-  const out = []; let mine = key === undefined;
+  const out = [], heads = new Set([key].flat().map((k) => `#${k}`)); let mine = key === undefined;
   for (const line of text.split('\n')) {
-    if (!line.includes('\t')) { if (key !== undefined) mine = line === `#${key}`; continue; }
+    if (!line.includes('\t')) { if (key !== undefined) mine = heads.has(line); continue; }
     const year = mine ? yearIn(line) : 0; if (!year || year < from || year > to) continue;
     const cells = line.split('\t'); out.push(Object.fromEntries(columns.map((c, i) => [c, cells[i] || ''])));
   }
@@ -59,19 +61,40 @@ function coverage(info, register, places, from, to) {
   return { known, covered: known.filter((x) => x.years[register].some(([a, b]) => a <= to && b >= from)) };
 }
 
+/** One letter apart at most, and short names have to be the same: the rule that the study of the registers measured. @param {string} want @param {string} key */
+const isNear = (want, key) => key === want || (want.length >= 4 && key.length >= 3 && Math.abs(key.length - want.length) <= 1 && KinCore.lev(key, want) <= 1);
+
+/**
+ * Reads a list of all names (names/<way>.gz), and gives a way to ask it which of them are spelt nearly as one: each with how many
+ * of its two names differ. The name itself is not among them. @param {string} text @returns {(key:string) => {key:string, off:number}[]}
+ */
+function nearNames(text) {
+  const all = text.split('\n').map((l) => l.split('\t')), known = new Map();
+  return (key) => {
+    let found = known.get(key); if (found) return found;
+    const [given, surname] = key.split('|'); found = [];
+    for (const [g, surnames] of all) if (g && surnames && isNear(given, g)) for (const s of surnames.split(' ')) if (s && isNear(surname, s) && `${g}|${s}` !== key) found.push({ key: `${g}|${s}`, off: (g !== given ? 1 : 0) + (s !== surname ? 1 : 0) });
+    known.set(key, found); return found;
+  };
+}
+
 /**
  * What to fetch for a search. The only place where that is decided. Files come in steps, to be taken one at a time. For
  * somebody's own birth it is first the parish and the years, then the father's name, then the mother's, until the record is
  * found. A living parent's name is never among them. For the children it is the person's own name as a parent, which has them
  * all in one file, wherever they were born; the partner's name is not looked up.
  *
+ * `near` is for names spelt nearly the same, which only somebody who asks for it gets: the lists of names to read first, and
+ * when they have been read (the argument `lists`, by way) the steps, the likeliest names first. They are of the same names, so a living
+ * parent's is not there either.
+ *
  * `status` is 'living' (nothing may be fetched), 'little' (the tree has too little to go by; `reason` says what),
  * 'unread' (the register file has to be read first: that is worth it), 'outside' (the registers do not have the place in
  * those years), 'anywhere' (the tree has no parish, so only the names can be tried) or 'covered'.
- * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched @param {'birth'|'child'} [role]
- * @returns {{status:string, reason?:string, from?:number, to?:number, place?:string, places?:string[], known?:any[], steps:{path:string, kB:number, key?:string}[][]}}
+ * @param {any} p @param {any} ctx as for archiveQueriesFor @param {any} info from readInfo, or null before it is fetched @param {'birth'|'child'} [role] @param {Record<string, ReturnType<typeof nearNames>>} [lists]
+ * @returns {{status:string, near?:{lists:{path:string, kB:number, way:string}[], steps:{path:string, kB:number, key:string[]}[][]}, reason?:string, from?:number, to?:number, place?:string, places?:string[], known?:any[], steps:{path:string, kB:number, key?:string}[][]}}
  */
-function planSearch(p, ctx, info, role = 'birth') {
+function planSearch(p, ctx, info, role = 'birth', lists = {}) {
   const { queries, skipped, refused } = KinCore.archiveQueriesFor(p, ctx); if (refused) return { status: 'living', steps: [] };
   const q = queries.find((x) => x.role === role);
   if (!q) return { status: 'little', reason: (skipped.find((x) => x.role === role) || {}).reason || '', steps: [] };
@@ -90,7 +113,16 @@ function planSearch(p, ctx, info, role = 'birth') {
     const way = `births-${n.as}`, key = personKey(n.given, n.surname), at = fileOf(key, WAYS[way]), kB = info.sizes.name[way][at];
     if (kB && !steps.some((s) => s[0].key === key && s[0].path.includes(way))) steps.push([{ path: `name/${way}/${at}.gz`, kB, key }]);
   }
-  return { ...base, status: q.places.length ? 'covered' : 'anywhere', steps };
+  const ways = [...new Set(names.map((n) => `births-${n.as}`))].filter((way) => info.sizes.names[way]), near = new Map();
+  const exact = new Set(names.map((n) => `births-${n.as} ${personKey(n.given, n.surname)}`));
+  if (ways.every((way) => lists[way])) {
+    const wanted = names.flatMap((n) => { const way = `births-${n.as}`; return lists[way] ? lists[way](personKey(n.given, n.surname)).map((x) => ({ ...x, way })) : []; }).sort((a, b) => a.off - b.off);
+    for (const { key, way } of wanted) {
+      const at = fileOf(key, WAYS[way]), path = `name/${way}/${at}.gz`, kB = info.sizes.name[way][at]; if (!kB || exact.has(`${way} ${key}`)) continue;
+      const f = near.get(path); if (!f) near.set(path, { path, kB, key: [key] }); else if (!f.key.includes(key)) f.key.push(key);
+    }
+  }
+  return { ...base, status: q.places.length ? 'covered' : 'anywhere', steps, near: { lists: ways.map((way) => ({ path: `names/${way}.gz`, kB: info.sizes.names[way], way })), steps: [...near.values()].map((f) => [f]) } };
 }
 
 /**
@@ -161,50 +193,58 @@ function makeClient({ fetch: ask = (...a) => fetch(...a), host = HOST } = {}) {
  * @param {ReturnType<typeof makeClient>} client @param {() => number} [clock] @param {'birth'|'child'} [role]
  */
 function makeSearch(client, clock = Date.now, role = 'birth') {
-  /** @type {Map<string, {records:any[], done:Set<string>, spent:number}>} */ const kept = new Map();
-  const busy = new Set(), failed = new Map(); let trouble = -Infinity, seen = null;
+  /** @type {Map<string, {records:any[], done:Set<string>, spent:number, near:boolean}>} */ const kept = new Map();
+  const busy = new Map(), failed = new Map(), lists = {}; let trouble = -Infinity, seen = null;
   const idOf = (step) => step.map((f) => f.path + (f.key || '')).join();
   const cost = (step) => step.reduce((n, f) => n + (client.has(f.path) ? 0 : f.kB), 0);
   /** One search for each person and all that decides what to look for: with another year of birth it is another search. */
-  const entry = (p, plan) => { const key = JSON.stringify([p.id, plan.from, plan.to, plan.steps.map(idOf)]); let e = kept.get(key); if (!e) kept.set(key, e = { records: [], done: new Set(), spent: 0 }); return e; };
+  const entry = (p, plan) => { const key = JSON.stringify([p.id, plan.from, plan.to, plan.steps.map(idOf)]); let e = kept.get(key); if (!e) kept.set(key, e = { records: [], done: new Set(), spent: 0, near: false }); return e; };
 
   /**
    * How it stands, without fetching anything: the plan, the hits so far, the steps that remain (for a birth
-   * none once a record fits well) and what they weigh. `auto`: may the app go on by itself?
+   * none once a record fits well) and what they weigh. `near` is there when the rest is done and names spelt nearly the
+   * same can be tried: `first` before that has begun, else `left`, what it has still to fetch. `auto`: may the app go on by itself?
    * @param {any} p @param {any} ctx @param {(id:string)=>boolean} [hidden] records that somebody has said are not this person
    */
   function look(p, ctx, hidden = () => false) {
-    const plan = planSearch(p, ctx, client.info, role), e = entry(p, plan), hits = hitsFor(p, e.records.filter((r) => !hidden(r.id)), ctx, role);
-    const rest = role === 'birth' && hits.some((h) => h.level === 'strong') ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), why = failed.get(p.id) || '';
+    const plan = planSearch(p, ctx, client.info, role, lists), e = entry(p, plan), hits = hitsFor(p, e.records.filter((r) => !hidden(r.id)), ctx, role);
+    const found = role === 'birth' && hits.some((h) => h.level === 'strong'), rest = found ? [] : plan.steps.filter((s) => !e.done.has(idOf(s))), { why = '', near: whyNear = false } = failed.get(p.id) || {};
     const worth = plan.status === 'unread' ? !!plan.place : plan.status === 'covered' && rest.some((s) => e.spent + cost(s) <= AUTO_KB);
-    return { ...plan, hits, rest, left: rest.reduce((n, s) => n + cost(s), 0), searched: e.done.size > 0, busy: busy.has(p.id), failed: why, auto: worth && !why && !busy.has(p.id) && clock() - trouble > 60_000 };
+    const unread = plan.near ? plan.near.lists.filter((l) => !lists[l.way]) : [], nearRest = plan.near && !unread.length ? plan.near.steps.filter((s) => !e.done.has(idOf(s))) : [];
+    const near = !plan.near || found || rest.length || !plan.near.lists.length ? null : { first: !e.near, unread, rest: nearRest, left: nearRest.reduce((n, s) => n + cost(s), 0) };
+    return { ...plan, near, hits, rest, left: rest.reduce((n, s) => n + cost(s), 0), searched: e.done.size > 0, busy: busy.get(p.id) || '', failed: why, failedNear: whyNear, auto: worth && !why && !busy.has(p.id) && clock() - trouble > 60_000 };
   }
 
   /**
    * Searches on, one step at a time, until a birth is found or nothing remains that is within `limit` kB. When a file cannot be
    * fetched, current.json is read again and it is tried once more. By itself (not `asked`) it only goes on where the registers
-   * cover the place. @param {() => {p:any, ctx:any, hidden?:(id:string)=>boolean}} about whom; asked again before each step, as
-   * the tree may have changed @param {{asked?:boolean, limit?:number}} [opts]
+   * cover the place. With `near` it goes on with names spelt nearly the same. @param {() => {p:any, ctx:any, hidden?:(id:string)=>boolean}} about whom; asked again before each step, as
+   * the tree may have changed @param {{asked?:boolean, near?:boolean, limit?:number}} [opts]
    */
-  async function run(about, { asked = false, limit = AUTO_KB } = {}) {
+  async function run(about, { asked = false, near = false, limit = near ? NEAR_KB : AUTO_KB } = {}) {
     const id = about().p.id; if (busy.has(id)) return;
-    busy.add(id); failed.delete(id);
+    busy.set(id, near ? 'near' : 'usual'); failed.delete(id); let fetched = 0;
     const mayFetch = () => { const { p, ctx } = about(); return !['living', 'little'].includes(planSearch(p, ctx, client.info, role).status); };
     try {
       for (let again = false; mayFetch();) {
         try {
-          const info = await client.open(); if (info !== seen) { kept.clear(); seen = info; }
+          const info = await client.open(); if (info !== seen) { kept.clear(); for (const way in lists) delete lists[way]; seen = info; }
           if (!mayFetch()) return;
-          const { p, ctx, hidden } = about(), now = look(p, ctx, hidden), e = entry(p, now), step = now.rest.find((s) => e.spent + cost(s) <= limit);
-          if (!step || (!asked && now.status !== 'covered')) return;
+          const { p, ctx, hidden } = about(), now = look(p, ctx, hidden), e = entry(p, now);
+          const nearly = near && !now.rest.length; // the files may have been replaced: then the usual ones come first again
+          if (nearly && !now.near) return;
+          if (nearly && now.near.unread.length) { const l = now.near.unread[0], kB = cost([l]); lists[l.way] = nearNames(await client.openFile(l.path)); fetched += kB; continue; }
+          const step = near ? (nearly ? now.near : now).rest.find((s) => fetched + cost(s) <= limit) : now.rest.find((s) => e.spent + cost(s) <= limit);
+          if (nearly) e.near = true;
+          if (!step || (!asked && !near && now.status !== 'covered')) return;
           const kB = cost(step), texts = await Promise.all(step.map((f) => client.openFile(f.path)));
           texts.forEach((text, i) => e.records.push(...rowsIn(text, info.columns.births, { key: step[i].key, from: now.from, to: now.to }).map((r) => birthRecord(r, info))));
-          e.done.add(idOf(step)); e.spent += kB;
+          e.done.add(idOf(step)); if (near) fetched += kB; else e.spent += kB;
         } catch (err) {
           client.forget();
           const unreadable = err instanceof Error && err.message === 'unreadable';
           if (!unreadable && !again) { again = true; continue; }
-          trouble = clock(); failed.set(id, unreadable ? 'unreadable' : 'unreachable'); return;
+          trouble = clock(); failed.set(id, { why: unreadable ? 'unreadable' : 'unreachable', near }); return;
         }
       }
     } finally { busy.delete(id); }
@@ -212,4 +252,4 @@ function makeSearch(client, clock = Date.now, role = 'birth') {
   return { look, run };
 }
 
-export { AUTO_KB, HOST, readInfo, rowsIn, birthRecord, coverage, planSearch, hitsFor, makeClient, makeSearch };
+export { AUTO_KB, NEAR_KB, HOST, nearNames, readInfo, rowsIn, birthRecord, coverage, planSearch, hitsFor, makeClient, makeSearch };

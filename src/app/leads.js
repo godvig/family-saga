@@ -4,16 +4,16 @@
 
    The texts and the sources are in leads-data.js, and which sources come first is decided in core.js (leadsFor). The list is
    made of rows with a kind, and ROW draws each kind, so a new kind of row needs a line there and a place in rowsOf. */
-import { personLabel } from './domain.js?v=82';
-import { LEAD_SOURCES, LEAD_TEXT as T, REGISTER_TEXT as R } from './leads-data.js?v=82';
-import { modal, patronym } from './modal.js?v=82';
-import { myName } from './panel.js?v=82';
-import { makeClient, makeSearch } from './registers.js?v=82';
-import { logsFor } from './research.js?v=82';
-import { Share, callName } from './share.js?v=82';
-import { ALL, DATA_REV, ui } from './state.js?v=82';
-import { Hist, Store } from './store.js?v=82';
-import { NOW_Y, esc, fmtDate, genitive, localDay, toast, uid } from './util.js?v=82';
+import { personLabel } from './domain.js?v=83';
+import { LEAD_SOURCES, LEAD_TEXT as T, REGISTER_TEXT as R } from './leads-data.js?v=83';
+import { modal, patronym } from './modal.js?v=83';
+import { myName } from './panel.js?v=83';
+import { NEAR_KB, makeClient, makeSearch } from './registers.js?v=83';
+import { logsFor } from './research.js?v=83';
+import { Share, callName } from './share.js?v=83';
+import { ALL, DATA_REV, ui } from './state.js?v=83';
+import { Hist, Store } from './store.js?v=83';
+import { NOW_Y, esc, fmtDate, genitive, localDay, toast, uid } from './util.js?v=83';
 
 /** The open list: whose, which question, if all sources show, and which have been opened. It outlives a redraw of the panel. */
 let open = null;
@@ -114,16 +114,22 @@ function placeText(place) {
 }
 const whenText = (v) => (v.to - v.from <= 10 ? `${Math.floor((v.from + v.to) / 20) * 10}-talet` : `${v.from}–${v.to}`);
 
+/** 340 is "340 kB" and 1950 "2 MB". */
+const sizeText = (kB) => (kB < 950 ? `${Math.max(10, Math.round(kB / 10) * 10)} kB` : `${(Math.round(kB / 100) / 10).toLocaleString('sv-SE')} MB`);
 /** What the list says about the register beside the hits. @returns {{text?:string, button?:string}|null} */
 function registerNote(p, v) {
   const n = nameOf(p) || T.noName, kB = v.left && Math.max(10, Math.round(v.left / 10) * 10);
-  if (v.busy || (v.auto && autoSearch())) return { text: R.searching };
-  if (v.failed) return v.failed === 'unreadable' ? { text: R.unreadable } : { text: R.unreachable(n), button: R.retry };
+  if (v.busy || (v.auto && autoSearch())) return { text: v.busy === 'near' ? R.searchingNear : R.searching };
+  if (v.failed) return v.failed === 'unreadable' ? { text: R.unreadable } : { text: v.failedNear ? R.unreachableNear : R.unreachable(n), button: R.retry };
   if (v.status === 'little') return { text: v.role === 'child' ? (/dog före/.test(v.reason) ? R.tooYoung(n) : R.littleChild) : /levande/.test(v.reason) ? R.livingParent : R.little };
   if (v.status === 'outside') { const years = [...new Set(v.known.flatMap((x) => x.years.births.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`))))].sort(); return { text: `${(v.places.length > 1 ? R.outsideMany : R.outside)(placeText(v.place), whenText(v))} ${years.length && years.length < 5 ? R.has(years.join(', ')) + ' ' : ''}${R.outsideHint}` }; }
   if (v.status === 'unread') return { button: R.search(0) };
   if (v.rest.length) return v.searched ? { text: v.hits.length ? '' : R.notYet, button: R.searchOn(kB) } : { button: R.search(kB) };
-  return v.hits.length ? null : { text: v.role === 'child' ? R.nothingChild(n) : R.nothing(n) };
+  // Nothing more by the names as they are. The same names with another letter somewhere are many files, so that is for the user to ask for.
+  const none = v.hits.length ? '' : v.role === 'child' ? R.nothingChild(n) : R.nothing(n), near = v.near;
+  if (near && near.first) return { text: none, button: R.searchNear(sizeText(NEAR_KB)) };
+  if (near && near.rest.length) return { text: v.hits.length ? '' : R.notYet, button: R.searchNearOn(sizeText(near.left)) };
+  return none ? { text: near ? `${none} ${R.nothingNear}` : none } : null;
 }
 function registerHTML(p, v) {
   if (!v) return '';
@@ -208,7 +214,7 @@ function bindLeads(pn, p) {
   };
   on('#ldGo', 'onclick', toggle); on('#rgHint', 'onclick', toggle);
   const v = registerSearch(p, open ? open.q : leads(p, '').question), hitOf = (e) => v.hits.find((h) => h.id === e.currentTarget.closest('[data-rg]').dataset.rg);
-  on('#rgGo', 'onclick', () => searchRegister(p.id, v.role, { asked: true, limit: v.left && !v.failed ? Infinity : undefined }));
+  on('#rgGo', 'onclick', () => searchRegister(p.id, v.role, v.failed ? { asked: true, near: v.failedNear } : v.near ? { asked: true, near: true, limit: v.near.first ? undefined : Infinity } : { asked: true, limit: v.left ? Infinity : undefined }));
   on('#rgMore', 'onclick', () => { open.moreHits = !open.moreHits; redraw('#rgMore'); });
   on('[data-rgact=add]', 'onclick', (e) => addRecord(p.id, hitOf(e), v.role));
   on('[data-rgact=wrong]', 'onclick', (e) => notThisPerson(p, hitOf(e), open.q));

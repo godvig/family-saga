@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import core from '../src/core.js';
 import { LEAD_SOURCES, LEAD_TEXT } from '../src/app/leads-data.js';
 
@@ -40,6 +40,8 @@ describe('leads: living people', () => {
     'said to be living in a reader’s copy': anna({ living: true }),
   };
   const persons = { far: { id: 'far', given: 'Nils', surname: 'Påhittad', birthDate: '1950' } };
+  // Without a context it goes by the clock, and the ages here are as of nowYear.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(nowYear, 5, 1) }); }); afterAll(() => { vi.useRealTimers(); });
   it.each(Object.entries(living))('gives no address from any source: %s', (_, p) => {
     for (const s of LEAD_SOURCES) {
       expect(sourceLink(s, p, { persons, nowYear }), s.id).toBe('');

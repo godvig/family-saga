@@ -1,13 +1,13 @@
 /* Släktsagan · media.js — Photos and documents: upload, drag and drop, thumbnails, face framing, lightbox. */
-import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=82';
-import { confirmBox, modal } from './modal.js?v=82';
-import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=82';
-import { bindLeads } from './leads.js?v=82';
-import { bindLogs } from './research.js?v=82';
-import { renderAll, select } from './router.js?v=82';
-import { ALL, S, ui } from './state.js?v=82';
-import { Hist, Store } from './store.js?v=82';
-import { $, clone, esc, genitive, toast } from './util.js?v=82';
+import { BLOB, P, avatarMedia, blobId, avatarUrl, blobUrl, cropPct, fullName, isAudio, isImg, makeThumb, murl, shortName, storeBlob, thumbUrl } from './domain.js?v=83';
+import { confirmBox, modal } from './modal.js?v=83';
+import { E, audioDuration, isPhotoFile, photoAccept, bindComments, bindVoices, fileNow, recordModal, saveVoice, shrinkImage, voiceRows } from './panel.js?v=83';
+import { bindLeads } from './leads.js?v=83';
+import { bindLogs } from './research.js?v=83';
+import { renderAll, select } from './router.js?v=83';
+import { ALL, S, ui } from './state.js?v=83';
+import { Hist, Store } from './store.js?v=83';
+import { $, clone, esc, genitive, toast } from './util.js?v=83';
 
 /* ============ Choosing files ============
    A file field that is not in the page can be cleared away by the browser while somebody is choosing, and the choice is
